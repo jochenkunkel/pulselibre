@@ -14,43 +14,46 @@ offenen Grenzen.
   SQLite-Helfer (CIRQA-Events bzw. kanonische Geräteauswahl). Der bestehende
   `DashboardDayReader`/`DatabaseDashboardDayReadPort` liefert den lokalen
   Tagesverlauf inklusive Rollup-Projektion und Minuten-Deduplizierung.
-- `TileInsightReader` liefert den vorhandenen Tages-Insight (Live/FIT über den
-  gemeinsamen Deduplizierungsvertrag zusammengeführt, 7-Tage-Vergleich zur
-  gleichen Tageszeit, SpO₂-Bänder, Band-Tageswert für aktive Kalorien). Bei
-  explizit gewähltem kanonischem Gerät liest er ausschließlich dessen
-  zugelassene kanonische Beobachtungen; R1-Events oder FIT-Daten anderer Geräte
-  werden weder für den Kopfwert noch für Tages-/Periodenstatistiken verwendet.
-  In diesem Modus werden `BAND_HISTORY` und `BAND_DAY_TOTAL` nicht angeboten
+- `TileInsightReader` liefert den vorhandenen Tages-Insight (Live/FIT über
+  denselben Identitätsvertrag zusammengeführt, 7-Tage-Vergleich zur gleichen
+  Tageszeit, SpO₂-Bänder, Band-Tageswert für aktive Kalorien). Bei explizit
+  gewähltem kanonischem Gerät liest er ausschließlich dessen zugelassene
+  kanonische Beobachtungen; R1-Events oder FIT-Daten anderer Geräte werden
+  weder für den Kopfwert noch für Tages-/Periodenstatistiken verwendet. In
+  diesem Modus werden `BAND_HISTORY` und `BAND_DAY_TOTAL` nicht angeboten
   (weder im Anpassungsdialog noch als leere Standardzeile), weil der
   kanonische Pfad keine getrennte FIT-Bandserie und keine
   FIT-Monitoring-Aktivitätstyp-/Rank-Zuordnung für den Tageswert besitzt.
+  Gespeicherte FIT-Optionen bleiben dabei erhalten: der Dialog erhält die
+  ungefilterten gespeicherten Konfigurationen und blendet nur die Auswahl
+  aus; ein Speichern im kanonischen Modus löscht sie nicht, sodass sie nach
+  Rückwechsel zum Standardgerät wieder verfügbar sind.
 - `DashboardPeriodReader` liest vollständige lokale Vortage über den
   bestehenden `DailyValueReadPort` und die bestehende `FitHistoryReader`-
   Bandhistorie. Auf dem Standard-CIRQA-Pfad werden Live- und FIT-Beobachtungen
   über denselben `mergeLiveAndFit`-Vertrag wie heute zusammengeführt:
-  exakte `(Zeitpunkt, Wert)`-Identitäten zählen einmal; zusätzlich wird eine
-  gleichwertige Live/FIT-Beobachtung nur dann als Duplikat behandelt, wenn sie
-  zu einer instantanen Gauge-Messgröße (Puls, SpO₂, Stress, Atmung) gehört,
-  am selben lokalen Kalendertag liegt, der strikte Abstand **kleiner als**
-  5 Minuten ist und die Zuordnung beidseitig eindeutig ist (genau ein
-  Gegenkandidat je Seite). Grenzfall exakt 5 Minuten, mehrere Kandidaten,
-  Mitternachtswechsel, Ruhepuls (Tageswert, kein Rohstrom) und kumulative
-  Zähler werden nie heuristisch zusammengelegt; unklare Kandidaten bleiben
-  sichtbar erhalten und wirken auf Min/Ø/Max/Anzahl/Abdeckung. Die
-  Reihenfolge von Import/Log ändert das Ergebnis nicht; eine korrigierte
-  FIT-Beobachtung wird neu bewertet. FIT-zu-FIT-Duplikate sind bereits über
-  `display_duplicate` in der Unified-Projektion markiert und werden dort
-  einmalig geführt.
-  Sind ältere Tage durch Retention kompaktiert (keine Rohzeilen mehr), nutzt
-  der Periodenpfad ausschließlich exakt abgedeckte, tagesgenaue und
-  validierte 24-h-Rollups (kein Mischen mit Rohwerten desselben Tages):
+  **nur exakte `(Zeitpunkt, Wert)`-Wiederholungen zählen einmal.** Es gibt
+  zwischen Live-Events (Empfangszeit, CIRQA-Service) und FIT-Beobachtungen
+  (Messzeit, FIT-Quelle) keine gemeinsame Sample-/Record-/Geräteidentität;
+  deshalb werden gleichwertige Messungen mit unterschiedlichem Zeitstempel
+  nicht heuristisch entfernt, sondern bleiben als getrennte reale Messungen
+  in Min/Ø/Max/Anzahl/Abdeckung erhalten. Die Reihenfolge von Import/Log ändert
+  das Ergebnis nicht; eine korrigierte FIT-Beobachtung wird nie still
+  verworfen. FIT-zu-FIT-Duplikate sind bereits über `display_duplicate` in der
+  Unified-Projektion markiert und werden dort einmalig geführt.
+  Sind ältere Tage durch Retention kompaktiert (keine Rohzeilen mehr einer
+  Quelle), nutzt der Periodenpfad exakt abgedeckte, tagesgenaue und validierte
+  24-h-Rollups:
   Gauge-Mittel aus Summe/Anzahl, kumulative Zähler aus dem Tagesmaximum,
-  Ruhepuls nur bei mathematisch belegbarem Median (ein/zwei Werte, konstante
-  Serie) – sonst bleibt der Tag „nicht verfügbar“ statt einen Median zu
-  erfinden. Haben FIT und Live für denselben Tag Rollups, gilt für
-  Dual-Source-Messgrößen der FIT-Band-Tageswert (keine Addition beider
-  Quellen). Bei gewähltem kanonischem Gerät werden ausschließlich dessen
-  kanonische Beobachtungen gelesen.
+  Ruhepuls nur bei mathematisch belegbarem gewichtetem Median – sonst bleibt
+  der Tag „nicht verfügbar“ statt einen Median zu erfinden. Rollups und Rohdaten
+  derselben Quelle werden nie doppelt gezählt: Sind für eine Quelle noch
+  Rohzeilen am Tag vorhanden, wird deren Rollup ignoriert. Rohdaten/Rollups
+  verschiedener Quellen (z. B. Roh-Live-Event 70 und FIT-Tagesrollup 75)
+  werden dagegen explizit kombiniert (72,5), statt eine Quelle still zu
+  verwerfen; ist eine exakte Kombination nicht möglich, bleibt der Tag als
+  Lücke „nicht verfügbar“. Bei gewähltem kanonischem Gerät werden
+  ausschließlich dessen kanonische Beobachtungen gelesen.
 - Sonderkarten `Schlaf`, `Nacht-Insights` (SpO₂) und `HRV` behalten ihre
   fachlichen Diagramme/Kennzahlen und ihre verbindlichen Herkunfts-/
   Qualitätshinweise. `Ground Rules` bleibt eine reine Informationskachel ohne
@@ -140,16 +143,21 @@ und HRV-Indikatoren wechseln je nach Breite/Schriftgröße auf 1, 2 oder 4
 Spalten, damit Werte weder überlappen noch mitten im Wort umbrechen.
 Konfigurierte dynamische Zeilen (Pflicht-Tagesverlauf, Bandhistorie,
 Band-Tageswert, SpO₂-Bänder) werden während des asynchronen Reads mit
-identischer Geometrie reserviert und danach immer in derselben Höhe gerendert
-(bei fehlenden Daten mit explizitem „Nicht verfügbar“/leerer Kurvenlinie), so
-dass reale FIT-/Stundendaten die Kachelhöhe nicht nachträglich verschieben.
+Geometrie repräsentativer Endtexte inklusive Einheit/Suffix reserviert und
+danach mit gemessener Mindesthöhe in derselben oder kleinerer Höhe gerendert,
+sodass reale FIT-/Stundendaten und lange Einheiten die Kachelhöhe nicht
+nachträglich verändern. Fehlende dynamische Optionen zeigen kein nacktes
+unbenanntes „Nicht verfügbar“, sondern das Optionslabel mit „Nicht verfügbar“
+(z. B. „Band-Historie (FIT): Nicht verfügbar“) bzw. eine leere Kurvenlinie.
 Ein fehlgeschlagener/leerer Batch rendert sichtbar „Nicht verfügbar“ (bei
 Lesefehler zusätzlich als Lesefehler gekennzeichnet) statt unsichtbarer
-Platzhalterzeilen; „keine Daten“ und Lesefehler werden über Text/Tag und
-`contentDescription` unterschieden, soweit der Batch-Port sie unterscheidet.
+Platzhalterzeilen; auch eine minimale Gauge-Konfiguration ohne optionale
+Textzeilen erhält bei fehlendem Ergebnis eine sichtbare Zustandszeile.
+„Keine Daten“ und Lesefehler werden über Text/Tag und `contentDescription`
+unterschieden, soweit der Batch-Port sie unterscheidet.
 Im explizit gewählten kanonischen Gerätemodus werden die FIT-spezifischen
 Optionen `BAND_HISTORY` und `BAND_DAY_TOTAL` begründet nicht angeboten und
-nicht gerendert.
+nicht gerendert; gespeicherte Werte bleiben beim Speichern im Dialog erhalten.
 
 ## Startseite anpassen
 
@@ -208,9 +216,9 @@ Kachel oder Option ändert weder Aufzeichnung noch Speicherung.
   Aggregationsfunktionen, ausdrücklich kein Vorher-/Nachher-Beleg des
   produktiven Android-Pfads).
 - JVM zusätzlich: `Dashboard1418RereviewUnitTest` (übernommene unabhängige
-  Gegenfälle) und `Dashboard1418Followup2UnitTest` (B6-Reihenfolge/Korrektur/
-  Mehrfachkandidaten/Mitternacht/Ruhepuls, B7-Einzelwerttage, N1-Rollupregeln
-  ohne erfundenen Median, N5-Ausblendung).
+  Gegenfälle) und `Dashboard1418Followup2UnitTest` (B6-Identitätsvertrag ohne
+  ungesicherte Quellenpaarung, B7-Einzelwerttage, N1-Rollupregeln ohne
+  erfundenen Median, N5-Ausblendung).
 - Instrumentierung: `DashboardOverviewViewTest` prüft Heute-Zeile, kumulative
   Ausnahmen, Skalen-Option, aufklappbare Kachelkonfiguration,
   Zielauswahl/Bestätigung, Backup/Restore/Reset/Migration, vier Sprachen,
@@ -219,7 +227,12 @@ Kachel oder Option ändert weder Aufzeichnung noch Speicherung.
   (unabhängige Gegenfälle zu B6/N1/N2/N3 inklusive echtem SQLite-Retention-
   Pfad), `Dashboard1418Followup2InstrumentedTest` (Live-Retention/Rollups,
   kanonische Optionsausblendung, stabile Höhe bei befüllten dynamischen Daten,
-  B7-Einzelwerttage), `Dashboard1418L3ReviewInstrumentedTest`,
+  B7-Einzelwerttage), `Dashboard1418Review2InstrumentedTest` (B6 ohne
+  Quellenheuristik, gemischter Roh-/Rollup-Tag, lange Einheiten/Trendhöhe,
+  Dialog-Speichern im kanonischen Modus, minimale Konfiguration),
+  `Dashboard1418Followup3InstrumentedTest` (beschriftete Unavailable-Zeilen,
+  Höhenstabilität bei langen Einheiten/Trend-/Vorperiodentexten in vier
+  Sprachen), `Dashboard1418L3ReviewInstrumentedTest`,
   `Dashboard1418FollowupInstrumentedTest` und
   `Dashboard1418L3ReviewScreenshotInstrumentedTest` (synthetische
   API-35-Screenshots, keine Hardware-Sichtabnahme).

@@ -7,6 +7,7 @@
     <string name="dash_unavailable">Nicht verfügbar</string>
     <string name="dash_unit_steps">Schritte</string>
 
+    <string name="dash_optional_unavailable">%1$s: %2$s</string>
     <string name="dash_feature_today_min">Tagesminimum</string>
     <string name="dash_feature_today_avg">Tagesdurchschnitt</string>
     <string name="dash_feature_today_max">Tagesmaximum</string>

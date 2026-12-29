@@ -7,6 +7,7 @@
     <string name="dash_unavailable">No disponible</string>
     <string name="dash_unit_steps">pasos</string>
 
+    <string name="dash_optional_unavailable">%1$s: %2$s</string>
     <string name="dash_feature_today_min">Mínimo de hoy</string>
     <string name="dash_feature_today_avg">Promedio de hoy</string>
     <string name="dash_feature_today_max">Máximo de hoy</string>

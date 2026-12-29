@@ -157,6 +157,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Dashboard1418FollowupInstrumentedTest",
                 "de.pulselibre.Dashboard1418RereviewInstrumentedTest",
                 "de.pulselibre.Dashboard1418Followup2InstrumentedTest",
+                "de.pulselibre.Dashboard1418Review2InstrumentedTest",
+                "de.pulselibre.Dashboard1418Followup3InstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",

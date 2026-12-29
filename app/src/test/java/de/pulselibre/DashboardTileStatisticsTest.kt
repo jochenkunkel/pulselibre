@@ -180,27 +180,30 @@ class DashboardTileStatisticsTest {
         assertEquals(7, stats.week.windowDays)
     }
 
-    @Test fun liveAndFitSameValueWithinClockWindowCountsOnceButDifferentValuesStay() {
+    @Test fun liveAndFitEqualValuesWithoutSharedIdentityStayDistinctAndOnlyExactRepeatsCollapse() {
         val day = LocalDate.of(2026, 12, 25)
         val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
         val live = listOf(liveAt to 70.0, liveAt.plusSeconds(600) to 80.0)
-        // B6: only a strict offset below 5 minutes on the same local day with a unique pairing collapses; the exact
-        // 5-minute boundary stays two distinct measurements.
+        // B6/N8: live (reception clock) and FIT (measurement clock) have no shared sample/device identity; equal values
+        // at different timestamps are distinct real measurements, even 3 minutes apart.
         val fit = listOf(liveAt.plusSeconds(180) to 70.0)
         val merged = DashboardPeriodReader.mergeLiveAndFit(DashboardMeasurement.PULSE, zone, live, fit)
-        assertEquals(2, merged.size)
-        assertEquals(75.0, merged.map { it.second }.average(), 0.0)
-        // Different value at nearby time is a real second measurement and is kept.
-        assertEquals(3, DashboardPeriodReader.mergeLiveAndFit(DashboardMeasurement.PULSE, zone, live, listOf(liveAt.plusSeconds(180) to 71.0)).size)
+        assertEquals(3, merged.size)
+        assertEquals((70.0 + 80.0 + 70.0) / 3.0, merged.map { it.second }.average(), 1e-9)
+        // Different value at nearby time is also kept.
+        assertEquals(3, DashboardPeriodReader.mergeLiveAndFit(
+            DashboardMeasurement.PULSE, zone, live, listOf(liveAt.plusSeconds(180) to 71.0),
+        ).size)
+        // Only exact (instant, value) repeats are deterministic duplicates and count once.
         assertEquals(
-            "exactly 5 minutes apart is outside the duplicate window",
+            "exact (instant, value) repeat counts once",
             2,
             DashboardPeriodReader.mergeLiveAndFit(
-                DashboardMeasurement.PULSE, zone, listOf(liveAt to 70.0), listOf(liveAt.plusSeconds(300) to 70.0),
+                DashboardMeasurement.PULSE, zone, listOf(liveAt to 70.0), listOf(liveAt to 70.0, liveAt.plusSeconds(300) to 70.0),
             ).size,
         )
         assertEquals(
-            "ambiguous multiple candidates are kept transparently",
+            "ambiguous multiple candidates are all kept",
             3,
             DashboardPeriodReader.mergeLiveAndFit(
                 DashboardMeasurement.PULSE, zone,
@@ -209,7 +212,7 @@ class DashboardTileStatisticsTest {
             ).size,
         )
         assertEquals(
-            "resting pulse is a daily summary and is not paired by clock proximity",
+            "resting pulse keeps distinct raw readings",
             3,
             DashboardPeriodReader.mergeLiveAndFit(
                 DashboardMeasurement.RESTING_PULSE, zone,
@@ -219,7 +222,7 @@ class DashboardTileStatisticsTest {
         )
         val nextDay = day.plusDays(1)
         assertEquals(
-            "local-midnight crossing is never paired",
+            "local-midnight crossing keeps both measurements",
             2,
             DashboardPeriodReader.mergeLiveAndFit(
                 DashboardMeasurement.PULSE, zone,

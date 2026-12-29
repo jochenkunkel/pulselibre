@@ -1,7 +1,6 @@
 package de.pulselibre
 
 import android.content.Context
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -410,8 +409,10 @@ internal class SessionDashboardRollupReadPort(private val db: android.database.s
  * One bounded read per metric over the complete-day window; reuses the existing daily-value port and FIT history.
  * For an explicitly selected canonical device only that device's admitted canonical observations are read (never R1
  * events or another device's FIT series). On the default CIRQA path live (reception time) and FIT (measurement time)
- * rows are combined through [mergeLiveAndFit] using the shared identity/time contract; compacted older days fall
- * back to exact, covered day-tier rollups (N1) without ever mixing raw and aggregate rows for the same day.
+ * rows are merged through [mergeLiveAndFit], which only removes deterministic exact `(instant, value)` repeats and
+ * keeps distinct equal-value measurements because there is no shared live/FIT identity. Compacted older days fall
+ * back to covered day-tier rollups (N1); raw observations and rollups of the same origin are never double-counted,
+ * and different origins are combined explicitly instead of silently dropping one (N9).
  */
 internal class DashboardPeriodReader(
     private val context: Context,
@@ -494,22 +495,24 @@ internal class DashboardPeriodReader(
                     .groupBy { it.first.atZone(zone).toLocalDate() }
                 var day = startDate
                 while (day.isBefore(today)) {
-                    val fitRows = fitByDay[day].orEmpty()
-                    val liveRows = liveByDay[day].orEmpty()
+                    val fitRawDay = fitByDayRaw[day].orEmpty()
+                    val liveRawDay = liveByDayRaw[day].orEmpty()
+                    // A rollup covers the complete local day for its origin. Never combine a rollup with raw
+                    // rows of the same origin (would double count); combine raw/rollups of different origins
+                    // explicitly instead of silently dropping one source (N9).
+                    val fitRows = if (fitRawDay.isEmpty()) fitByDay[day].orEmpty() else emptyList()
+                    val liveRows = if (liveRawDay.isEmpty()) liveByDay[day].orEmpty() else emptyList()
                     if (fitRows.isNotEmpty() || liveRows.isNotEmpty()) {
-                        // Rollups exist only for already compacted buckets without raw rows. Combine raw and rollup
-                        // per source where exact, never mix both origins by summing; if both origins are present for
-                        // the same day the FIT band day value wins (same rule as the catalogue's resting pulse).
-                        val fitDay = rollupOrRawValue(metric, fitRows, fitByDayRaw[day].orEmpty())
-                        val liveDay = if (liveRows.isNotEmpty()) {
-                            rollupOrRawValue(metric, liveRows, liveByDayRaw[day].orEmpty())
-                        } else if (day in rawPresentDays && day in liveByDayRaw) {
-                            rawOnlyValue(metric, zone, day, liveByDayRaw[day].orEmpty())
-                        } else null
-                        val chosen = fitDay ?: liveDay
-                        if (chosen != null && chosen.first.isFinite()) {
-                            values[day] = chosen.first
-                            counts[day] = chosen.second
+                        val rawDistinct = (liveRawDay + fitRawDay).distinct()
+                        val combined = combinedDayValue(metric, rawDistinct, liveRows + fitRows)
+                        if (combined == null) {
+                            // Mixed rollup/raw state without an exact combined value stays unavailable
+                            // instead of silently presenting only one origin as the day value.
+                            values.remove(day)
+                            counts.remove(day)
+                        } else {
+                            values[day] = combined.first
+                            counts[day] = combined.second
                             rollupDays += day
                         }
                     }
@@ -537,142 +540,70 @@ internal class DashboardPeriodReader(
 
     companion object {
         /**
-         * Clock-offset window for the cross-source live/FIT duplicate rule. The boundary itself is NOT inside the
-         * window: readings exactly 5 minutes apart stay two measurements.
-         */
-        internal val LIVE_FIT_DUPLICATE_WINDOW: Duration = Duration.ofMinutes(5)
-
-        /**
-         * Metrics whose live and band streams describe the same instantaneous physiological reading and therefore may
-         * carry the same physical measurement twice with a small clock offset between phone reception and band clock.
-         * Resting pulse is a daily summary/device value and cumulative counters have different reset semantics, so they
-         * are never paired across origins. FIT-to-FIT duplicates are already marked by `display_duplicate` in the
-         * unified projection; exact live repeats are handled by the exact `(instant, value)` identity below.
-         */
-        internal val CROSS_SOURCE_DUPLICATE_METRICS: Set<DashboardMeasurement> = setOf(
-            DashboardMeasurement.PULSE,
-            DashboardMeasurement.OXYGEN,
-            DashboardMeasurement.STRESS,
-            DashboardMeasurement.RESPIRATION,
-        )
-
-        /**
-         * Pure context-free merge: exact `(instant, value)` duplicates count once, but no cross-source clock-offset
-         * pairing is attempted without metric/zone context (the 2-argument contract cannot prove eligibility).
+         * Merge live (phone reception time) and FIT (band measurement time) observations without inventing a
+         * cross-source identity. Live events and FIT observations have no shared sample/record/device identifier and
+         * use different clocks, so equal values at different times are distinct measurements and must be kept. Only
+         * the exact deterministic `(instant, value)` repeat counts once. The metric/zone overload keeps the shared
+         * caller contract for today and complete historical days; the order of inputs never changes the result.
          */
         internal fun mergeLiveAndFit(
             live: List<Pair<Instant, Double>>,
             fit: List<Pair<Instant, Double>>,
-        ): List<Pair<Instant, Double>> {
-            if (fit.isEmpty()) return live
-            return (live + fit).distinct()
-        }
+        ): List<Pair<Instant, Double>> = (live + fit).distinct()
+            .sortedWith(compareBy({ it.first }, { it.second }))
 
-        /**
-         * Shared B6 contract for today and complete historical days: exact identity duplicates count once; an
-         * unambiguous cross-source pairing is collapsed only for an eligible instantaneous gauge metric, when both
-         * timestamps are on the same local calendar day, the values are equal, the strict offset is below
-         * [LIVE_FIT_DUPLICATE_WINDOW] and the pairing is mutual-unique (exactly one candidate on each side). Ambiguous
-         * candidates are kept transparently and stay in min/mean/max/count/coverage; readings across local midnight are
-         * never paired. The order of logs/imports does not affect the result.
-         */
         internal fun mergeLiveAndFit(
-            metric: DashboardMeasurement,
-            zone: ZoneId,
+            @Suppress("UNUSED_PARAMETER") metric: DashboardMeasurement,
+            @Suppress("UNUSED_PARAMETER") zone: ZoneId,
             live: List<Pair<Instant, Double>>,
             fit: List<Pair<Instant, Double>>,
-        ): List<Pair<Instant, Double>> {
-            val liveUnique = live.distinct()
-            val liveExact = liveUnique.toHashSet()
-            val fitUnique = fit.distinct().filter { it !in liveExact }
-            if (fitUnique.isEmpty()) return liveUnique.sortedWith(compareBy({ it.first }, { it.second }))
-            if (metric !in CROSS_SOURCE_DUPLICATE_METRICS) {
-                return (liveUnique + fitUnique).sortedWith(compareBy({ it.first }, { it.second }))
-            }
-            val windowMs = LIVE_FIT_DUPLICATE_WINDOW.toMillis()
-            val liveCandidates = Array(liveUnique.size) { ArrayList<Int>() }
-            val fitCandidates = Array(fitUnique.size) { ArrayList<Int>() }
-            for ((li, livePoint) in liveUnique.withIndex()) {
-                if (!livePoint.second.isFinite()) continue
-                val liveDay = livePoint.first.atZone(zone).toLocalDate()
-                for ((fi, fitPoint) in fitUnique.withIndex()) {
-                    if (!fitPoint.second.isFinite() || fitPoint.second != livePoint.second) continue
-                    if (fitPoint.first.atZone(zone).toLocalDate() != liveDay) continue
-                    val diff = kotlin.math.abs(fitPoint.first.toEpochMilli() - livePoint.first.toEpochMilli())
-                    if (diff <= 0L || diff >= windowMs) continue
-                    liveCandidates[li] += fi
-                    fitCandidates[fi] += li
-                }
-            }
-            val dropped = BooleanArray(fitUnique.size)
-            for (fi in fitUnique.indices) {
-                if (fitCandidates[fi].size != 1) continue
-                val li = fitCandidates[fi].single()
-                if (liveCandidates[li].size == 1) dropped[fi] = true
-            }
-            val out = ArrayList<Pair<Instant, Double>>(liveUnique.size + fitUnique.size)
-            out += liveUnique
-            for (fi in fitUnique.indices) if (!dropped[fi]) out += fitUnique[fi]
-            return out.sortedWith(compareBy({ it.first }, { it.second }))
-        }
+        ): List<Pair<Instant, Double>> = mergeLiveAndFit(live, fit)
 
-        /** Exact day value from a mix of compacted rollup rows and remaining raw samples of the same source. */
-        private fun rollupOrRawValue(
+        /**
+         * N1/N9: combines raw observations and covered day-tier rollups across all sources for one local day.
+         * Gauge mean = sum/count across raw samples and rollup counts (never a mean of means); counters take the
+         * day maximum; resting pulse only produces a value when the combined weighted median is mathematically exact
+         * (raw values plus rollup rows that are constant or have two known values), otherwise the day stays missing.
+         */
+        private fun combinedDayValue(
             metric: DashboardMeasurement,
-            rows: List<DashboardRollupDay>,
             rawPoints: List<Pair<Instant, Double>>,
+            rows: List<DashboardRollupDay>,
         ): Pair<Double, Int>? {
-            val distinct = rawPoints.filter { it.second.isFinite() }.distinct()
-            val byTime = distinct.groupBy { it.first }
-            if (byTime.values.any { same -> same.map { it.second }.distinct().size > 1 }) return null
-            val finiteRaw = distinct.map { it.second }
-            if (rows.isEmpty()) {
-                if (finiteRaw.isEmpty()) return null
-                val value = when {
-                    metric in TileInsightCalc.CUMULATIVE -> finiteRaw.max()
-                    metric == DashboardMeasurement.RESTING_PULSE -> weightedMedian(finiteRaw.map { it to 1L }) ?: return null
-                    else -> finiteRaw.average()
-                }
-                return value.takeIf { it.isFinite() }?.let { it to finiteRaw.size }
+            val rawValues = rawPoints.asSequence().map { it.second }.filter { it.isFinite() }.toList()
+            val validRows = rows.filter { row ->
+                row.count > 0 && row.sum.isFinite() && row.min.isFinite() && row.max.isFinite() && row.max >= row.min
             }
-            val count = finiteRaw.size.toLong() + rows.sumOf { it.count }
-            if (count <= 0L) return null
-            if (finiteRaw.isEmpty()) {
-                return aggregateRollupDay(metric, rows)?.takeIf { it.isFinite() }
-                    ?.let { it to count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
-            }
-            val value = when {
-                metric in TileInsightCalc.CUMULATIVE -> maxOf(finiteRaw.maxOrNull() ?: Double.NEGATIVE_INFINITY, rows.maxOf { it.max })
+            if (rawValues.isEmpty() && validRows.isEmpty()) return null
+            val totalCount = rawValues.size.toLong() + validRows.sumOf { it.count }
+            if (totalCount <= 0L) return null
+            val count = totalCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val value: Double? = when {
                 metric == DashboardMeasurement.RESTING_PULSE -> {
-                    val weighted = ArrayList<Pair<Double, Long>>()
-                    finiteRaw.forEach { weighted += it to 1L }
-                    for (row in rows) {
-                        if (row.min == row.max) weighted += row.min to row.count
-                        else if (row.count == 2L) { weighted += row.min to 1L; weighted += row.max to 1L }
-                        else if (finiteRaw.isEmpty() && row.count == 1L) weighted += row.min to 1L
-                        else return null
+                    val entries = ArrayList<Pair<Double, Long>>(rawValues.size + validRows.size * 2)
+                    rawValues.forEach { entries += it to 1L }
+                    for (row in validRows) {
+                        when {
+                            row.min == row.max -> entries += row.min to row.count
+                            row.count == 2L -> {
+                                entries += row.min to 1L
+                                entries += row.max to 1L
+                            }
+                            else -> return null
+                        }
                     }
-                    weightedMedian(weighted) ?: return null
+                    weightedMedian(entries)
                 }
+                metric in TileInsightCalc.CUMULATIVE -> maxOf(
+                    rawValues.maxOrNull() ?: Double.NEGATIVE_INFINITY,
+                    validRows.maxOfOrNull { it.max } ?: Double.NEGATIVE_INFINITY,
+                )
                 else -> {
-                    val sum = finiteRaw.sum() + rows.sumOf { it.sum }
-                    if (!sum.isFinite()) return null
-                    sum / count.toDouble()
+                    val sum = rawValues.sum() + validRows.sumOf { it.sum }
+                    if (!sum.isFinite()) null else sum / totalCount.toDouble()
                 }
             }
-            return value.takeIf { it.isFinite() }?.let { it to count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
-        }
-
-        /** Raw-only day value for the live source; conflicts stay unavailable instead of falling back to rollups. */
-        private fun rawOnlyValue(
-            metric: DashboardMeasurement,
-            zone: ZoneId,
-            day: LocalDate,
-            points: List<Pair<Instant, Double>>,
-        ): Pair<Double, Int>? {
-            val summary = DashboardDailyValues.summarizeDetailed(points, metric, zone, day, day.plusDays(1))
-            val value = summary.values[day] ?: return null
-            return value to (summary.sampleCounts[day] ?: 0)
+            return value?.takeIf { it.isFinite() }?.let { it to count }
         }
 
         private fun weightedMedian(entries: List<Pair<Double, Long>>): Double? {

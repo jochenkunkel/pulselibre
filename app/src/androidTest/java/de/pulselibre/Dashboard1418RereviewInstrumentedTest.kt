@@ -141,7 +141,7 @@ class Dashboard1418RereviewInstrumentedTest {
         )
 
     @Test
-    fun todayLiveAndFitSameReadingWithClockOffsetIsNotDeduplicated() {
+    fun todayLiveAndFitEqualValueWithoutSharedIdentityStaysDistinct() {
         val ctx = isolated("today-livefit")
         val zone = ZoneId.of("Europe/Berlin")
         val today = LocalDate.of(2026, 12, 25)
@@ -162,12 +162,12 @@ class Dashboard1418RereviewInstrumentedTest {
             val descriptor = DashboardTileCatalog.descriptor(DashboardTileCatalog.idFor(DashboardMeasurement.PULSE))!!
             val stats = DashboardStatisticsCalculator.summarize(descriptor, insight, emptyMap(), today)
             assertEquals(
-                "same live/FIT reading (70) with 3 min clock offset must count once: values 70+80 -> 75",
-                75.0,
+                "equal live/FIT values at different timestamps are distinct without shared identity: (70+70+80)/3",
+                (70.0 + 70.0 + 80.0) / 3.0,
                 stats.todayAverage.value!!,
                 0.001,
             )
-            assertEquals("today count must be 2, not 3", 2, stats.todayCount)
+            assertEquals("today count must be 3", 3, stats.todayCount)
         } finally {
             DashboardTileStatisticsCache.clearForTest()
             ctx.cleanup()
@@ -175,7 +175,7 @@ class Dashboard1418RereviewInstrumentedTest {
     }
 
     @Test
-    fun completeDayLiveAndFitSameReadingWithClockOffsetIsDeduplicated() {
+    fun completeDayLiveAndFitEqualValueWithoutSharedIdentityStaysDistinct() {
         val ctx = isolated("period-livefit")
         val zone = ZoneId.of("Europe/Berlin")
         val today = LocalDate.of(2026, 12, 25)
@@ -192,7 +192,7 @@ class Dashboard1418RereviewInstrumentedTest {
                 selectionProvider = { CanonicalDeviceSelection.CirqaDefault },
                 fitReaderFactory = { FitHistoryReader(port) },
             )
-            assertEquals(75.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.001)
+            assertEquals((70.0 + 70.0 + 80.0) / 3.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.001)
         } finally {
             DashboardTileStatisticsCache.clearForTest()
             ctx.cleanup()

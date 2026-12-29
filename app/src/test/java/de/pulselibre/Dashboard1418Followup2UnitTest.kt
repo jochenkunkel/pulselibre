@@ -14,25 +14,24 @@ class Dashboard1418Followup2UnitTest {
     private val day = LocalDate.of(2026, 12, 25)
 
     @Test
-    fun crossSourceMergeIsOrderIndependentUniqueAndCorrectionAware() {
+    fun crossSourceMergePreservesDistinctEqualValueMeasurementsAndIsOrderIndependent() {
         val t = day.atTime(10, 0).atZone(berlin).toInstant()
         val live = listOf(t to 70.0, t.plusSeconds(600) to 80.0)
         val fit = listOf(t.plusSeconds(180) to 70.0)
         val forward = DashboardPeriodReader.mergeLiveAndFit(DashboardMeasurement.PULSE, berlin, live, fit)
         val reversed = DashboardPeriodReader.mergeLiveAndFit(DashboardMeasurement.PULSE, berlin, live, fit.reversed())
-        assertEquals("import/log order must not change the result", forward.sortedBy { it.first }, reversed.sortedBy { it.first })
-        assertEquals(2, forward.size)
-        assertEquals(75.0, forward.map { it.second }.average(), 0.0)
+        assertEquals("import/log order must not change the result", forward, reversed)
+        // N8: no shared live/FIT identity exists, so equal values at different times remain three measurements.
+        assertEquals(3, forward.size)
+        assertEquals((70.0 + 70.0 + 80.0) / 3.0, forward.map { it.second }.average(), 1e-9)
 
-        // A corrected FIT value no longer equals the live value: both remain, no value is silently discarded.
+        // A corrected FIT value is also a distinct measurement; both remain.
         val changed = DashboardPeriodReader.mergeLiveAndFit(
             DashboardMeasurement.PULSE, berlin, live, listOf(t.plusSeconds(180) to 71.0),
         )
         assertEquals(listOf(70.0, 71.0, 80.0), changed.map { it.second }.sorted())
-        // After correction back to the same value the unique pairing resolves again.
-        assertEquals(2, DashboardPeriodReader.mergeLiveAndFit(DashboardMeasurement.PULSE, berlin, live, fit).size)
 
-        // Ambiguous candidates in either direction are all kept, symmetrically.
+        // Multiple same-value candidates in either direction are all kept, symmetrically.
         val liveOneFitTwo = DashboardPeriodReader.mergeLiveAndFit(
             DashboardMeasurement.PULSE, berlin, listOf(t to 60.0),
             listOf(t.plusSeconds(120) to 60.0, t.plusSeconds(240) to 60.0),
@@ -44,7 +43,12 @@ class Dashboard1418Followup2UnitTest {
         assertEquals(3, liveOneFitTwo.size)
         assertEquals(3, liveTwoFitOne.size)
 
-        // Calendar-day boundary: identical values 4 minutes apart across local midnight stay two readings.
+        // Exact (instant, value) repeat is the only deterministic duplicate and counts once.
+        assertEquals(1, DashboardPeriodReader.mergeLiveAndFit(
+            DashboardMeasurement.PULSE, berlin, listOf(t to 60.0), listOf(t to 60.0),
+        ).size)
+
+        // Calendar-day boundary: identical values 4 minutes apart across local midnight are two readings.
         val next = day.plusDays(1)
         val midnight = DashboardPeriodReader.mergeLiveAndFit(
             DashboardMeasurement.PULSE, berlin,

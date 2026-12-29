@@ -215,14 +215,14 @@ class Dashboard1418L3ReviewInstrumentedTest {
     }
 
     @Test
-    fun periodReaderDoesNotDoubleCountSameLiveFitValueAtDifferentClockTimestamps() {
+    fun periodReaderKeepsEqualLiveAndFitValuesWithoutSharedIdentity() {
         val ctx = isolated("period-reader-clock")
         val zone = ZoneId.of("Europe/Berlin")
         val day = LocalDate.of(2026, 12, 25)
         val today = day.plusDays(1)
         val now = today.atTime(12, 0).atZone(zone).toInstant()
         val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
-        val fitAt = liveAt.plusSeconds(180) // same physical value, 3 min band/phone clock offset (strictly < 5 min)
+        val fitAt = liveAt.plusSeconds(180) // distinct timestamps, no shared live/FIT sample or device identity
         val fitPort = object : FitHistoryReadPort {
             override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
                 FitHistoryWindowSnapshot(listOf(ProjectionPoint(fitAt.toEpochMilli(), 70.0, "bpm")), true, false, null, emptyMap(), 0)
@@ -234,7 +234,8 @@ class Dashboard1418L3ReviewInstrumentedTest {
         try {
             val value = DashboardPeriodReader(ctx, dailyPort) { FitHistoryReader(fitPort) }
                 .read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]
-            assertEquals("same physical reading in live and FIT must count once", 75.0, value!!, 0.0)
+            // N8: equal value at a different time is NOT a provable duplicate; both real readings remain.
+            assertEquals("distinct live/FIT readings must remain", (70.0 + 80.0 + 70.0) / 3.0, value!!, 1e-9)
         } finally {
             ctx.cleanup()
         }

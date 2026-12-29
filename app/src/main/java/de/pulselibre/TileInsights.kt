@@ -169,8 +169,8 @@ internal class TileInsightReader(
             bandDay = active.dayTotal
             bandLatest = active.latestMs
         }
-        // B6: today and complete historical days share the same identity/time merge contract (exact repeats and
-        // unambiguous same-day cross-source clock offsets), so a live/FIT duplicate is counted once in both paths.
+        // B6/N8: today and complete historical days share the same exact-identity merge contract (only identical
+        // `(instant, value)` repeats collapse; distinct equal values stay because live/FIT have no shared identity).
         val livePairs = today.map { it.time to it.value.toDouble() }
         val bandPairs = todaysBand.map { it.time to it.value.toDouble() }
         val merged = DashboardPeriodReader.mergeLiveAndFit(metric, zone, livePairs, bandPairs)
