@@ -212,11 +212,19 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
         }
     }
 
-    private fun capture(name: String, locale: String, night: Boolean, fontScale: Float, widthDp: Int, detail: Boolean) {
+    private fun capture(
+        name: String,
+        locale: String,
+        night: Boolean,
+        fontScale: Float,
+        widthDp: Int,
+        detail: Boolean,
+        seedData: Boolean = true,
+    ) {
         val ctx = configuredContext(locale, night, fontScale, widthDp, name)
         writeConfiguredOverrides(ctx, detail)
         val now = Instant.now()
-        seedSyntheticEvents(ctx, now)
+        if (seedData) seedSyntheticEvents(ctx, now)
         val metrics = syntheticMetrics(now)
         try {
             ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
@@ -279,14 +287,17 @@ class Dashboard1418L3ReviewScreenshotInstrumentedTest {
         capture("03_narrow_large_font_de_light.png", "de", night = false, fontScale = 2f, widthDp = 320, detail = true)
         capture("04_normal_de_dark.png", "de", night = true, fontScale = 1f, widthDp = 360, detail = false)
         capture("05_configured_detail_fr_light.png", "fr", night = false, fontScale = 1f, widthDp = 360, detail = true)
+        capture("06_narrow_large_font_missing_de_light.png", "de", night = false, fontScale = 2f, widthDp = 320,
+            detail = true, seedData = false)
         val manifest = File(screenshotDir, "manifest.txt")
         manifest.writeText(
             "Synthetic #1418 dashboard review screenshots\n" +
                 "01 normal DE light default options\n" +
                 "02 configured detail DE light (all supported options on representative tiles)\n" +
-                "03 narrow 320dp + large font 2x DE light detail\n" +
+                "03 narrow 320dp + large font 2x DE light detail (synthetic data seeded)\n" +
                 "04 normal DE dark\n" +
-                "05 configured detail FR light\n",
+                "05 configured detail FR light\n" +
+                "06 narrow 320dp + large font 2x DE light detail with missing values (no seed)\n",
         )
         publishPublicCopy("manifest.txt", manifest)
     }
