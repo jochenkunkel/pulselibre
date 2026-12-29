@@ -378,8 +378,8 @@ class RetentionSafetyInstrumentedTest {
                     w.count("SELECT COUNT(*) FROM fit_retention_ledger")
                 )
             }
-            // Replaying the same source after compaction must not recreate raw rows or alter the frozen certificate.
-            commitFitDays(context, sha, listOf(4), samplesPerDay = 12, requireWritten = false)
+            // Replaying the full same source after compaction must not recreate raw rows or alter the frozen certificate.
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12, requireWritten = false)
             assertFalse(AggregationMaintenance.runPostSyncMaintenance(context).failed)
             CirqaDatabase(context).use { db ->
                 val w = db.writableDatabase
