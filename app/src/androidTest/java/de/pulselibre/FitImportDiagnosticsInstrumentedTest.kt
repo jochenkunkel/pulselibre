@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,9 +36,13 @@ class FitImportDiagnosticsInstrumentedTest {
         ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
     }
 
-    private fun tree(root: File): Map<String, List<Byte>> = root.walkTopDown()
+    private fun fingerprint(root: File): Map<String, String> = root.walkTopDown()
         .filter { it.isFile }
-        .associate { it.relativeTo(root).path to it.readBytes().toList() }
+        .associate { file ->
+            val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            file.relativeTo(root).path to "${file.length()}:$digest"
+        }
 
     @Test fun collectorExposesJournalAndDatabaseOutcomesWithoutAnyMutationOrPayload() {
         val base = ApplicationProvider.getApplicationContext<Context>()
@@ -67,7 +72,7 @@ class FitImportDiagnosticsInstrumentedTest {
             File(journalDir, "$sha.job").writeText("v2|COMPLETE|1|0|17|21.223.0|cirqa-fit|-\n")
             val originals = File(context.filesDir, "verified_fit").apply { mkdirs() }
             File(originals, "$sha.fit").writeBytes(byteArrayOf(1, 2, 3))
-            val before = tree(root)
+            val before = fingerprint(root)
 
             val snapshot = DiagnosticsCollector.collect(context, nowMs = 1_800_000_000_000L)
 
@@ -91,7 +96,7 @@ class FitImportDiagnosticsInstrumentedTest {
             assertFalse(report, report.contains("sample-secret"))
             assertFalse(report, report.contains("device-secret"))
             assertFalse(report, report.contains(".fit"))
-            assertEquals("read-only diagnostics must not alter journal, originals or database files", before, tree(root))
+            assertEquals("read-only diagnostics must not alter journal, originals or database files", before, fingerprint(root))
         } finally {
             root.deleteRecursively()
         }
