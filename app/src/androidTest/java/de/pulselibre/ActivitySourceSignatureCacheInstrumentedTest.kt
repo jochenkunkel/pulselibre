@@ -1410,6 +1410,14 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                         "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
                         arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", base, "test-decoder", "test-profile")
                     )
+                    w.execSQL(
+                        "INSERT OR IGNORE INTO fit_decoder_generations(generation_id,source_sha256,decoder_version,profile_version,output_digest,output_count,completed_at_ms) VALUES(?,?,?,?,?,?,?)",
+                        arrayOf<Any>(bulkSha, bulkSha, "test-decoder", "test-profile", bulkSha, bulk, base)
+                    )
+                    w.execSQL(
+                        "INSERT OR IGNORE INTO fit_active_generations(source_sha256,generation_id) VALUES(?,?)",
+                        arrayOf<Any>(bulkSha, bulkSha)
+                    )
                     var offset = 0
                     while (offset < bulk) {
                         val count = minOf(5_000, bulk - offset)
