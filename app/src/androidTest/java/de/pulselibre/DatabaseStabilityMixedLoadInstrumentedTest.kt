@@ -628,8 +628,10 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             assertTrue("live append must persist after gate release", appendFuture.get(15, TimeUnit.SECONDS))
             val appendElapsedMs = (System.nanoTime() - appendStart) / 1_000_000L
             val holdMs = (holdEnd.get() - holdStart.get()) / 1_000_000L
-            val transactionMs = (transactionEnd.get() - transactionStart.get()) / 1_000_000L
-            val holdBeforeTransactionMs = (transactionStart.get() - holdStart.get()) / 1_000_000L
+            val transactionNs = (transactionEnd.get() - transactionStart.get()).coerceAtLeast(0L)
+            val holdBeforeTransactionNs = (transactionStart.get() - holdStart.get()).coerceAtLeast(0L)
+            val transactionMs = transactionNs / 1_000_000L
+            val holdBeforeTransactionMs = holdBeforeTransactionNs / 1_000_000L
             assertTrue("live append waited for the held gate", appendElapsedMs >= 140L)
             CirqaDatabase(context).use { db ->
                 db.readableDatabase.assertQuickCheckOk()
@@ -638,8 +640,8 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                 assertEquals("waiting live row persisted exactly once", 1L,
                     db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
             }
-            assertTrue("transaction duration must be positive and inside the gate hold", transactionMs > 0L && transactionMs <= holdMs)
-            println("DB_STABILITY_WRITE_GATE holdApproxMs=$holdMs holdBeforeTransactionMs=$holdBeforeTransactionMs transactionMs=$transactionMs appendElapsedMs=$appendElapsedMs heldBeforeReleaseMs=150 persistedLive=1")
+            assertTrue("transaction duration must be positive and inside the gate hold", transactionNs > 0L && transactionEnd.get() <= holdEnd.get())
+            println("DB_STABILITY_WRITE_GATE holdApproxMs=$holdMs holdBeforeTransactionMs=$holdBeforeTransactionMs transactionMs=$transactionMs transactionNs=$transactionNs appendElapsedMs=$appendElapsedMs heldBeforeReleaseMs=150 persistedLive=1")
         } finally {
             executor.shutdownNow()
             context.cleanup()
