@@ -668,8 +668,7 @@ internal object ActivityMigration {
         digest.writeTag("observations")
         if (db != null) {
             db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
-                FROM observations WHERE ${attributablePredicate()}
-                ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
+                FROM observations WHERE ${attributablePredicate()}""", null).use { c ->
                 while (c.moveToNext()) {
                     digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
                     digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
@@ -684,8 +683,7 @@ internal object ActivityMigration {
             if (hasUnified) {
                 db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
                     FROM unified_measurements
-                    WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}
-                    ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
+                    WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""", null).use { c ->
                     while (c.moveToNext()) {
                         digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
                         digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
@@ -698,7 +696,7 @@ internal object ActivityMigration {
         if (db != null) {
             db.rawQuery("""SELECT sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,
                     global_message_number,field_number,quality,decoder_version
-                FROM fit_observation_provenance ORDER BY sample_id""", null).use { c ->
+                FROM fit_observation_provenance""", null).use { c ->
                 while (c.moveToNext()) {
                     digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
                     digest.writeString(c.getString(2)); digest.writeLong(c.getLong(3))
@@ -716,7 +714,7 @@ internal object ActivityMigration {
         val digest = OrderedDigest()
         digest.writeTag("sessions")
         if (db != null) {
-            db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions ORDER BY id", null).use { c ->
+            db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions", null).use { c ->
                 while (c.moveToNext()) {
                     digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
                     digest.writeNullableLong(c, 2); digest.writeString(if (c.isNull(3)) null else c.getString(3))
@@ -726,7 +724,7 @@ internal object ActivityMigration {
         digest.writeTag("points")
         if (db != null) {
             db.rawQuery("""SELECT session_id,time_ms,provider,lat,lon,accuracy_m,altitude_m,speed_mps,bearing_deg
-                FROM points ORDER BY session_id,time_ms,provider""", null).use { c ->
+                FROM points""", null).use { c ->
                 while (c.moveToNext()) {
                     digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
                     digest.writeString(c.getString(2)); digest.writeDouble(c.getDouble(3)); digest.writeDouble(c.getDouble(4))
