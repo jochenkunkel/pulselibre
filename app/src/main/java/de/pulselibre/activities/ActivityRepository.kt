@@ -536,16 +536,24 @@ internal object ActivityMigration {
     private class ReadOnlySourceMonitor(private val maxEntries: Int = 8) {
         private data class Entry(
             val fileKey: Any,
-            val fileSize: Long,
-            val fileModified: java.nio.file.attribute.FileTime,
-            val contentToken: Long,
+            var fileSize: Long,
+            var fileModified: java.nio.file.attribute.FileTime,
+            var contentToken: Long,
             val connection: SQLiteDatabase,
-            val generation: Long
+            val generation: Long,
+            var version: Long,
         )
         private val entries = LinkedHashMap<String, Entry>(4, 0.75f, true)
         private var nextGeneration = 0L
 
         data class Snapshot(val usable: Boolean, val connection: SQLiteDatabase?, val token: String)
+
+        private fun readDataVersion(connection: SQLiteDatabase): Long =
+            try {
+                connection.rawQuery("PRAGMA data_version", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else -1L
+                }
+            } catch (_: Exception) { -1L }
 
         fun snapshot(file: File): Snapshot {
             val path = file.absolutePath
@@ -566,11 +574,40 @@ internal object ActivityMigration {
             val fileSize = attributes.size()
             val fileModified = attributes.lastModifiedTime()
             var entry = entries[path]
-            // Also detect in-place file overwrites (same inode/fileKey) by size/mtime/content tokens before
-            // touching the previously opened connection; rename/recreate is caught by fileKey as before.
-            if (entry != null && (entry.fileKey != fileKey || entry.fileSize != fileSize || entry.fileModified != fileModified)) {
+            if (entry != null && entry.fileKey != fileKey) {
                 drop(path)
                 entry = null
+            }
+            if (entry != null) {
+                val version = readDataVersion(entry.connection)
+                if (version < 0L) {
+                    drop(path)
+                    entry = null
+                } else {
+                    val contentToken = try {
+                        contentToken(path, fileSize)
+                    } catch (_: Exception) {
+                        drop(path)
+                        return Snapshot(false, null, "content-failed")
+                    }
+                    val metadataChanged = entry.fileSize != fileSize ||
+                        entry.fileModified != fileModified ||
+                        entry.contentToken != contentToken
+                    if (metadataChanged && version == entry.version) {
+                        // Same inode, changed bytes, but SQLite did not observe a commit: external in-place overwrite.
+                        drop(path)
+                        entry = null
+                    } else {
+                        // A SQLite commit/checkpoint may change the main file metadata/content while the existing
+                        // read-only connection and generation stay valid; keep the generation stable so the cached
+                        // source hash is not invalidated just because WAL pages were checkpointed.
+                        entry.fileSize = fileSize
+                        entry.fileModified = fileModified
+                        entry.contentToken = contentToken
+                        entry.version = version
+                        return Snapshot(true, entry.connection, "${entry.generation}:$version")
+                    }
+                }
             }
             val contentToken = try {
                 contentToken(path, fileSize)
@@ -578,28 +615,18 @@ internal object ActivityMigration {
                 drop(path)
                 return Snapshot(false, null, "content-failed")
             }
-            if (entry != null && entry.contentToken != contentToken) {
-                drop(path)
-                entry = null
-            }
-            if (entry == null) {
-                val connection = try {
-                    SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
-                } catch (_: Exception) { null }
-                if (connection == null) return Snapshot(false, null, "open-failed")
-                entry = Entry(fileKey, fileSize, fileModified, contentToken, connection, ++nextGeneration)
-                entries[path] = entry
-                trim()
-            }
-            val version = try {
-                entry.connection.rawQuery("PRAGMA data_version", null).use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getLong(0) else -1L
-                }
-            } catch (_: Exception) { -1L }
+            val connection = try {
+                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
+            } catch (_: Exception) { null }
+            if (connection == null) return Snapshot(false, null, "open-failed")
+            val version = readDataVersion(connection)
             if (version < 0L) {
-                drop(path)
+                closeQuietly(connection)
                 return Snapshot(false, null, "version-failed")
             }
+            entry = Entry(fileKey, fileSize, fileModified, contentToken, connection, ++nextGeneration, version)
+            entries[path] = entry
+            trim()
             return Snapshot(true, entry.connection, "${entry.generation}:$version")
         }
 
