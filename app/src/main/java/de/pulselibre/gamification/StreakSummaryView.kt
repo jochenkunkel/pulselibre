@@ -387,6 +387,10 @@ internal class StreakSummaryView @JvmOverloads constructor(
     }
 
     fun refresh() {
+        if (!tabShown) {
+            pending.set(false)
+            return
+        }
         if (!loading.compareAndSet(false, true)) {
             pending.set(true)
             return
