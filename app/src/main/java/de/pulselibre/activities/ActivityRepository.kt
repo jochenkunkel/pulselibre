@@ -59,7 +59,7 @@ internal object ActivityRepository {
                             when (ActivityMigration.checkFreshness(context, stored)) {
                                 ActivityMigration.SourceFreshness.FRESH -> return readDatabaseFrom(db, info)
                                 ActivityMigration.SourceFreshness.PENDING ->
-                                    return readDatabaseFrom(db, info).copy(sourceCheckPending = true)
+                                    return readDatabaseFrom(db, info.copy(status = "PENDING")).copy(sourceCheckPending = true)
                                 ActivityMigration.SourceFreshness.STALE -> stale = true
                             }
                         } else stale = true
@@ -813,15 +813,6 @@ internal object ActivityMigration {
     }
 
     @android.annotation.TargetApi(35)
-    private fun hashWithSnapshotApi35(connection: SQLiteDatabase, block: () -> String): String {
-        connection.beginTransactionReadOnly()
-        return try { block() } finally { connection.endTransaction() }
-    }
-
-    private fun hashWithSnapshot(connection: SQLiteDatabase, block: () -> String): String =
-        if (android.os.Build.VERSION.SDK_INT >= 35) hashWithSnapshotApi35(connection, block) else block()
-
-    @android.annotation.TargetApi(35)
     private fun <T> withReadSnapshotApi35(connection: SQLiteDatabase, block: () -> T): T {
         connection.beginTransactionReadOnly()
         return try { block() } finally { connection.endTransaction() }
@@ -1006,22 +997,27 @@ internal object ActivityMigration {
             if (probe != null && probe.token == mainSnapshot.token &&
                 cached.mainEventsMaxId >= 0L &&
                 probe.eventsMaxId > cached.mainEventsMaxId &&
-                probe.obsMaxRowId == cached.mainObsMaxRowId &&
-                probe.provMaxRowId == cached.mainProvMaxRowId &&
                 probe.schemaVersion == cached.mainSchemaVersion) {
+                val markerChanged = probe.obsMaxRowId != cached.mainObsMaxRowId ||
+                    probe.provMaxRowId != cached.mainProvMaxRowId
                 val pendingState = synchronized(pendingLock) {
                     val existing = pendingVerifications[cacheKey]
                     if (existing?.failed == true) {
                         pendingVerifications.remove(cacheKey)
                         "failed"
                     } else {
-                        registerPendingLocked(context, cacheKey, cached)
+                        registerPendingLocked(context, cacheKey, cached, immediate = markerChanged)
                         "pending"
                     }
                 }
                 if (pendingState == "pending") {
                     val cachedSignature = "$SIGNATURE_VERSION:${cached.mainHash}|${cached.trackHash}"
-                    return if (storedSignature == cachedSignature) SourceFreshness.PENDING else SourceFreshness.STALE
+                    if (storedSignature == cachedSignature) return SourceFreshness.PENDING
+                    val active = synchronized(pendingLock) {
+                        pendingVerifications[cacheKey]?.let { (it.inProgress || it.scheduled) && !it.failed } == true
+                    }
+                    if (active) return SourceFreshness.PENDING
+                    return SourceFreshness.STALE
                 }
             }
         }
@@ -1029,13 +1025,30 @@ internal object ActivityMigration {
         return if (signature == storedSignature) SourceFreshness.FRESH else SourceFreshness.STALE
     }
 
-    private fun registerPendingLocked(context: Context, cacheKey: String, cached: CachedSignature) {
+    private fun registerPendingLocked(context: Context, cacheKey: String, cached: CachedSignature, immediate: Boolean) {
         val now = System.currentTimeMillis()
-        val existing = pendingVerifications[cacheKey]
-        val entry = if (existing == null) {
+        var existing = pendingVerifications[cacheKey]
+        if (existing == null) {
             val intervalMs = (cached.mainHashDurationMs.coerceAtLeast(1L) * 8L).coerceIn(2_000L, 30_000L)
-            PendingVerification(dueAtMs = now + intervalMs).also { pendingVerifications[cacheKey] = it }
-        } else existing
+            val dueAt = if (immediate) now else now + intervalMs
+            existing = PendingVerification(dueAtMs = dueAt).also { pendingVerifications[cacheKey] = it }
+            VerificationProbe.emit(VerificationEvent(
+                trigger = if (immediate) "deferred_live_relevant_insert" else "deferred_live_only",
+                mainHashed = false, trackHashed = false, mainHashMs = 0L, trackHashMs = 0L,
+                eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = true,
+            ))
+        } else if (immediate && !existing.inProgress && existing.dueAtMs > now) {
+            existing.future?.cancel(false)
+            existing.future = null
+            existing.scheduled = false
+            existing.dueAtMs = now
+            VerificationProbe.emit(VerificationEvent(
+                trigger = "deferred_relevant_escalated", mainHashed = false, trackHashed = false,
+                mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
+                provMaxRowId = -1L, schemaVersion = -1L, pending = true,
+            ))
+        }
+        val entry = existing
         if (entry.scheduled || entry.inProgress) return
         val delay = (entry.dueAtMs - now).coerceAtLeast(0L)
         entry.scheduled = true
@@ -1043,12 +1056,6 @@ internal object ActivityMigration {
             entry.future = verificationExecutor.schedule(
                 { runPendingVerification(context, cacheKey) }, delay, TimeUnit.MILLISECONDS
             )
-            if (existing == null) {
-                VerificationProbe.emit(VerificationEvent(
-                    trigger = "deferred_live_only", mainHashed = false, trackHashed = false, mainHashMs = 0L, trackHashMs = 0L,
-                    eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = true,
-                ))
-            }
         } catch (_: Exception) {
             entry.scheduled = false
             entry.failed = true

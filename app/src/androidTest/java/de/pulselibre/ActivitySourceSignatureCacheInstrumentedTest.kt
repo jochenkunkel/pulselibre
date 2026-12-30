@@ -1383,6 +1383,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals(120.0, bandCalories(first, "defer-live"), 0.0)
             assertEquals("no synchronous full main hash for live-only commit",
                 0, events.count { it.mainHashed && it.trigger != "background_recheck" && !it.pending })
+            assertTrue("pending source check must be visible as non-complete migration status", first.migration.pending)
             val deferred = events.filter { it.trigger == "deferred_live_only" }
             assertEquals("deferral must be emitted once per pending episode", 1, deferred.size)
             assertTrue("deferral event must be marked pending", deferred.single().pending)
@@ -1405,7 +1406,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
-    fun relevantInsertDuringLiveLoadIsImmediateAndUnknownUpdateIsBoundedButNotLost() {
+    fun relevantInsertDuringLiveLoadIsDeferredAndUnknownUpdateIsBoundedButNotLost() {
         val context = isolated()
         val events = java.util.Collections.synchronizedList(ArrayList<de.pulselibre.activities.ActivityMigration.VerificationEvent>())
         try {
@@ -1419,13 +1420,26 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 72, "synthetic" to true)))
             addBand(context, "reinsert-new", base + 3_600_000L, 222.0)
 
+            val insertStart = System.nanoTime()
             val immediate = ActivityRepository.load(context)
             assertTrue(immediate.fromDatabase)
-            assertFalse("relevant insert must not wait for the live-only fallback", immediate.sourceCheckPending)
-            assertEquals(222.0, bandCalories(immediate, "reinsert-new"), 0.0)
-            assertTrue("relevant insert must force an exact synchronous hash",
-                events.any { it.trigger == "sync_source_changed" && it.mainHashed && !it.pending })
+            assertTrue("relevant insert concurrent with live commits must stay visibly pending",
+                immediate.sourceCheckPending)
+            assertTrue("pending source check must be visible as non-complete migration status",
+                immediate.migration.pending)
+            assertFalse("pending archive must not pretend the new activity is already present",
+                immediate.entries.any { it.band?.sourceDeviceId == "reinsert-new" })
+            assertTrue("relevant insert must schedule an immediate background hash",
+                events.any { it.trigger == "deferred_live_relevant_insert" && it.pending })
+            val inserted = awaitLoadMatches(context, 12_000L) {
+                !it.sourceCheckPending && it.entries.any { e -> e.band?.sourceDeviceId == "reinsert-new" && e.band.calories == 222.0 }
+            }
+            assertEquals(222.0, bandCalories(inserted, "reinsert-new"), 0.0)
+            assertTrue("relevant insert background hash must run",
+                events.any { it.trigger == "background_recheck" && it.mainHashed && !it.pending })
             assertBandArchiveValue(context, "reinsert-new", 222.0)
+            val insertLatencyMs = (System.nanoTime() - insertStart) / 1_000_000L
+            assertTrue("relevant insert must update within the bound, took ${insertLatencyMs}ms", insertLatencyMs <= 11_000L)
 
             // An unclassified UPDATE concurrent with a live commit cannot be distinguished by row-insert markers;
             // it must stay visibly pending and be corrected by the bounded background verification (not lost).
@@ -1945,7 +1959,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                             "correctionMs=${correctionDurationMs.get()} correctionUpdateObservedMs=${"%.3f".format(java.util.Locale.ROOT, correctionLatencyMs)} " +
                             "backupMs=${backupDurationMs.get()} backupBytes=${backupBytes.get()} backupEvents=${backupEvents.get()} " +
                             "rehashes=${exactMainEvents.size} triggers=$byTrigger rehashMs{${statsMs(mainRehashMs)}} " +
-                            "deferred=${simEvents.count { it.trigger == "deferred_live_only" }} backgroundMismatches=${simEvents.count { it.trigger == "background_mismatch_migration" }} " +
+                            "deferred=${simEvents.count { it.pending }} backgroundMismatches=${simEvents.count { it.trigger == "background_mismatch_migration" }} " +
                             "mainDbBefore=${mainBefore.first}/${mainBefore.second} mainDbAfter=${mainAfter.first}/${mainAfter.second} " +
                             "activityDbBefore=${activityBefore.first}/${activityBefore.second} activityDbAfter=${activityAfter.first}/${activityAfter.second} " +
                             "trackDbAfter=${trackAfter.first}/${trackAfter.second} dirBytesBefore=$dirBefore dirBytesAfter=$dirAfter " +
