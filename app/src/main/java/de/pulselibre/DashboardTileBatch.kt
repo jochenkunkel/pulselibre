@@ -181,7 +181,10 @@ internal class DatabaseDashboardTileBatchReadPort(
         val fitFactory: (Context) -> FitHistoryReader = { FitHistoryReader(sharedFitPort) }
         val selection: CanonicalDeviceSelection = CanonicalDeviceSelection.CirqaDefault
         val rollupPort = SessionDashboardRollupReadPort(db)
-        val periodReader = DashboardPeriodReader(context, dailyPort, { selection }, rollupPort, fitFactory)
+        val observationPort = SessionDashboardObservationReadPort(db)
+        val periodReader = DashboardPeriodReader(
+            context, dailyPort, { selection }, rollupPort, observationPort, fitFactory,
+        )
         val insightReader = TileInsightReader(
             context, weekPort, activeCaloriesPort, DashboardDayReader(dayPort), fitFactory,
         ) { selection }
@@ -231,29 +234,32 @@ internal class DatabaseDashboardTileBatchReadPort(
             weekWindows.minOfOrNull { it.first } ?: startDate.atStartOfDay(zone).toInstant(),
         )
         val end = minOf(day.end, now.plusSeconds(60))
-        val readings = HashMap<DashboardMeasurement, List<Pair<Instant, Double>>>()
+        val readings = HashMap<DashboardMeasurement, List<DashboardObservation>>()
         for (item in items) {
             try {
+                val metricKey = item.measurement.canonicalMetricKey()
                 val points = readings.getOrPut(item.measurement) {
                     reader.readRange(
-                        helper.readableDatabase, deviceId, item.measurement.canonicalMetricKey(),
+                        helper.readableDatabase, deviceId, metricKey,
                         start.toEpochMilli(), end.toEpochMilli(),
-                    ).map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+                    ).map { it.toDashboardObservation(deviceId, metricKey) }
                 }
-                val todayPoints = points.filter { day.includes(it.first, now) }
-                val today = todayPoints.map { DayObservation(it.first, Math.round(it.second)) }
+                val todayPoints = points.filter { day.includes(it.time, now) }
+                val today = todayPoints.map { it.toDayObservation() }
                 val weekValues = if (DashboardTileFeature.WEEK_SAME_TIME in item.config) {
-                    TileInsightReader.weekValuesFor(item.measurement, points, weekWindows)
+                    TileInsightReader.weekValuesFor(
+                        item.measurement, points.map { it.time to it.value }, weekWindows,
+                    )
                 } else emptyList()
-                val minutes = todayPoints.map { Duration.between(day.start, it.first).toMinutes() }.distinct().size
+                val minutes = todayPoints.map { Duration.between(day.start, it.time).toMinutes() }.distinct().size
                 val insight = TileInsightCalc.summarize(
                     item.measurement, today, day, now, weekValues,
                     minutesObserved = minutes, availableMinutes = day.availableMinutes(now),
                 )
                 val dailySummary = if (dashboardTileNeedsPeriod(item.config)) {
                     val periodStart = startDate.atStartOfDay(zone).toInstant()
-                    DashboardDailyValues.summarizeDetailed(
-                        points.filter { !it.first.isBefore(periodStart) && it.first.isBefore(day.start) },
+                    DashboardDailyValues.summarizeObservationsDetailed(
+                        points.filter { !it.time.isBefore(periodStart) && it.time.isBefore(day.start) },
                         item.measurement, zone, startDate, day.date,
                     )
                 } else DashboardDailySummary(emptyMap(), emptyMap())

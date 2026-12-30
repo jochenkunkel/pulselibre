@@ -43,8 +43,8 @@ class Dashboard1418Followup2UnitTest {
         assertEquals(3, liveOneFitTwo.size)
         assertEquals(3, liveTwoFitOne.size)
 
-        // Exact (instant, value) repeat is the only deterministic duplicate and counts once.
-        assertEquals(1, DashboardPeriodReader.mergeLiveAndFit(
+        // Without shared record identity, even exact instant+value live/FIT entries are both kept (B6/N14).
+        assertEquals(2, DashboardPeriodReader.mergeLiveAndFit(
             DashboardMeasurement.PULSE, berlin, listOf(t to 60.0), listOf(t to 60.0),
         ).size)
 

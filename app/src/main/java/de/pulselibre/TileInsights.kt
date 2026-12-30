@@ -57,9 +57,23 @@ internal object TileInsightCalc {
         return FitDaySummary(day.date, values.size, values.min(), values.max(), values.average(), hourly.toList())
     }
 
-    /** Live and band observations of one measure as one time-ordered series (#763); exact duplicates count once. */
-    fun merge(live: List<DayObservation>, band: List<DayObservation>): List<DayObservation> =
-        if (band.isEmpty()) live else (live + band).distinctBy { it.time to it.value }.sortedBy { it.time }
+    /**
+     * Live and band observations of one measure as one time-ordered series (#763). With source/record identity,
+     * only identical stable identities collapse; legacy anonymous fixtures keep their historical exact-pair behavior.
+     */
+    fun merge(live: List<DayObservation>, band: List<DayObservation>): List<DayObservation> {
+        if (band.isEmpty()) return live
+        val anonymousLegacy = live.all { it.identity == null && it.source == null } &&
+            band.all { it.identity == null && it.source == null }
+        if (anonymousLegacy) return (live + band).distinctBy { it.time to it.value }.sortedBy { it.time }
+        val liveObs = live.map {
+            DashboardObservation(it.source ?: DashboardObservationSource.LIVE, it.time, it.value.toDouble(), it.identity)
+        }
+        val bandObs = band.map {
+            DashboardObservation(it.source ?: DashboardObservationSource.FIT, it.time, it.value.toDouble(), it.identity)
+        }
+        return DashboardPeriodReader.mergeLiveAndFitObservations(liveObs, bandObs).map { it.toDayObservation() }
+    }
 
     val CUMULATIVE = setOf(DashboardMeasurement.STEPS, DashboardMeasurement.CALORIES_TOTAL,
         DashboardMeasurement.CALORIES_ACTIVE, DashboardMeasurement.MODERATE, DashboardMeasurement.VIGOROUS)
@@ -128,7 +142,7 @@ internal class TileInsightReader(
             return readCanonical(metric, day, zone, now, selection.deviceId, weekValuesOverride)
         }
         val todaySeries = dayReader.read(metric, day, now)
-        val today = todaySeries.points
+        val today = todaySeries.observations
         val cumulative = metric in TileInsightCalc.CUMULATIVE
         val weekValues = weekValuesOverride ?: weekTimeReadPort.read(
             TileWeekTimeReadRequest(metric, cumulative, TileInsightCalc.pastWindows(now, zone))
@@ -156,8 +170,9 @@ internal class TileInsightReader(
         // #763: one series per measure. Today's band values join the live values in the same summary and sparkline;
         // only an older band day (no band values today) stays a separate, dated text line.
         val todaysBand = if (series != null && fit != null && fit.date == day.date) try {
-            fitReaderFactory(context).read(series, day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))))
-                .points.map { DayObservation(it.receivedAt, it.value.toLong()) }
+            fitReaderFactory(context).dashboardObservations(
+                series, day.start, maxOf(day.start.plusSeconds(1), minOf(day.end, now.plusSeconds(60))),
+            )
         } catch (_: Exception) { emptyList() } else emptyList()
         var bandDay: MonitoringDailyTotals.DayTotal? = null
         var bandLatest: Long? = null
@@ -169,12 +184,18 @@ internal class TileInsightReader(
             bandDay = active.dayTotal
             bandLatest = active.latestMs
         }
-        // B6/N8: today and complete historical days share the same exact-identity merge contract (only identical
-        // `(instant, value)` repeats collapse; distinct equal values stay because live/FIT have no shared identity).
-        val livePairs = today.map { it.time to it.value.toDouble() }
-        val bandPairs = todaysBand.map { it.time to it.value.toDouble() }
-        val merged = DashboardPeriodReader.mergeLiveAndFit(metric, zone, livePairs, bandPairs)
-            .map { DayObservation(it.first, Math.round(it.second)) }
+        // B6/N14: today and complete historical days share the record-identity merge contract. Only identical stable
+        // source identities collapse; equal instant/value across different records/sources never does.
+        val liveObservations = today.map {
+            DashboardObservation(
+                source = it.source ?: DashboardObservationSource.LIVE,
+                time = it.time,
+                value = it.value.toDouble(),
+                identity = it.identity,
+            )
+        }
+        val merged = DashboardPeriodReader.mergeLiveAndFitObservations(liveObservations, todaysBand)
+            .map { it.toDayObservation() }
         return TileInsightCalc.summarize(
             metric, merged, day, now, weekValues,
             minutesObserved = todaySeries.minutesObserved, availableMinutes = todaySeries.availableMinutes,
@@ -198,9 +219,9 @@ internal class TileInsightReader(
         val todayReadings = DashboardPeriodReader.readCanonicalObservations(
             context, deviceId, metric, day.start, end,
         )
-        val today = DashboardPeriodReader.mergeLiveAndFit(
-            metric, zone, todayReadings.filter { day.includes(it.first, now) }, emptyList(),
-        ).map { DayObservation(it.first, Math.round(it.second)) }
+        val today = DashboardPeriodReader.mergeLiveAndFitObservations(
+            todayReadings.filter { day.includes(it.time, now) }, emptyList(),
+        ).map { it.toDayObservation() }
         val weekValues = weekValuesOverride ?: run {
             val windows = TileInsightCalc.pastWindows(now, zone)
             if (windows.isEmpty()) emptyList()
@@ -208,11 +229,11 @@ internal class TileInsightReader(
                 val start = windows.minOf { it.first }
                 val finish = windows.maxOf { it.second }
                 val past = DashboardPeriodReader.readCanonicalObservations(context, deviceId, metric, start, finish)
-                weekValuesFor(metric, past, windows)
+                weekValuesFor(metric, past.map { it.time to it.value }, windows)
             }
         }
-        val minutes = todayReadings.filter { day.includes(it.first, now) }
-            .map { Duration.between(day.start, it.first).toMinutes() }.distinct().size
+        val minutes = todayReadings.filter { day.includes(it.time, now) }
+            .map { Duration.between(day.start, it.time).toMinutes() }.distinct().size
         return TileInsightCalc.summarize(
             metric, today, day, now, weekValues,
             minutesObserved = minutes, availableMinutes = day.availableMinutes(now),
