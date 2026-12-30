@@ -164,6 +164,9 @@ class Agent3MixedLoadInstrumentedTest {
         )
         var eventIndex = 0L
         var observationIndex = 0L
+        // Run the legacy historical-copy migration before inserting direct synthetic observations; otherwise the
+        // next commitFitFile() verification would compare source=0 against the synthetic target count.
+        CirqaDatabase(ctx).use { it.ensureHistoricalStoreCopied() }
         CirqaDatabase(ctx).use { helper ->
             val db = helper.writableDatabase
             db.beginTransaction()
