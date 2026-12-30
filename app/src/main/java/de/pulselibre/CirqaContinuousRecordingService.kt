@@ -102,7 +102,6 @@ open class CirqaContinuousRecordingService : Service() {
      * the busy handler). The bounded queue serializes writes; storage failures and backpressure stop collection on main.
      */
     private var writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
-    private var writerNeedsReplacement = false
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
 
@@ -581,10 +580,6 @@ open class CirqaContinuousRecordingService : Service() {
             stopCollection("explicit_app_exit")
             return START_NOT_STICKY
         }
-        if (writerNeedsReplacement) {
-            writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
-            writerNeedsReplacement = false
-        }
         if (writerLease == null) {
             writerLease = RestoreQuiescenceGate.beginWriter()
             if (writerLease == null) {
@@ -875,7 +870,6 @@ open class CirqaContinuousRecordingService : Service() {
             !ExplicitAppExit.isRequested(this) && !RestoreQuiescenceGate.isExclusive()) {
             restartAfterStop = false
             stopPending = false
-            writerNeedsReplacement = false
             writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
             requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
@@ -890,11 +884,6 @@ open class CirqaContinuousRecordingService : Service() {
         writerLease = null
         activityWatchOnly = false
         visibleRealtimeOnly = false
-        // The stop and drain are complete here. Do not leave a stale stopPending that would drop a
-        // rapid explicit recovery START arriving before onDestroy with no drain callback left to honour it,
-        // and replace the drained/shut-down writer before any such START reuses this service instance.
-        stopPending = false
-        writerNeedsReplacement = true
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

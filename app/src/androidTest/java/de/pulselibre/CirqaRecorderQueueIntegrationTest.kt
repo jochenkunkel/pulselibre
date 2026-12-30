@@ -1031,7 +1031,7 @@ class CirqaRecorderQueueIntegrationTest {
     fun blockedWriterFullQueueStopKeepsRecoveryGateAndNeedsExplicitFreshStart() {
         val executor = PausingExecutor()
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 2)
-        val replacementQueue = BoundedLiveWriteQueue(capacity = 8)
+        val replacementQueues = java.util.Collections.synchronizedList(mutableListOf<BoundedLiveWriteQueue>())
         val queueFactoryCalls = AtomicInteger(0)
         val linkCalls = AtomicInteger(0)
         val rejectedReason = java.util.concurrent.atomic.AtomicReference<String?>(null)
@@ -1039,7 +1039,8 @@ class CirqaRecorderQueueIntegrationTest {
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
         CirqaContinuousRecordingService.startRejectedForTest = { reason -> rejectedReason.set(reason) }
         CirqaContinuousRecordingService.writerQueueFactory = {
-            if (queueFactoryCalls.getAndIncrement() == 0) queue else replacementQueue
+            if (queueFactoryCalls.getAndIncrement() == 0) queue
+            else BoundedLiveWriteQueue(capacity = 8).also { replacementQueues += it }
         }
         CirqaContinuousRecordingService.linkFactory = {
             linkCalls.incrementAndGet()
@@ -1139,7 +1140,7 @@ class CirqaRecorderQueueIntegrationTest {
                 "generationBefore=$generationBefore generationNow=${prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)} " +
                 "rejected=${rejectedReason.get()} bleAvailable=${CirqaBleSessionGate.isAvailable()} " +
                 "restoreExclusive=${RestoreQuiescenceGate.isExclusive()} serviceAlive=${AutoStartRecording.isServiceAlive(context)} " +
-                "queueFactoryCalls=${queueFactoryCalls.get()} replacementInFlight=${replacementQueue.snapshot().inFlight} " +
+                "queueFactoryCalls=${queueFactoryCalls.get()} replacementInFlight=${replacementQueues.lastOrNull()?.snapshot()?.inFlight ?: 0} " +
                 "fault=${RecorderStorageFaultStore.read(prefs).cause}/${RecorderStorageFaultStore.read(prefs).reason}",
                 explicitStarted)
             assertFalse("explicit start clears recovery gate only after fresh session started",
@@ -1154,7 +1155,7 @@ class CirqaRecorderQueueIntegrationTest {
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
             await(3_000) { !AutoStartRecording.isServiceAlive(context) }
             queue.shutdown()
-            replacementQueue.shutdown()
+            replacementQueues.forEach { it.shutdown() }
             executor.shutdown()
             executor.awaitTermination(2, TimeUnit.SECONDS)
             RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
