@@ -425,7 +425,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
     @Test
     fun syntheticStagedMainDatabaseMeasuresStorageAndColdWarmActivityLatency() {
         val zone = ZoneId.systemDefault()
-        for (bulk in listOf(10_000, 100_000, 300_000)) {
+        for (bulk in listOf(600_000, 1_000_000)) {
             val context = isolated()
             try {
                 val free = try { StatFs(context.filesDir.path).availableBytes } catch (_: Exception) { -1L }
