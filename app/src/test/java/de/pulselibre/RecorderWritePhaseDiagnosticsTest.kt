@@ -116,6 +116,7 @@ class RecorderWritePhaseDiagnosticsTest {
             tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
             tracker.finishPhase()
         }
+        tracker.reset()
         val threadId = Thread.currentThread().id
         val before = bean.getThreadAllocatedBytes(threadId)
         repeat(100_000) {
