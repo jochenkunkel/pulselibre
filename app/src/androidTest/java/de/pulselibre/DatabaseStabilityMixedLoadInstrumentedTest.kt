@@ -581,6 +581,8 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
             val holdStart = AtomicLong()
+            val transactionStart = AtomicLong()
+            val transactionEnd = AtomicLong()
             val holdEnd = AtomicLong()
             val holderFailure = AtomicReference<Throwable?>()
             val holder = Thread {
@@ -591,6 +593,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                             entered.countDown()
                             check(release.await(10, TimeUnit.SECONDS)) { "test did not release gate holder" }
                             val w = db.writableDatabase
+                            transactionStart.set(System.nanoTime())
                             w.beginTransaction()
                             try {
                                 w.execSQL(
@@ -600,6 +603,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                                 w.setTransactionSuccessful()
                             } finally {
                                 w.endTransaction()
+                                transactionEnd.set(System.nanoTime())
                             }
                         }
                     }
@@ -624,6 +628,8 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             assertTrue("live append must persist after gate release", appendFuture.get(15, TimeUnit.SECONDS))
             val appendElapsedMs = (System.nanoTime() - appendStart) / 1_000_000L
             val holdMs = (holdEnd.get() - holdStart.get()) / 1_000_000L
+            val transactionMs = (transactionEnd.get() - transactionStart.get()) / 1_000_000L
+            val holdBeforeTransactionMs = (transactionStart.get() - holdStart.get()) / 1_000_000L
             assertTrue("live append waited for the held gate", appendElapsedMs >= 140L)
             CirqaDatabase(context).use { db ->
                 db.readableDatabase.assertQuickCheckOk()
@@ -632,7 +638,8 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                 assertEquals("waiting live row persisted exactly once", 1L,
                     db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
             }
-            println("DB_STABILITY_WRITE_GATE holdApproxMs=$holdMs appendElapsedMs=$appendElapsedMs heldBeforeReleaseMs=150 persistedLive=1")
+            assertTrue("transaction duration must be positive and inside the gate hold", transactionMs > 0L && transactionMs <= holdMs)
+            println("DB_STABILITY_WRITE_GATE holdApproxMs=$holdMs holdBeforeTransactionMs=$holdBeforeTransactionMs transactionMs=$transactionMs appendElapsedMs=$appendElapsedMs heldBeforeReleaseMs=150 persistedLive=1")
         } finally {
             executor.shutdownNow()
             context.cleanup()
