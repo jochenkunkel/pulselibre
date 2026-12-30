@@ -18,6 +18,7 @@ import de.pulselibre.positiontracking.PositionTrackStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -931,6 +932,240 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals("final committed value must be visible", 311.0, bandCalories(final, "band-race"), 0.0)
         } finally {
             context.cleanup()
+        }
+    }
+
+    @Test
+    fun v3SignatureCollisionAuditProbe() {
+        fun bandCalories(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Double =
+            loaded.entries.firstOrNull { it.band?.sourceDeviceId == device }?.band?.calories ?: Double.NaN
+        fun bandStart(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Long =
+            loaded.entries.firstOrNull { it.band?.sourceDeviceId == device }?.band?.startMs ?: -1L
+        fun trackPoint(loaded: de.pulselibre.activities.ActivityLoadResult, trackId: Long): de.pulselibre.positiontracking.PositionPoint =
+            loaded.pointsByKey.getValue(loaded.entries.first { it.track?.id == trackId }.key).first()
+
+        // 1. Swap values between two activities in one transaction.
+        run {
+            val ctx = isolated()
+            try {
+                val base = 1_820_000_000_000L
+                addBand(ctx, "coll-a", base, 120.0)
+                addBand(ctx, "coll-b", base + 3_600_000L, 240.0)
+                assertTrue(ActivityMigration.migrateAll(ctx).complete)
+                val sigBefore = ActivityMigration.legacySignature(ctx)
+                assertEquals(120.0, bandCalories(ActivityRepository.load(ctx), "coll-a"), 0.0)
+                CirqaDatabase(ctx).use { helper ->
+                    val w = helper.writableDatabase
+                    w.beginTransaction()
+                    try {
+                        w.execSQL("UPDATE observations SET value=CASE WHEN device_id='coll-a' THEN 240.0 ELSE 120.0 END WHERE device_id IN ('coll-a','coll-b') AND metric='activity_calories'")
+                        w.setTransactionSuccessful()
+                    } finally {
+                        w.endTransaction()
+                    }
+                }
+                val sigAfter = ActivityMigration.legacySignature(ctx)
+                val after = ActivityRepository.load(ctx)
+                println("V3_AUDIT scenario=swap_values_in_one_tx sigSame=${sigBefore == sigAfter} " +
+                    "archiveA=${bandCalories(after, "coll-a")} archiveB=${bandCalories(after, "coll-b")} sourceA=240.0 sourceB=120.0 fromDatabase=${after.fromDatabase}")
+            } finally {
+                ctx.cleanup()
+            }
+        }
+
+        // 2. Opposing/symmetric timestamp swap between two activities in one transaction.
+        run {
+            val ctx = isolated()
+            try {
+                val base = 1_821_000_000_000L
+                addBand(ctx, "time-a", base, 120.0)
+                addBand(ctx, "time-b", base + 3_600_000L, 240.0)
+                assertTrue(ActivityMigration.migrateAll(ctx).complete)
+                val sigBefore = ActivityMigration.legacySignature(ctx)
+                CirqaDatabase(ctx).use { helper ->
+                    val w = helper.writableDatabase
+                    w.beginTransaction()
+                    try {
+                        w.execSQL("UPDATE observations SET measured_at_ms=CASE WHEN device_id='time-a' THEN ${base + 3_600_000L} ELSE $base END " +
+                            "WHERE device_id IN ('time-a','time-b') AND metric IN ('activity_duration','activity_calories')")
+                        w.setTransactionSuccessful()
+                    } finally {
+                        w.endTransaction()
+                    }
+                }
+                val sigAfter = ActivityMigration.legacySignature(ctx)
+                val after = ActivityRepository.load(ctx)
+                val sourceAStart = CirqaDatabase(ctx).use { db -> db.readableDatabase.rawQuery(
+                    "SELECT measured_at_ms FROM observations WHERE device_id='time-a' AND metric='activity_duration'", null
+                ).use { it.moveToFirst(); it.getLong(0) } }
+                println("V3_AUDIT scenario=swap_timestamps_in_one_tx sigSame=${sigBefore == sigAfter} " +
+                    "archiveAStart=${bandStart(after, "time-a")} sourceAStart=$sourceAStart archiveBStart=${bandStart(after, "time-b")} fromDatabase=${after.fromDatabase}")
+            } finally {
+                ctx.cleanup()
+            }
+        }
+
+        // 3. Equal-length provider text swap + equal-length track label change in one transaction.
+        run {
+            val ctx = isolated()
+            try {
+                val base = 1_822_000_000_000L
+                val trackId = PositionTrackStore(ctx).use { store ->
+                    val id = store.startSession(base, "Alpha")
+                    store.add(id, PositionPoint(base + 1_000L, 48.0, 11.5, 5f, "gps-aa", 600.0, 1.2f, 45f))
+                    store.add(id, PositionPoint(base + 2_000L, 48.1, 11.6, 5f, "gps-bb", 601.0, 1.2f, 45f))
+                    store.endSession(id, base + 60_000L)
+                    id
+                }
+                assertTrue(ActivityMigration.migrateAll(ctx).complete)
+                val sigBefore = ActivityMigration.legacySignature(ctx)
+                SQLiteDatabase.openDatabase(ctx.getDatabasePath(PositionTrackStore.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { w ->
+                    w.beginTransaction()
+                    try {
+                        w.execSQL("UPDATE points SET provider=CASE WHEN provider='gps-aa' THEN 'gps-bb' ELSE 'gps-aa' END WHERE session_id=? AND provider IN ('gps-aa','gps-bb')", arrayOf<Any>(trackId))
+                        w.execSQL("UPDATE sessions SET label='Bravo' WHERE id=?", arrayOf<Any>(trackId))
+                        w.setTransactionSuccessful()
+                    } finally {
+                        w.endTransaction()
+                    }
+                }
+                val sigAfter = ActivityMigration.legacySignature(ctx)
+                val after = ActivityRepository.load(ctx)
+                val archivedLabel = after.entries.first { it.track?.id == trackId }.track?.label
+                val archivedFirst = trackPoint(after, trackId)
+                println("V3_AUDIT scenario=swap_provider_label_equal_length sigSame=${sigBefore == sigAfter} " +
+                    "archiveLabel=$archivedLabel sourceLabel=Bravo archiveFirstProvider=${archivedFirst.provider} sourceFirstProvider=gps-bb fromDatabase=${after.fromDatabase}")
+            } finally {
+                ctx.cleanup()
+            }
+        }
+
+        // 4. Visible/exportable metric field change without aggregate change.
+        run {
+            val ctx = isolated()
+            try {
+                val base = 1_823_000_000_000L
+                addBand(ctx, "metric-a", base, 120.0)
+                assertTrue(ActivityMigration.migrateAll(ctx).complete)
+                val sigBefore = ActivityMigration.legacySignature(ctx)
+                CirqaDatabase(ctx).use { helper ->
+                    helper.writableDatabase.execSQL(
+                        "UPDATE observations SET metric='activity_distance', unit='m' WHERE device_id='metric-a' AND metric='activity_calories'"
+                    )
+                }
+                val sigAfter = ActivityMigration.legacySignature(ctx)
+                val after = ActivityRepository.load(ctx)
+                val sourceCalories = CirqaDatabase(ctx).use { db -> db.readableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM observations WHERE device_id='metric-a' AND metric='activity_calories'", null
+                ).use { it.moveToFirst(); it.getLong(0) } }
+                println("V3_AUDIT scenario=change_metric_unit sigSame=${sigBefore == sigAfter} " +
+                    "archiveCalories=${bandCalories(after, "metric-a")} sourceCaloriesRows=$sourceCalories fromDatabase=${after.fromDatabase}")
+            } finally {
+                ctx.cleanup()
+            }
+        }
+
+        // 5. Main DB file exchange at unchanged path with colliding source data (atomic replace).
+        run {
+            val ctxA = isolated()
+            val ctxB = isolated()
+            try {
+                val base = 1_824_000_000_000L
+                addBand(ctxA, "file-a", base, 120.0)
+                addBand(ctxA, "file-b", base + 3_600_000L, 240.0)
+                assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+                val sigA = ActivityMigration.legacySignature(ctxA)
+                assertEquals(120.0, bandCalories(ActivityRepository.load(ctxA), "file-a"), 0.0)
+
+                addBand(ctxB, "file-a", base, 240.0)
+                addBand(ctxB, "file-b", base + 3_600_000L, 120.0)
+                CirqaDatabase(ctxB).use { db ->
+                    db.ensureHistoricalStoreCopied()
+                    db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+                }
+                val sourceBMain = ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+                val replacementBytes = sourceBMain.readBytes()
+                val mainA = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+                listOf("-wal", "-shm", "-journal").forEach { File(mainA.path + it).delete() }
+                val incoming = File(mainA.parentFile, "incoming-main.db")
+                incoming.writeBytes(replacementBytes)
+                check(incoming.renameTo(mainA)) { "could not replace main DB file" }
+                val after = ActivityRepository.load(ctxA)
+                val sigAfter = ActivityMigration.legacySignature(ctxA)
+                println("V3_AUDIT scenario=replace_main_db_same_path_colliding_source sigSame=${sigA == sigAfter} " +
+                    "archiveA=${bandCalories(after, "file-a")} archiveB=${bandCalories(after, "file-b")} " +
+                    "sourceA=240.0 sourceB=120.0 fromDatabase=${after.fromDatabase}")
+            } finally {
+                ctxA.cleanup()
+                ctxB.cleanup()
+            }
+        }
+
+        // 6. Same-inode copy-over of main DB file bytes at unchanged path.
+        run {
+            val ctxA = isolated()
+            val ctxB = isolated()
+            try {
+                val base = 1_825_000_000_000L
+                addBand(ctxA, "copy-a", base, 120.0)
+                addBand(ctxA, "copy-b", base + 3_600_000L, 240.0)
+                assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+                assertEquals(120.0, bandCalories(ActivityRepository.load(ctxA), "copy-a"), 0.0)
+
+                addBand(ctxB, "copy-a", base, 400.0)
+                addBand(ctxB, "copy-b", base + 3_600_000L, 500.0)
+                CirqaDatabase(ctxB).use { db ->
+                    db.ensureHistoricalStoreCopied()
+                    db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+                }
+                val replacementBytes = ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME).readBytes()
+                val mainA = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+                listOf("-wal", "-shm", "-journal").forEach { File(mainA.path + it).delete() }
+                FileOutputStream(mainA, false).use { it.write(replacementBytes) }
+                val outcome = try {
+                    val after = ActivityRepository.load(ctxA)
+                    "archiveA=${bandCalories(after, "copy-a")} archiveB=${bandCalories(after, "copy-b")} fromDatabase=${after.fromDatabase} " +
+                        "sig=${ActivityMigration.legacySignature(ctxA).take(16)}"
+                } catch (t: Throwable) {
+                    "exception=${t.javaClass.simpleName}:${t.message}"
+                }
+                println("V3_AUDIT scenario=copy_over_same_path_same_inode sourceA=400.0 sourceB=500.0 $outcome")
+            } finally {
+                ctxA.cleanup()
+                ctxB.cleanup()
+            }
+        }
+
+        // 7. Backup restore writes archive independently; collision source cannot keep stale archive after v23 restore.
+        run {
+            val ctx = isolated()
+            try {
+                val base = 1_826_000_000_000L
+                addBand(ctx, "restore-a", base, 120.0)
+                addBand(ctx, "restore-b", base + 3_600_000L, 240.0)
+                assertTrue(ActivityMigration.migrateAll(ctx).complete)
+                assertTrue(ActivityRepository.load(ctx).fromDatabase)
+                val backup = ByteArrayOutputStream().also { DatabaseBackup.write(ctx, it) }.toByteArray()
+                CirqaDatabase(ctx).use { helper ->
+                    val w = helper.writableDatabase
+                    w.beginTransaction()
+                    try {
+                        w.execSQL("UPDATE observations SET value=CASE WHEN device_id='restore-a' THEN 240.0 ELSE 120.0 END WHERE device_id IN ('restore-a','restore-b') AND metric='activity_calories'")
+                        w.setTransactionSuccessful()
+                    } finally {
+                        w.endTransaction()
+                    }
+                }
+                assertTrue(ActivityRepository.load(ctx).fromDatabase)
+                DatabaseBackup.prepareRestore(ctx, ByteArrayInputStream(backup)).use { plan ->
+                    DatabaseBackup.restore(ctx, plan)
+                }
+                val restored = ActivityRepository.load(ctx)
+                println("V3_AUDIT scenario=restore_v23_independent_archive archiveA=${bandCalories(restored, "restore-a")} " +
+                    "archiveB=${bandCalories(restored, "restore-b")} sourceA=120.0 sourceB=240.0 fromDatabase=${restored.fromDatabase}")
+            } finally {
+                ctx.cleanup()
+            }
         }
     }
 }
