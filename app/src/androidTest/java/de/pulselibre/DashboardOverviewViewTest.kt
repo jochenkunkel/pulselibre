@@ -528,6 +528,216 @@ class DashboardOverviewViewTest {
         }
     }
 
+    @Test fun unchangedTilesReuseViewsAndOnlyChangedMetricIsRebuilt() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val ctx = context(1f, 400)
+            val dashboardPrefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+            val oldLayout = dashboardPrefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
+            val oldConfig = dashboardPrefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
+            try {
+                dashboardPrefs.edit().remove(DashboardTilePreferences.LAYOUT_KEY)
+                    .remove(DashboardTilePreferences.CONFIG_KEY).commit()
+                val view = DashboardOverviewView(ctx)
+                view.tileBatchReadPort = DashboardTileBatchReadPort { _, _, _, _ -> emptyList() }
+                val t0 = java.time.Instant.now()
+                val metrics = listOf(
+                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test", t0),
+                    DashboardMetric("Sauerstoffsättigung · SpO₂", "97 %", "Quelle: Test", t0),
+                    DashboardMetric("Schritte (Tageszähler)", "1000", "Quelle: Test", t0),
+                    DashboardMetric("Schrittziel", "10000", "Quelle: Test", t0),
+                    DashboardMetric("Atemfrequenz", "15 /min", "Quelle: Test", t0),
+                )
+                view.render(metrics)
+                val pulseBefore = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                val spo2Before = view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂")
+                val breathBefore = view.findViewWithTag<View>("dashboard_metric_Atemfrequenz")
+                val stepBefore = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+                val sleepBefore = view.findViewWithTag<View>("dashboard_metric_Schlaf")
+
+                val changedPulse = metrics.map { metric ->
+                    if (metric.title == "Herzfrequenz") metric.copy(value = "72 bpm", receivedAt = t0.plusSeconds(1)) else metric
+                }
+                view.render(changedPulse)
+                val pulseAfter = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                assertNotSame("changed pulse tile must be rebuilt", pulseBefore, pulseAfter)
+                assertTrue(pulseAfter.contentDescription.contains("72 bpm"))
+                assertSame("changed pulse must not rebuild SpO2 tile", spo2Before,
+                    view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂"))
+                assertSame("changed pulse must not rebuild respiratory tile", breathBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Atemfrequenz"))
+                assertSame("changed pulse must not rebuild step tile", stepBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Schritte heute"))
+                assertSame("changed pulse must not rebuild sleep tile", sleepBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Schlaf"))
+
+                val changedBreath = changedPulse.map { metric ->
+                    if (metric.title == "Atemfrequenz") metric.copy(value = "16 /min", receivedAt = t0.plusSeconds(2)) else metric
+                }
+                view.render(changedBreath)
+                assertSame("changed respiratory tile must keep pulse tile", pulseAfter,
+                    view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+                assertNotSame("changed respiratory tile must be rebuilt", breathBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Atemfrequenz"))
+                assertSame("changed respiratory tile must keep SpO2 tile", spo2Before,
+                    view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂"))
+            } finally {
+                dashboardPrefs.edit().apply {
+                    if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
+                    if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
+                }.commit()
+            }
+        }
+    }
+
+    @Test fun stepGoalChangeRebuildsOnlyStepTileAndKeepsOtherTiles() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val ctx = context(1f, 400)
+            val dashboardPrefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+            val oldLayout = dashboardPrefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
+            val oldConfig = dashboardPrefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
+            val prefs = ctx.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE)
+            val before = prefs.getString("step_goal", null)
+            try {
+                dashboardPrefs.edit().remove(DashboardTilePreferences.LAYOUT_KEY)
+                    .remove(DashboardTilePreferences.CONFIG_KEY).commit()
+                prefs.edit().remove("step_goal").commit()
+                val metrics = listOf(
+                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+                    DashboardMetric("Sauerstoffsättigung · SpO₂", "97 %", "Quelle: Test"),
+                    DashboardMetric("Schritte (Tageszähler)", "4000", "Quelle: Test"),
+                    DashboardMetric("Schrittziel", "10000", "Quelle: Test"),
+                    DashboardMetric("Atemfrequenz", "15 /min", "Quelle: Test"),
+                )
+                val view = DashboardOverviewView(ctx)
+                view.tileBatchReadPort = DashboardTileBatchReadPort { _, _, _, _ -> emptyList() }
+                view.render(metrics)
+                val pulseBefore = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                val spo2Before = view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂")
+                val breathBefore = view.findViewWithTag<View>("dashboard_metric_Atemfrequenz")
+                val stepBefore = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+
+                prefs.edit().putString("step_goal", "8000").commit()
+                view.render(metrics)
+                val stepAfter = view.findViewWithTag<View>("dashboard_metric_Schritte heute")
+                assertNotSame("changed local goal must rebuild the step tile", stepBefore, stepAfter)
+                val labels = descendants(stepAfter).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+                assertTrue(labels.toString(), "Ziel (eigenes): 8.000 Schritte" in labels)
+                assertSame("goal change must keep pulse tile", pulseBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+                assertSame("goal change must keep SpO2 tile", spo2Before,
+                    view.findViewWithTag<View>("dashboard_metric_Sauerstoffsättigung · SpO₂"))
+                assertSame("goal change must keep respiratory tile", breathBefore,
+                    view.findViewWithTag<View>("dashboard_metric_Atemfrequenz"))
+            } finally {
+                dashboardPrefs.edit().apply {
+                    if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
+                    if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
+                }.commit()
+                prefs.edit().apply { if (before == null) remove("step_goal") else putString("step_goal", before) }.commit()
+            }
+        }
+    }
+
+    @Test fun generationInvalidationRebuildsReusedTileWithFreshStatsAndDropsStaleBatch() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        val dashboardPrefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        val oldLayout = dashboardPrefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
+        val oldConfig = dashboardPrefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val port = DashboardTileBatchReadPort { items, _, _, _ ->
+            val call = calls.incrementAndGet()
+            items.map { item ->
+                DashboardTileBatchResult(
+                    item.key,
+                    if (item.descriptor.id == DashboardTileCatalog.HEART) {
+                        DashboardTileStatistics(
+                            tileId = item.descriptor.id,
+                            kind = item.descriptor.kind,
+                            todayAverage = DashboardStatValue.of(60.0 + call),
+                        )
+                    } else {
+                        DashboardTileStatistics(tileId = item.descriptor.id, kind = item.descriptor.kind)
+                    },
+                )
+            }
+        }
+        try {
+            MeasurementDeviceSelectionStore.clear(ctx)
+            DashboardTileStatisticsCache.clearForTest()
+            dashboardPrefs.edit()
+                .remove(DashboardTilePreferences.LAYOUT_KEY)
+                .putString(DashboardTilePreferences.CONFIG_KEY,
+                    DashboardTileCatalog.encodeConfigs(mapOf(DashboardTileCatalog.HEART to setOf(DashboardTileFeature.TODAY_AVG))))
+                .commit()
+            val metric = DashboardMetric("Herzfrequenz", "64 bpm", "Quelle: Test", java.time.Instant.now())
+            lateinit var view: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.tileBatchReadPort = port
+                view.render(listOf(metric))
+            }
+            waitUntilTest("first stats did not render") {
+                val row = view.findViewWithTag<View>("tile_today_avg_Herzfrequenz")
+                row != null && descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("61") }
+            }
+            var firstPulse: View? = null
+            instrumentation.runOnMainSync { firstPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz") }
+
+            // FIT/import/retention/restore all bump the data generation; same metric timestamp must still refetch.
+            DashboardTileStatisticsCache.invalidate()
+            instrumentation.runOnMainSync { view.render(listOf(metric)) }
+            var secondPulse: View? = null
+            instrumentation.runOnMainSync {
+                secondPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                assertNotSame("generation change must rebuild the reused tile", firstPulse, secondPulse)
+            }
+            waitUntilTest("fresh stats after generation invalidation did not render") {
+                descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("62") }
+            }
+
+            // Device selection switch is another cache invalidator and must not keep the old device tile.
+            assertTrue(MeasurementDeviceSelectionStore.select(ctx, "agent3-reuse-device-b"))
+            instrumentation.runOnMainSync { view.render(listOf(metric)) }
+            var thirdPulse: View? = null
+            instrumentation.runOnMainSync {
+                thirdPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                assertNotSame("device switch must rebuild the reused tile", secondPulse, thirdPulse)
+            }
+            waitUntilTest("fresh stats after device switch did not render") {
+                descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("63") }
+            }
+            instrumentation.runOnMainSync {
+                val heart = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                assertFalse("old generation stats must be gone", descendants(heart)
+                    .filterIsInstance<android.widget.TextView>().any { it.text.contains("61") })
+            }
+        } finally {
+            MeasurementDeviceSelectionStore.clear(ctx)
+            DashboardTileStatisticsCache.clearForTest()
+            dashboardPrefs.edit().apply {
+                if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
+                if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
+            }.commit()
+        }
+    }
+
+    private fun waitUntilTest(
+        message: String,
+        timeoutMs: Long = 5_000L,
+        condition: () -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        while (System.currentTimeMillis() < deadline) {
+            var ok = false
+            instrumentation.runOnMainSync { ok = condition() }
+            if (ok) return
+            Thread.sleep(20)
+        }
+        throw AssertionError(message)
+    }
+
     private fun cards(view: View): List<View> {
         if (view.tag?.toString()?.startsWith("dashboard_metric_") == true) return listOf(view)
         return if (view is ViewGroup) (0 until view.childCount).flatMap { cards(view.getChildAt(it)) }

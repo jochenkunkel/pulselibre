@@ -81,6 +81,52 @@ class MainDashboardPollingControllerTest {
         }
     }
 
+    @Test fun staleDashboardReadIsDroppedWhenANewerRequestIsPending() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val handler = Handler(Looper.getMainLooper())
+        val worker = Executors.newSingleThreadExecutor()
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val secondDelivered = CountDownLatch(1)
+        val firstDelivered = AtomicBoolean(false)
+        val calls = AtomicInteger()
+        val controller = MainDashboardPollingController(
+            context = context,
+            handler = handler,
+            worker = worker,
+            latestEventId = { 1L },
+            isFinishing = { false },
+            isDestroyed = { false },
+            isPollingStopped = { false },
+            isDashboardVisible = { true },
+            isHistoryVisible = { false },
+            onPollingTick = {},
+            onDashboardRefresh = {},
+            onHistoryRefresh = {},
+            onDailyFreshnessRefresh = {},
+            summaryReader = { includeTotals ->
+                if (includeTotals) throw AssertionError("unexpected totals read")
+                if (calls.incrementAndGet() == 1) {
+                    firstStarted.countDown()
+                    assertTrue("first read not released", releaseFirst.await(5, TimeUnit.SECONDS))
+                    CirqaDashboardReader.Summary(emptyList(), 1, 1, StepActivityEstimate.UNKNOWN)
+                } else {
+                    CirqaDashboardReader.Summary(emptyList(), 2, 2, StepActivityEstimate.UNKNOWN)
+                }
+            },
+        )
+        try {
+            controller.readDashboard { firstDelivered.set(true) }
+            assertTrue("first read did not start", firstStarted.await(5, TimeUnit.SECONDS))
+            controller.readDashboard { secondDelivered.countDown() }
+            releaseFirst.countDown()
+            assertTrue("newer read did not complete", secondDelivered.await(5, TimeUnit.SECONDS))
+            assertTrue("stale first result must not be delivered", !firstDelivered.get())
+        } finally {
+            worker.shutdownNow()
+        }
+    }
+
     @Test fun refreshesOnlyVisibleScreensAndStopsWithItsLifecycle() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val handler = Handler(Looper.getMainLooper())

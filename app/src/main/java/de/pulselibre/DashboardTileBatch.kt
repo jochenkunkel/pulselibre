@@ -127,7 +127,9 @@ internal fun dashboardTileCacheKey(
     val timeBucket = if (DashboardTileFeature.WEEK_SAME_TIME in config) {
         nowMs / 60_000L
     } else 0L
-    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|${stepGoal ?: -1}|${DashboardTileStatisticsCache.currentGeneration()}|$timeBucket"
+    // The step goal only changes the steps tile statistics/reference; other tiles keep their cache identity.
+    val stepKey = if (descriptorId == DashboardTileCatalog.STEPS) stepGoal ?: -1 else -1
+    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|$stepKey|${DashboardTileStatisticsCache.currentGeneration()}|$timeBucket"
 }
 
 /**
