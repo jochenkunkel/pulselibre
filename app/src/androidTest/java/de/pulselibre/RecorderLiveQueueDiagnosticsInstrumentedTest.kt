@@ -2,6 +2,8 @@ package de.pulselibre
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -107,6 +109,37 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertTrue(RecorderLiveQueueDiagnosticsFormat.report(unconfirmed)
                 .contains("Abbruchursache UNBEKANNT"))
         } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun recorderSnapshotStaysReadableWhileWriterTaskIsBlockedOutsideQueueMonitor() {
+        prefs.edit().clear().commit()
+        val release = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val queue = BoundedLiveWriteQueue(capacity = 4)
+        try {
+            val result = queue.submit {
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                LiveWriteOutcome.PERSISTED
+            }
+            assertTrue(result.accepted)
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            val started = System.nanoTime()
+            val snapshot = queue.snapshot()
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, "blocked-writer-generation", snapshot, null)
+            val read = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = true)
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("diagnostic snapshot must not wait for a blocked writer task, took ${elapsedMs}ms", elapsedMs < 500L)
+            assertEquals(1, snapshot.inFlight)
+            assertEquals(BoundedLiveWriteQueue.ProcessingPhase.WRITER, snapshot.phase)
+            assertEquals(RecorderGenerationQueueSample.State.ACTIVE, read.current?.state)
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(read).contains("Queue=1"))
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(read).contains("aktive Phase=WRITER"))
+        } finally {
+            release.countDown()
+            queue.shutdown()
             prefs.edit().clear().commit()
         }
     }

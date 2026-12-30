@@ -7,8 +7,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +146,56 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             assertFalse(data.databaseAvailable)
             assertNull(data.fitReferenceAnomalies)
         } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun collectorReturnsBoundedRecorderDataWhileDatabaseReadIsBlocked() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-blocked-db-").toFile()
+        val context = IsolatedContext(base, root)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val calls = AtomicReference(0)
+        try {
+            val firstStarted = System.nanoTime()
+            val snapshot = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_000L,
+                databaseReadTimeoutMs = 150L,
+                databaseRead = {
+                    calls.set(calls.get() + 1)
+                    entered.countDown()
+                    release.await(10, TimeUnit.SECONDS)
+                    finished.countDown()
+                    DatabaseDiagnosticsData(integrity = "ok")
+                },
+            )
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - firstStarted)
+            assertTrue("entered blocking database read", entered.await(1, TimeUnit.SECONDS))
+            assertTrue("export must be bounded despite blocked database read, took ${elapsedMs}ms", elapsedMs < 1_000L)
+            assertTrue("blocked database read marked unknown: ${snapshot.dbIntegrity}", snapshot.dbIntegrity.contains("Zeitbudget"))
+            assertTrue(snapshot.tableCounts.isEmpty())
+            assertNotNull(snapshot.recorderQueue)
+            assertTrue(snapshot.recorderQueue!!.contains("UNBEKANNT"))
+            assertEquals(1, calls.get())
+
+            val secondStarted = System.nanoTime()
+            val second = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_001L,
+                databaseReadTimeoutMs = 150L,
+                databaseRead = { DatabaseDiagnosticsData(integrity = "ok") },
+            )
+            val secondMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - secondStarted)
+            assertTrue("second export must not queue behind stuck database read, took ${secondMs}ms", secondMs < 500L)
+            assertTrue("previously stuck check stays visible: ${second.dbIntegrity}",
+                second.dbIntegrity.contains("vorherige Prüfung") || second.dbIntegrity.contains("Zeitbudget"))
+            assertEquals("no second database read while previous one is blocked", 1, calls.get())
+        } finally {
+            release.countDown()
+            finished.await(5, TimeUnit.SECONDS)
             root.deleteRecursively()
         }
     }
