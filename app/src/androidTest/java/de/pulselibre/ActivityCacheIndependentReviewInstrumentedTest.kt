@@ -468,7 +468,6 @@ class ActivityCacheIndependentReviewInstrumentedTest {
             val restored = awaitSettledBand(context, "review-lifecycle", 120.0)
             assertEquals(120.0, sourceValue(context, "review-lifecycle", "activity_calories") ?: Double.NaN, 0.0)
             assertBandInDisplayAndArchives(context, restored, "review-lifecycle", 120.0)
-            ActivityMigration.resetCachesForTest()
 
             // Reset while a fresh pending check is outstanding; the pending task must not resurrect data.
             assertTrue(appendLive(context, 2))
@@ -724,11 +723,15 @@ class ActivityCacheIndependentReviewInstrumentedTest {
             assertTrue("pending load should stay fast", pendingLoadMs < 200.0)
 
             val heartbeatNs = AtomicLong(0L)
+            val heartbeatDone = CountDownLatch(1)
             val mainHandler = Handler(Looper.getMainLooper())
             val heartbeatThread = Thread {
                 try {
                     Thread.sleep(50L)
-                    mainHandler.post { heartbeatNs.set(System.nanoTime()) }
+                    mainHandler.post {
+                        heartbeatNs.set(System.nanoTime())
+                        heartbeatDone.countDown()
+                    }
                 } catch (_: InterruptedException) { }
             }.apply { isDaemon = true; start() }
             val mainStart = System.nanoTime()
@@ -737,6 +740,7 @@ class ActivityCacheIndependentReviewInstrumentedTest {
                 trackCount = ActivityRepository.positionTracks(context).size
             }
             val mainBlockMs = (System.nanoTime() - mainStart) / 1_000_000.0
+            assertTrue("heartbeat must be delivered after main-thread work", heartbeatDone.await(2, TimeUnit.SECONDS))
             heartbeatThread.join(5_000L)
             val heartbeatDelayMs = if (heartbeatNs.get() > 0L) (heartbeatNs.get() - mainStart) / 1_000_000.0 else Double.NaN
             println("REVIEW_MAIN_THREAD block pendingLoadMs=${"%.3f".format(java.util.Locale.ROOT, pendingLoadMs)} " +
