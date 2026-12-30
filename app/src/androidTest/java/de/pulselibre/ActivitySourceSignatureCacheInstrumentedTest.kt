@@ -5,8 +5,10 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import org.json.JSONObject
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.activities.ActivityBackup
 import de.pulselibre.activities.ActivityCatalog
 import de.pulselibre.activities.ActivityDatabase
 import de.pulselibre.activities.ActivityKeys
@@ -19,6 +21,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipInputStream
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -238,6 +241,45 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         for (entry in entries.values.toList()) {
             val connectionField = entry!!.javaClass.getDeclaredField("connection").apply { isAccessible = true }
             (connectionField.get(entry) as SQLiteDatabase).close()
+        }
+    }
+
+    private fun checkpointMain(context: Context) {
+        CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        }
+    }
+
+    private fun exportArchiveLines(context: Context): List<JSONObject> {
+        val lines = ArrayList<String>()
+        ActivityBackup.export(context) { lines += it }
+        return lines.map { JSONObject(it) }
+    }
+
+    private fun backupArchiveLines(context: Context): List<JSONObject> {
+        val bytes = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                if (entry.name == ActivityBackup.ENTRY) {
+                    return input.readBytes().toString(Charsets.UTF_8)
+                        .lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }.toList()
+                }
+            }
+        }
+        error("activity archive missing in backup")
+    }
+
+    private fun archiveCopies(context: Context): List<List<JSONObject>> =
+        listOf(exportArchiveLines(context), backupArchiveLines(context))
+
+    private fun assertBandArchiveValue(context: Context, device: String, expectedCalories: Double?) {
+        for (lines in archiveCopies(context)) {
+            val bands = lines.filter { it.optString("kind") == "band" && it.optString("source_device") == device }
+            assertEquals("one archived band for $device", 1, bands.size)
+            if (expectedCalories == null) assertTrue("calories must be null", bands.single().isNull("calories"))
+            else assertEquals(expectedCalories, bands.single().getDouble("calories"), 0.0)
         }
     }
 
@@ -995,6 +1037,198 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         } finally {
             ctxA.cleanup()
             ctxB.cleanup()
+        }
+    }
+
+    @Test
+    fun collisionActivityValueSwapUpdatesDisplayArchiveAndBackup() {
+        val context = isolated()
+        try {
+            val base = 1_827_000_000_000L
+            addBand(context, "swap-value-a", base, 120.0)
+            addBand(context, "swap-value-b", base + 3_600_000L, 240.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertEquals(120.0, bandCalories(ActivityRepository.load(context), "swap-value-a"), 0.0)
+
+            CirqaDatabase(context).use { helper ->
+                val w = helper.writableDatabase
+                w.beginTransaction()
+                try {
+                    w.execSQL("UPDATE observations SET value=CASE WHEN device_id='swap-value-a' THEN 240.0 ELSE 120.0 END " +
+                        "WHERE device_id IN ('swap-value-a','swap-value-b') AND metric='activity_calories'")
+                    w.setTransactionSuccessful()
+                } finally {
+                    w.endTransaction()
+                }
+            }
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            assertEquals("swapped value A", 240.0, bandCalories(loaded, "swap-value-a"), 0.0)
+            assertEquals("swapped value B", 120.0, bandCalories(loaded, "swap-value-b"), 0.0)
+            assertBandArchiveValue(context, "swap-value-a", 240.0)
+            assertBandArchiveValue(context, "swap-value-b", 120.0)
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun collisionActivityTimestampSwapUpdatesArchiveAndBackup() {
+        val context = isolated()
+        try {
+            val base = 1_828_000_000_000L
+            addBand(context, "swap-time-a", base, 120.0)
+            addBand(context, "swap-time-b", base + 3_600_000L, 240.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+
+            CirqaDatabase(context).use { helper ->
+                val w = helper.writableDatabase
+                w.beginTransaction()
+                try {
+                    w.execSQL("UPDATE observations SET measured_at_ms=CASE WHEN device_id='swap-time-a' THEN ${base + 3_600_000L} ELSE $base END " +
+                        "WHERE device_id IN ('swap-time-a','swap-time-b') AND metric IN ('activity_duration','activity_calories')")
+                    w.setTransactionSuccessful()
+                } finally {
+                    w.endTransaction()
+                }
+            }
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            assertEquals("swapped start A", base + 3_600_000L,
+                loaded.entries.first { it.band?.sourceDeviceId == "swap-time-a" }.band?.startMs)
+            assertEquals("swapped start B", base,
+                loaded.entries.first { it.band?.sourceDeviceId == "swap-time-b" }.band?.startMs)
+            for (lines in archiveCopies(context)) {
+                val startA = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-a" }.getLong("start_ms")
+                val startB = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-b" }.getLong("start_ms")
+                assertEquals(base + 3_600_000L, startA)
+                assertEquals(base, startB)
+            }
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun collisionEqualLengthProviderAndLabelSwapUpdatesArchiveAndBackup() {
+        val context = isolated()
+        try {
+            val base = 1_829_000_000_000L
+            val trackId = PositionTrackStore(context).use { store ->
+                val id = store.startSession(base, "Alpha")
+                store.add(id, PositionPoint(base + 1_000L, 48.0, 11.5, 5f, "gps-aa", 600.0, 1.2f, 45f))
+                store.add(id, PositionPoint(base + 2_000L, 48.1, 11.6, 5f, "gps-bb", 601.0, 1.2f, 45f))
+                store.endSession(id, base + 60_000L)
+                id
+            }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            SQLiteDatabase.openDatabase(context.getDatabasePath(PositionTrackStore.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { w ->
+                w.beginTransaction()
+                try {
+                    w.execSQL("UPDATE points SET provider=CASE WHEN provider='gps-aa' THEN 'gps-bb' ELSE 'gps-aa' END WHERE session_id=? AND provider IN ('gps-aa','gps-bb')", arrayOf<Any>(trackId))
+                    w.execSQL("UPDATE sessions SET label='Bravo' WHERE id=?", arrayOf<Any>(trackId))
+                    w.setTransactionSuccessful()
+                } finally {
+                    w.endTransaction()
+                }
+            }
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            assertEquals("swapped label", "Bravo", loaded.entries.first { it.track?.id == trackId }.track?.label)
+            val points = loaded.pointsByKey.getValue(loaded.entries.first { it.track?.id == trackId }.key)
+            assertEquals("swapped provider first", "gps-bb", points.first().provider)
+            assertEquals("swapped provider second", "gps-aa", points.last().provider)
+            for (lines in archiveCopies(context)) {
+                assertEquals("Bravo", lines.single { it.optString("kind") == "track" && it.getLong("id") == trackId }.getString("label"))
+                val providers = lines.filter { it.optString("kind") == "point" && it.getLong("track") == trackId }
+                    .sortedBy { it.getLong("t") }.map { it.getString("prov") }
+                assertEquals(listOf("gps-bb", "gps-aa"), providers)
+            }
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun collisionMetricUnitChangeUpdatesArchiveAndBackup() {
+        val context = isolated()
+        try {
+            val base = 1_830_000_000_000L
+            addBand(context, "metric-change", base, 120.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val initial = ActivityRepository.load(context)
+            assertTrue(initial.fromDatabase)
+            assertEquals(120.0, bandCalories(initial, "metric-change"), 0.0)
+
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET metric='activity_distance', value=4200.0, unit='m' WHERE device_id='metric-change' AND metric='activity_calories'"
+                )
+            }
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            val band = loaded.entries.single { it.band?.sourceDeviceId == "metric-change" }.band!!
+            assertTrue("calories must be cleared when source row becomes distance", band.calories == null)
+            assertEquals(4200.0, band.distanceMeters ?: Double.NaN, 0.0)
+            assertBandArchiveValue(context, "metric-change", null)
+            val key = loaded.entries.single { it.band?.sourceDeviceId == "metric-change" }.key
+            for (lines in archiveCopies(context)) {
+                val series = lines.filter { it.optString("kind") == "series" && it.optString("activity") == key }
+                assertTrue("distance series must be archived", series.any { it.getString("metric") == "activity_distance" && it.getDouble("v") == 4200.0 })
+                assertTrue("old calories series must be gone", series.none { it.getString("metric") == "activity_calories" })
+            }
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun collisionDatabaseFileExchangeAndInPlaceOverwriteUpdateArchiveAndBackup() {
+        val ctxA = isolated()
+        val ctxB = isolated()
+        val ctxC = isolated()
+        val ctxD = isolated()
+        try {
+            val base = 1_831_000_000_000L
+            addBand(ctxA, "file-swap-a", base, 120.0)
+            addBand(ctxA, "file-swap-b", base + 3_600_000L, 240.0)
+            assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+            assertTrue(ActivityRepository.load(ctxA).fromDatabase)
+
+            addBand(ctxB, "file-swap-a", base, 240.0)
+            addBand(ctxB, "file-swap-b", base + 3_600_000L, 120.0)
+            checkpointMain(ctxB)
+            val mainA = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            listOf("-wal", "-shm", "-journal").forEach { File(mainA.path + it).delete() }
+            val incoming = File(mainA.parentFile, "replacement-main.db")
+            incoming.writeBytes(ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME).readBytes())
+            check(incoming.renameTo(mainA)) { "atomic replacement failed" }
+            val afterSwap = ActivityRepository.load(ctxA)
+            assertEquals(240.0, bandCalories(afterSwap, "file-swap-a"), 0.0)
+            assertEquals(120.0, bandCalories(afterSwap, "file-swap-b"), 0.0)
+            assertBandArchiveValue(ctxA, "file-swap-a", 240.0)
+            assertBandArchiveValue(ctxA, "file-swap-b", 120.0)
+
+            // Same-path same-inode copy-over with different values.
+            addBand(ctxC, "copy-swap-a", base, 120.0)
+            addBand(ctxC, "copy-swap-b", base + 3_600_000L, 240.0)
+            assertTrue(ActivityMigration.migrateAll(ctxC).complete)
+            assertTrue(ActivityRepository.load(ctxC).fromDatabase)
+            addBand(ctxD, "copy-swap-a", base, 400.0)
+            addBand(ctxD, "copy-swap-b", base + 3_600_000L, 500.0)
+            checkpointMain(ctxD)
+            val mainC = ctxC.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            listOf("-wal", "-shm", "-journal").forEach { File(mainC.path + it).delete() }
+            FileOutputStream(mainC, false).use { it.write(ctxD.getDatabasePath(CirqaDatabase.DATABASE_NAME).readBytes()) }
+            val afterOverwrite = ActivityRepository.load(ctxC)
+            assertEquals(400.0, bandCalories(afterOverwrite, "copy-swap-a"), 0.0)
+            assertEquals(500.0, bandCalories(afterOverwrite, "copy-swap-b"), 0.0)
+            assertBandArchiveValue(ctxC, "copy-swap-a", 400.0)
+            assertBandArchiveValue(ctxC, "copy-swap-b", 500.0)
+        } finally {
+            ctxA.cleanup(); ctxB.cleanup(); ctxC.cleanup(); ctxD.cleanup()
         }
     }
 }
