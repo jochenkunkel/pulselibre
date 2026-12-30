@@ -110,6 +110,22 @@ Legacy `63,501 ms` (Lauf `52621744149`, Artefakt `18186938678` der Probe; der Re
 `ActivitySourceSignatureCacheInstrumentedTest` prüft denselben Vertrag). Die Kaltberechnung bleibt einmalig
 beim ersten Zugriff je Prozess/Datenbank; nach Prozessneustart wird sie erneut ausgeführt.
 
+### Gebundene Profilserien-Abfrage
+
+Die Profilanzeige lädt `activity_series` nur für die `activity_key`s der aktuell geladenen Bands
+(`activity_key IN (?, …)`, Chunks zu 400) statt alle Profilmetriken des gesamten Archivs zu lesen und in
+SQLite zu sortieren. Die Sortierung je Serie erfolgt weiterhin in der Profilauswahl; die abgeleiteten
+Profile sind identisch. Auf demselben synthetischen Fixture (30 Bänder, 2 Profilwerte je Band, 100.000
+Archiv-Serien unter `archive-*` mit `heart_rate`, isolierter API-35-Emulator, warme
+`ActivityRepository.load`-p50 über 9 Messungen):
+
+- vorher (Lauf `52640263556`, Artefakt `18194574086`, XML 10/0/0/0): `464,242 ms`, Plan
+  `SCAN activity_series USING INDEX activity_series_activity_time | USE TEMP B-TREE FOR RIGHT PART OF ORDER BY`;
+- nachher (Lauf `52636049769`, Artefakt `18192209810`, XML 4/0/0/0): `7,541 ms`, Plan
+  `SEARCH activity_series USING INDEX activity_series_activity_time (activity_key=? AND metric=?)`.
+
+Die Messung ist synthetisch und keine Aussage über ein reales Gerät oder Produktionsbestände.
+
 ## Grenzen
 
 - Ein grafischer Aktivitätseditor mit manueller Änderung von Anfang/Ende existiert im Produkt noch nicht;
