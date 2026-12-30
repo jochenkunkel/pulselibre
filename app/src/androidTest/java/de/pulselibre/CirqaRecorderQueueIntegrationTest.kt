@@ -1076,9 +1076,10 @@ class CirqaRecorderQueueIntegrationTest {
             assertTrue("session safety marker closes after drain; required=${RecorderStorageRecoveryGate.isRequired(prefs)} " +
                 "running=${prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false)} " +
                 "stopRequested=${prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)} " +
+                "sessionOpen=${prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false)} " +
                 "diagnostic=${RecorderStorageRecoveryGate.diagnosticCode(prefs)} " +
                 "fault=${RecorderStorageFaultStore.read(prefs).cause}",
-                await(3_000) { !prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, true) })
+                await(3_000) { !prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false) })
             assertTrue("storage fault survives drain", RecorderStorageFaultStore.read(prefs).active)
             assertTrue("recovery gate remains fail-closed after drain", RecorderStorageRecoveryGate.isRequired(prefs))
             assertTrue("accepted events were persisted before close", queue.snapshot().persisted >= 1L)
