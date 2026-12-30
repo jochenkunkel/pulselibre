@@ -48,6 +48,7 @@ internal object ActivityRepository {
     fun load(context: Context): ActivityLoadResult {
         if (context.getDatabasePath(ActivityDatabase.NAME).isFile) {
             var stale = false
+            var staleSignature: String? = null
             try {
                 ActivityDatabase(context).use { helper ->
                     val db = helper.readableDatabase
@@ -56,11 +57,15 @@ internal object ActivityRepository {
                         val stored = db.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
                             .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
                         if (stored != null) {
-                            when (ActivityMigration.checkFreshness(context, stored)) {
+                            val check = ActivityMigration.checkFreshness(context, stored)
+                            when (check.state) {
                                 ActivityMigration.SourceFreshness.FRESH -> return readDatabaseFrom(db, info)
                                 ActivityMigration.SourceFreshness.PENDING ->
                                     return readDatabaseFrom(db, info.copy(status = "PENDING")).copy(sourceCheckPending = true)
-                                ActivityMigration.SourceFreshness.STALE -> stale = true
+                                ActivityMigration.SourceFreshness.STALE -> {
+                                    stale = true
+                                    staleSignature = check.signature
+                                }
                             }
                         } else stale = true
                     }
@@ -69,11 +74,19 @@ internal object ActivityRepository {
                 try { ActivityMigration.markStale(context) } catch (_: Exception) { }
             }
             if (stale) {
-                try { ActivityMigration.migrateBatch(context, 128) } catch (_: Exception) { }
+                var trustedApplied = false
+                try {
+                    if (staleSignature != null) {
+                        ActivityMigration.migrateBatchTrusted(context, 128, staleSignature)
+                        trustedApplied = true
+                    } else {
+                        ActivityMigration.migrateBatch(context, 128)
+                    }
+                } catch (_: Exception) { }
                 val status = ActivityMigration.status(context)
                 try {
                     val stored = readDatabase(context, status)
-                    if (status.complete && !ActivityMigration.isStale(context)) return stored
+                    if (status.complete && (trustedApplied || !ActivityMigration.isStale(context))) return stored
                     val legacy = legacyRead(context, status)
                     try { ActivityMigrationWork.enqueue(context) } catch (_: Exception) { }
                     return mergeDuringResync(stored, legacy, status)
@@ -467,6 +480,8 @@ internal object ActivityMigration {
     }
 
     internal enum class SourceFreshness { FRESH, PENDING, STALE }
+
+    internal data class SourceCheckResult(val state: SourceFreshness, val signature: String? = null)
 
     internal data class VerificationEvent(
         val trigger: String,
@@ -995,32 +1010,35 @@ internal object ActivityMigration {
     }
 
     @Synchronized
-    internal fun checkFreshness(context: Context, storedSignature: String): SourceFreshness {
+    internal fun checkFreshness(context: Context, storedSignature: String): SourceCheckResult {
         val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
         val track = context.getDatabasePath(PositionTrackStore.NAME)
         val mainSnapshot = sourceMonitor.snapshot(main)
         val trackSnapshot = sourceMonitor.snapshot(track)
         if (!mainSnapshot.usable || !trackSnapshot.usable || android.os.Build.VERSION.SDK_INT < 35) {
             val signature = legacySignatureDirect(context, "direct_fallback")
-            return if (signature == storedSignature) SourceFreshness.FRESH else SourceFreshness.STALE
+            return if (signature == storedSignature) SourceCheckResult(SourceFreshness.FRESH)
+            else SourceCheckResult(SourceFreshness.STALE, signature)
         }
         val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
         val cached = signatureCache[cacheKey]
         if (cached == null || trackSnapshot.token != cached.trackToken) {
             val signature = legacySignatureLocked(context, if (cached == null) "sync_cold" else "sync_track_or_source")
-            return if (signature == storedSignature) SourceFreshness.FRESH else SourceFreshness.STALE
+            return if (signature == storedSignature) SourceCheckResult(SourceFreshness.FRESH)
+            else SourceCheckResult(SourceFreshness.STALE, signature)
         }
         if (mainSnapshot.token == cached.mainToken) {
             val signature = "$SIGNATURE_VERSION:${cached.mainHash}|${cached.trackHash}"
-            if (signature == storedSignature) return SourceFreshness.FRESH
+            if (signature == storedSignature) return SourceCheckResult(SourceFreshness.FRESH)
             val migrating = synchronized(pendingLock) {
                 pendingVerifications[cacheKey]?.let { it.inProgress && !it.failed } == true
             }
-            return if (migrating) SourceFreshness.PENDING else SourceFreshness.STALE
+            return if (migrating) SourceCheckResult(SourceFreshness.PENDING)
+            else SourceCheckResult(SourceFreshness.STALE, signature)
         }
         // A same-file commit can be a live event append (only the events table changed) followed by unified
-        // live-projection writes. Relevant-row inserts still change MAX(rowid) and trigger an exact hash now;
-        // any untracked UPDATE/DELETE is covered by the bounded background re-verification below.
+        // live-projection writes. Relevant-row inserts still change MAX(rowid) and escalate immediately; any
+        // untracked UPDATE/DELETE is covered by the bounded background re-verification below.
         val sameGeneration = tokenGeneration(mainSnapshot.token) != null &&
             tokenGeneration(mainSnapshot.token) == tokenGeneration(cached.mainToken)
         if (sameGeneration && mainSnapshot.connection != null) {
@@ -1031,35 +1049,39 @@ internal object ActivityMigration {
                     readMainProbe(mainSnapshot.connection, generation, version)
                 }
             } catch (_: Exception) { null }
+            val liveHistory = cached.mainEventsMaxId > 0L
+            val liveAdvanced = probe != null && probe.eventsMaxId > cached.mainEventsMaxId
             if (probe != null && probe.token != cached.mainToken &&
                 cached.mainEventsMaxId >= 0L &&
-                probe.eventsMaxId > cached.mainEventsMaxId &&
-                probe.schemaVersion == cached.mainSchemaVersion) {
+                probe.schemaVersion == cached.mainSchemaVersion &&
+                (liveHistory || liveAdvanced)) {
                 val markerChanged = probe.obsMaxRowId != cached.mainObsMaxRowId ||
                     probe.provMaxRowId != cached.mainProvMaxRowId
+                val immediate = markerChanged || !liveAdvanced
                 val pendingState = synchronized(pendingLock) {
                     val existing = pendingVerifications[cacheKey]
                     if (existing?.failed == true) {
                         pendingVerifications.remove(cacheKey)
                         "failed"
                     } else {
-                        registerPendingLocked(context, cacheKey, cached, immediate = markerChanged)
+                        registerPendingLocked(context, cacheKey, cached, immediate = immediate)
                         "pending"
                     }
                 }
                 if (pendingState == "pending") {
                     val cachedSignature = "$SIGNATURE_VERSION:${cached.mainHash}|${cached.trackHash}"
-                    if (storedSignature == cachedSignature) return SourceFreshness.PENDING
+                    if (storedSignature == cachedSignature) return SourceCheckResult(SourceFreshness.PENDING)
                     val active = synchronized(pendingLock) {
                         pendingVerifications[cacheKey]?.let { (it.inProgress || it.scheduled) && !it.failed } == true
                     }
-                    if (active) return SourceFreshness.PENDING
-                    return SourceFreshness.STALE
+                    if (active) return SourceCheckResult(SourceFreshness.PENDING)
+                    return SourceCheckResult(SourceFreshness.STALE, cachedSignature)
                 }
             }
         }
         val signature = legacySignatureLocked(context, "sync_source_changed")
-        return if (signature == storedSignature) SourceFreshness.FRESH else SourceFreshness.STALE
+        return if (signature == storedSignature) SourceCheckResult(SourceFreshness.FRESH)
+        else SourceCheckResult(SourceFreshness.STALE, signature)
     }
 
     private fun registerPendingLocked(context: Context, cacheKey: String, cached: CachedSignature, immediate: Boolean) {
@@ -1204,6 +1226,9 @@ internal object ActivityMigration {
 
     fun migrateBatch(context: Context, maxItems: Int = 64): ActivityMigrationInfo =
         synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems) }
+
+    internal fun migrateBatchTrusted(context: Context, maxItems: Int, signature: String): ActivityMigrationInfo =
+        synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems, signature) }
 
     private fun migrateBatchWithSignature(context: Context, maxItems: Int, signature: String?): ActivityMigrationInfo =
         synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems, signature) }
