@@ -1,16 +1,24 @@
 package de.pulselibre.gamification
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.res.Configuration
+import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.DialogTestSupport
+import de.pulselibre.MainActivity
 import de.pulselibre.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +26,9 @@ import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -488,5 +499,385 @@ class StreakSummaryViewInstrumentedTest {
                     localized.resources.getQuantityString(R.plurals.gm_streak_record, count, count))
             }
         }
+    }
+
+    @Test fun homeCardIsVisibleBelowBodyOnOverviewAndHiddenWithoutSpaceOnOtherTabs() {
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        MainActivity.streakControllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForScenario(scenario, "card visible on overview") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    val number = findTag(root, "streak_summary_number") as? TextView
+                    card != null && card.visibility == View.VISIBLE && card.isShown && number?.text?.toString() == "370"
+                }
+                scenario.onActivity { activity ->
+                    val root = activity.window.decorView
+                    val card = findTag(root, "streak_summary_view")!!
+                    val parent = card.parent as ViewGroup
+                    val body = directChildContaining(parent, "body_profile_values_row")
+                    val entry = findTag(root, "gamification_entry")
+                    assertNotNull("body profile card missing", body)
+                    assertNotNull("gamification entry card missing", entry)
+                    val index = parent.indexOfChild(card)
+                    assertSame("card must follow the body profile card", body, parent.getChildAt(index - 1))
+                    assertSame("gamification entry must follow the streak card", entry, parent.getChildAt(index + 1))
+                }
+                for (tabId in listOf("Verlauf", "Aktivitäten", "Analysen", "Gerät")) {
+                    scenario.onActivity { activity ->
+                        findTag(activity.window.decorView, "navigation_item_$tabId")!!.performClick()
+                    }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    waitForScenario(scenario, "card hidden on $tabId") { root ->
+                        val card = findTag(root, "streak_summary_view")
+                        card != null && card.visibility == View.GONE && !card.isShown
+                    }
+                    scenario.onActivity { activity ->
+                        assertNoReservedSpace(activity.window.decorView, "tab $tabId")
+                    }
+                }
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+        }
+    }
+
+    @Test fun lateSuccessfulResultWhileOnDeviceNeverRevealsCardOnDevice() {
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        scripted.started = started
+        scripted.gate = gate
+        MainActivity.streakControllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue("initial streak load did not start", started.await(8, TimeUnit.SECONDS))
+                scenario.onActivity { activity ->
+                    findTag(activity.window.decorView, "navigation_item_Gerät")!!.performClick()
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                waitForScenario(scenario, "card hidden while load is still in flight on device") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    card != null && card.visibility == View.GONE
+                }
+                gate.countDown()
+                waitForScenario(scenario, "late success was rendered") { root ->
+                    (findTag(root, "streak_summary_number") as? TextView)?.text?.toString() == "370"
+                }
+                scenario.onActivity { activity ->
+                    val root = activity.window.decorView
+                    val card = findTag(root, "streak_summary_view")!!
+                    assertEquals(View.GONE, card.visibility)
+                    assertFalse("late result must not show the card on the device tab", card.isShown)
+                    assertNoReservedSpace(root, "device after late success")
+                }
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+        }
+    }
+
+    @Test fun lateErrorResultWhileOnDeviceNeverRevealsCardOnDevice() {
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        scripted.started = started
+        scripted.gate = gate
+        scripted.failure = IllegalStateException("synthetic navigation failure")
+        MainActivity.streakControllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue("initial streak load did not start", started.await(8, TimeUnit.SECONDS))
+                scenario.onActivity { activity ->
+                    findTag(activity.window.decorView, "navigation_item_Gerät")!!.performClick()
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                gate.countDown()
+                waitForScenario(scenario, "late error was rendered") { root ->
+                    containsText(root, "synthetic navigation failure")
+                }
+                scenario.onActivity { activity ->
+                    val root = activity.window.decorView
+                    val card = findTag(root, "streak_summary_view")!!
+                    assertEquals(View.GONE, card.visibility)
+                    assertFalse("late error must not show the card on the device tab", card.isShown)
+                    assertNoReservedSpace(root, "device after late error")
+                }
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+        }
+    }
+
+    @Test fun returningToOverviewShowsCurrentStateAndDoesNotRevealDisabledCard() {
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        MainActivity.streakControllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForScenario(scenario, "card visible on overview") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    (findTag(root, "streak_summary_number") as? TextView)?.text?.toString() == "370" &&
+                        card?.visibility == View.VISIBLE
+                }
+                scenario.onActivity { findTag(it.window.decorView, "navigation_item_Gerät")!!.performClick() }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
+                waitForScenario(scenario, "enabled card visible again on overview") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    val number = findTag(root, "streak_summary_number") as? TextView
+                    card?.visibility == View.VISIBLE && card.isShown && number?.text?.toString() == "370"
+                }
+
+                scenario.onActivity { findTag(it.window.decorView, "navigation_item_Gerät")!!.performClick() }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                val state = (controller.loadState() as GamificationOutcome.Success).value
+                assertTrue(store.save(state.copy(preferences = state.preferences.copy(showOnHome = false))))
+                val callsBeforeReturn = scripted.calls.get()
+                scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
+                waitForScenario(scenario, "disabled card stays hidden after returning to overview") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeReturn
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, findTag(activity.window.decorView, "streak_summary_view")!!.visibility)
+                }
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+        }
+    }
+
+    @Test fun eachDisableFlagKeepsCardHiddenAcrossTabsAndActivityRestart() {
+        for (flag in listOf("gamificationEnabled", "streaksEnabled", "showOnHome")) {
+            val isolated = GamificationTestContext(base)
+            try {
+                val isolatedStore = GamificationStore(isolated)
+                val scripted = ScriptedPort(data(steps()))
+                val controller = GamificationController(isolatedStore, scripted, { zone }, { nowMs })
+                assertTrue(controller.configureStreakGoal(
+                    StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000),
+                    effectiveFrom = today.minusDays(400),
+                ) is GamificationOutcome.Success)
+                val state = (controller.loadState() as GamificationOutcome.Success).value
+                val disabled = when (flag) {
+                    "gamificationEnabled" -> state.preferences.copy(gamificationEnabled = false)
+                    "streaksEnabled" -> state.preferences.copy(streaksEnabled = false)
+                    else -> state.preferences.copy(showOnHome = false)
+                }
+                assertTrue(isolatedStore.save(state.copy(preferences = disabled)))
+                MainActivity.streakControllerFactoryForTest = { controller }
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    waitForScenario(scenario, "$flag=false hidden on overview") { root ->
+                        val card = findTag(root, "streak_summary_view")
+                        card != null && card.visibility == View.GONE && scripted.calls.get() >= 1
+                    }
+                    scenario.onActivity { findTag(it.window.decorView, "navigation_item_Gerät")!!.performClick() }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    val callsBeforeTabs = scripted.calls.get()
+                    scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
+                    waitForScenario(scenario, "$flag=false hidden after tab return") { root ->
+                        val card = findTag(root, "streak_summary_view")
+                        card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeTabs
+                    }
+                    val callsBeforeRestart = scripted.calls.get()
+                    scenario.recreate()
+                    waitForScenario(scenario, "$flag=false hidden after activity restart") { root ->
+                        val card = findTag(root, "streak_summary_view")
+                        card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeRestart
+                    }
+                }
+            } finally {
+                MainActivity.streakControllerFactoryForTest = null
+                isolated.clear()
+            }
+        }
+    }
+
+    @Test fun otherTabsDoNotTriggerStreakHistoryRefreshes() {
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        MainActivity.streakControllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForScenario(scenario, "card visible on overview") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    (findTag(root, "streak_summary_number") as? TextView)?.text?.toString() == "370" &&
+                        card?.visibility == View.VISIBLE
+                }
+                waitCallsStable(scripted, 600)
+                val baseline = scripted.calls.get()
+                for (tabId in listOf("Verlauf", "Aktivitäten", "Analysen", "Gerät")) {
+                    scenario.onActivity { findTag(it.window.decorView, "navigation_item_$tabId")!!.performClick() }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    Thread.sleep(300)
+                    assertEquals("tab $tabId must not trigger a streak history load", baseline, scripted.calls.get())
+                }
+                scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
+                waitForScenario(scenario, "returning to overview refreshed current state") { root ->
+                    val card = findTag(root, "streak_summary_view")
+                    card?.visibility == View.VISIBLE && scripted.calls.get() > baseline
+                }
+                assertEquals("returning to overview refreshes exactly once", baseline + 1, scripted.calls.get())
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+        }
+    }
+
+    @Test fun cardShareSettingsAndDetailsActionsRemainFunctional() {
+        val recording = RecordingContext(context)
+        val scripted = ScriptedPort(data(steps()))
+        val controller = controller(scripted)
+        assertTrue(controller.configureStreakGoal(
+            StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+        ) is GamificationOutcome.Success)
+        val viewRef = AtomicReference<StreakSummaryView>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            viewRef.set(StreakSummaryView(recording, controller))
+            viewRef.get().refresh()
+        }
+        waitFor {
+            var text = ""
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                text = viewRef.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString().orEmpty()
+            }
+            text == "370"
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            viewRef.get().findViewWithTag<View>("streak_summary_details")!!.performClick()
+        }
+        waitFor {
+            recording.started.any { it.component?.className == StreakDetailActivity::class.java.name }
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            viewRef.get().findViewWithTag<View>("streak_summary_share")!!.performClick()
+        }
+        waitFor(timeoutMs = 15_000) {
+            recording.started.any { it.action == Intent.ACTION_CHOOSER }
+        }
+
+        MainActivity.streakControllerFactoryForTest = { controller }
+        GamificationSettingsDialog.controllerFactoryForTest = { controller }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForScenario(scenario, "card visible on overview for settings") { root ->
+                    findTag(root, "streak_summary_view")?.visibility == View.VISIBLE
+                }
+                scenario.onActivity { activity ->
+                    findTag(activity.window.decorView, "streak_summary_settings")!!.performClick()
+                }
+                val dialog = DialogTestSupport.awaitDialog(base.getString(R.string.gm_settings_title))
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { dialog.dismiss() }
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+            GamificationSettingsDialog.controllerFactoryForTest = null
+        }
+    }
+
+    private fun controller(port: GamificationReadPort) =
+        GamificationController(store, port, { zone }, { nowMs })
+
+    private class ScriptedPort(var data: GamificationSourceData) : GamificationReadPort {
+        val calls = AtomicInteger()
+        @Volatile var gate: CountDownLatch? = null
+        @Volatile var started: CountDownLatch? = null
+        @Volatile var failure: RuntimeException? = null
+        override fun read(
+            from: LocalDate, to: LocalDate, zone: ZoneId, today: LocalDate, deviceToday: LocalDate,
+        ): GamificationSourceData {
+            calls.incrementAndGet()
+            started?.countDown()
+            gate?.await(10, TimeUnit.SECONDS)
+            failure?.let { throw it }
+            return data
+        }
+    }
+
+    private class RecordingContext(base: Context) : ContextWrapper(base) {
+        val started = ArrayList<Intent>()
+        override fun getApplicationContext(): Context = this
+        override fun startActivity(intent: Intent) {
+            started += intent
+        }
+    }
+
+    private fun findTag(root: View, tag: String): View? {
+        if (root.tag == tag) return root
+        if (root is ViewGroup) for (i in 0 until root.childCount) findTag(root.getChildAt(i), tag)?.let { return it }
+        return null
+    }
+
+    private fun directChildContaining(root: ViewGroup, tag: String): View? {
+        for (i in 0 until root.childCount) if (findTag(root.getChildAt(i), tag) != null) return root.getChildAt(i)
+        return null
+    }
+
+    private fun containsText(root: View, needle: String): Boolean {
+        if (root is TextView && root.text?.contains(needle) == true) return true
+        if (root is ViewGroup) for (i in 0 until root.childCount) if (containsText(root.getChildAt(i), needle)) return true
+        return false
+    }
+
+    private fun assertNoReservedSpace(root: View, label: String) {
+        val card = findTag(root, "streak_summary_view")!!
+        val parent = card.parent as ViewGroup
+        val body = directChildContaining(parent, "body_profile_values_row")!!
+        val entry = findTag(root, "gamification_entry")!!
+        val margin = (body.layoutParams as? android.widget.LinearLayout.LayoutParams)?.bottomMargin ?: 0
+        val gap = entry.top - body.bottom
+        assertTrue("$label: hidden card still reserves space (gap=$gap, margin=$margin)", gap in 0..(margin + 1))
+    }
+
+    private fun waitCallsStable(port: ScriptedPort, stableMs: Long = 600L) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        var last = port.calls.get()
+        var unchangedSince = System.currentTimeMillis()
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            val current = port.calls.get()
+            if (current != last) {
+                last = current
+                unchangedSince = System.currentTimeMillis()
+            } else if (System.currentTimeMillis() - unchangedSince >= stableMs) return
+        }
+    }
+
+    private fun waitForScenario(
+        scenario: ActivityScenario<MainActivity>,
+        message: String,
+        timeoutMs: Long = 15_000L,
+        condition: (View) -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var ok = false
+            try {
+                scenario.onActivity { activity -> ok = condition(activity.window.decorView) }
+            } catch (_: IllegalStateException) { }
+            if (ok) return
+            Thread.sleep(40)
+        }
+        throw AssertionError(message)
     }
 }
