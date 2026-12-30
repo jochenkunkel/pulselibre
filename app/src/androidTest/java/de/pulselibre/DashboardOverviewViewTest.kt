@@ -678,12 +678,11 @@ class DashboardOverviewViewTest {
                 view.render(listOf(metric))
             }
             waitUntilTest("first stats did not render", diagnostics = {
-                "calls=${calls.get()} tags=" + descendants(view).mapNotNull { it.tag?.toString() } +
-                    " texts=" + descendants(view).filterIsInstance<android.widget.TextView>().map { "${it.tag}=${it.text}" } +
-                    " heart=" + view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+                "calls=${calls.get()} texts=" + descendants(view).filterIsInstance<android.widget.TextView>()
+                    .map { "${it.tag}=${it.text}" }
             }) {
-                val row = view.findViewWithTag<View>("tile_today_avg_Herzfrequenz")
-                row != null && descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("61") }
+                val row = view.findViewWithTag<View>("tile_today_today_avg_Herzfrequenz")
+                row != null && descendants(row).filterIsInstance<android.widget.TextView>().any { it.text.contains("61") }
             }
             var firstPulse: View? = null
             instrumentation.runOnMainSync { firstPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz") }
@@ -697,7 +696,8 @@ class DashboardOverviewViewTest {
                 assertNotSame("generation change must rebuild the reused tile", firstPulse, secondPulse)
             }
             waitUntilTest("fresh stats after generation invalidation did not render") {
-                descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("62") }
+                val row = view.findViewWithTag<View>("tile_today_today_avg_Herzfrequenz")
+                row != null && descendants(row).filterIsInstance<android.widget.TextView>().any { it.text.contains("62") }
             }
 
             // Device selection switch is another cache invalidator and must not keep the old device tile.
@@ -709,7 +709,8 @@ class DashboardOverviewViewTest {
                 assertNotSame("device switch must rebuild the reused tile", secondPulse, thirdPulse)
             }
             waitUntilTest("fresh stats after device switch did not render") {
-                descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("63") }
+                val row = view.findViewWithTag<View>("tile_today_today_avg_Herzfrequenz")
+                row != null && descendants(row).filterIsInstance<android.widget.TextView>().any { it.text.contains("63") }
             }
             instrumentation.runOnMainSync {
                 val heart = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
