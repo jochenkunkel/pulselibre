@@ -7,15 +7,21 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.pulselibre.activities.ActivityCatalog
 import de.pulselibre.activities.ActivityDatabase
+import de.pulselibre.activities.ActivityKeys
 import de.pulselibre.activities.ActivityMigration
 import de.pulselibre.activities.ActivityRepository
 import de.pulselibre.activities.DatabaseActivitiesReadPort
 import de.pulselibre.positiontracking.PositionPoint
 import de.pulselibre.positiontracking.PositionTrackStore
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -102,6 +108,133 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                COALESCE(legacy_signature,'') FROM ${ActivityDatabase.STATE} WHERE id=1""",
             null
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "" }
+    }
+
+    private fun bandCalories(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Double =
+        loaded.entries.single { it.band?.sourceDeviceId == device }.band?.calories ?: Double.NaN
+
+    private fun addUnifiedProfile(
+        context: Context,
+        device: String,
+        start: Long,
+        metric: String = "heart_rate",
+        at: Long = start + 60_000L,
+        value: Double = 140.0
+    ) {
+        CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val db = helper.writableDatabase
+            UnifiedMeasurements(db).ensureSchema()
+            db.execSQL(
+                "INSERT OR REPLACE INTO unified_measurements(origin,device_id,metric,measured_at_ms,value,unit,fit_message) VALUES('band',?,?,?,?,?,?)",
+                arrayOf<Any>(device, metric, at, value, if (metric == "heart_rate") "bpm" else "percent", if (metric == "heart_rate") 20 else 269)
+            )
+        }
+    }
+
+    private fun insertProfileBands(
+        context: Context,
+        count: Int,
+        base: Long = 1_705_000_000_000L,
+        missingEvery: Int = 0
+    ): List<String> {
+        val keys = ArrayList<String>()
+        ActivityDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.beginTransaction()
+            try {
+                val bandInsert = db.compileStatement("""INSERT INTO ${ActivityDatabase.BAND}(
+                    activity_key,legacy_key,start_ms,duration_s,end_ms,extras_json,source_device,source_record,
+                    completeness,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)""")
+                val seriesInsert = db.compileStatement("""INSERT INTO ${ActivityDatabase.SERIES}(
+                    activity_key,metric,unit,measured_at_ms,value,source,device_id,sample_id,origin)
+                    VALUES(?,?,?,?,?,?,?,?,?)""")
+                for (i in 0 until count) {
+                    val start = base + i * 3_600_000L
+                    val device = "band-prof-$i"
+                    val record = "rec-$i"
+                    val key = ActivityKeys.sourceKey(start, device, record)
+                    keys += key
+                    bandInsert.clearBindings()
+                    bandInsert.bindString(1, key); bandInsert.bindString(2, ActivityKeys.legacyBandKey(start))
+                    bandInsert.bindLong(3, start); bandInsert.bindDouble(4, 1800.0); bandInsert.bindLong(5, start + 1_800_000L)
+                    bandInsert.bindString(6, "{}"); bandInsert.bindString(7, device); bandInsert.bindString(8, record)
+                    bandInsert.bindString(9, "COMPLETE"); bandInsert.bindLong(10, System.currentTimeMillis())
+                    bandInsert.executeInsert()
+                    if (missingEvery <= 0 || i % missingEvery != 0) {
+                        val metric = if (i % 2 == 0) "heart_rate" else "spo2_percent"
+                        val unit = if (metric == "heart_rate") "bpm" else "percent"
+                        val first = if (metric == "heart_rate") 110.0 + (i % 20) else 95.0
+                        for (offset in 0..1) {
+                            seriesInsert.clearBindings()
+                            seriesInsert.bindString(1, key); seriesInsert.bindString(2, metric); seriesInsert.bindString(3, unit)
+                            seriesInsert.bindLong(4, start + 60_000L + offset * 60_000L)
+                            seriesInsert.bindDouble(5, first + offset); seriesInsert.bindString(6, "FIT")
+                            seriesInsert.bindString(7, device); seriesInsert.bindString(8, "s-$i-$offset")
+                            seriesInsert.bindString(9, "unified_band"); seriesInsert.executeInsert()
+                        }
+                    }
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+        return keys
+    }
+
+    private fun insertRawBand(
+        context: Context,
+        key: String,
+        start: Long,
+        device: String,
+        record: String,
+        series: List<Triple<String, String, Pair<Long, Double>>> = emptyList()
+    ) {
+        ActivityDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.beginTransaction()
+            try {
+                db.execSQL("""INSERT INTO ${ActivityDatabase.BAND}(
+                    activity_key,legacy_key,start_ms,duration_s,end_ms,extras_json,source_device,source_record,
+                    completeness,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    arrayOf<Any>(key, ActivityKeys.legacyBandKey(start), start, 1800.0, start + 1_800_000L,
+                        "{}", device, record, "COMPLETE", System.currentTimeMillis()))
+                for ((metric, origin, tv) in series) {
+                    val unit = when (metric) {
+                        "heart_rate", "bpm" -> "bpm"
+                        "spo2_percent", "spo2" -> "percent"
+                        else -> "unit"
+                    }
+                    db.execSQL("""INSERT OR REPLACE INTO ${ActivityDatabase.SERIES}(
+                        activity_key,metric,unit,measured_at_ms,value,source,device_id,sample_id,origin)
+                        VALUES(?,?,?,?,?,?,?,?,?)""",
+                        arrayOf<Any>(key, metric, unit, tv.first, tv.second, "FIT", device,
+                            "raw-${tv.first}-$metric-$origin", origin))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    private fun closeMonitorConnections() {
+        val migrationClass = ActivityMigration::class.java
+        val instance = try {
+            migrationClass.getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)
+        } catch (_: Exception) { null }
+        val monitorField = migrationClass.getDeclaredField("sourceMonitor").apply { isAccessible = true }
+        val monitor = monitorField.get(
+            if (java.lang.reflect.Modifier.isStatic(monitorField.modifiers)) null else instance
+        ) ?: error("sourceMonitor not found")
+        val entriesField = monitor.javaClass.getDeclaredField("entries").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val entries = entriesField.get(monitor) as Map<String, Any?>
+        for (entry in entries.values.toList()) {
+            val connectionField = entry!!.javaClass.getDeclaredField("connection").apply { isAccessible = true }
+            (connectionField.get(entry) as SQLiteDatabase).close()
+        }
     }
 
     @Test
@@ -280,76 +413,519 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
-    fun warmActivityListStaysFasterThanLegacyWithLargeMainDatabase() {
+    fun warmListAndDetailStayFasterThanLegacyAcrossMainDatabaseSizes() {
+        for (bulk in listOf(0, 20_000, 100_000, 300_000)) {
+            val context = isolated()
+            try {
+                assertTrue("insufficient free space before $bulk fixture", context.root.usableSpace > 512L * 1024L * 1024L)
+                val base = 1_804_000_000_000L
+                repeat(30) { i ->
+                    val start = base + i * 3_600_000L
+                    addBand(context, "scale-band-$i", start, 100.0 + i)
+                    addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
+                }
+                if (bulk > 0) {
+                    val bulkSha = "e".repeat(64)
+                    CirqaDatabase(context).use { helper ->
+                        helper.ensureHistoricalStoreCopied()
+                        val w = helper.writableDatabase
+                        w.beginTransaction()
+                        try {
+                            w.execSQL(
+                                "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                                arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", base, "test-decoder", "test-profile")
+                            )
+                            var offset = 0
+                            while (offset < bulk) {
+                                val count = minOf(5_000, bulk - offset)
+                                w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                    INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                                    SELECT 'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'scale-' || ($offset + i) FROM seq""")
+                                w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                                    INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                                    SELECT 'scale-' || ($offset + i),'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, '$bulkSha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
+                                offset += count
+                            }
+                            w.setTransactionSuccessful()
+                        } finally {
+                            w.endTransaction()
+                        }
+                    }
+                }
+                val coldSigStart = System.nanoTime()
+                val coldSignature = ActivityMigration.legacySignature(context)
+                val coldSigNs = System.nanoTime() - coldSigStart
+                assertTrue(coldSignature.isNotEmpty())
+                val migrationStart = System.nanoTime()
+                val migrated = ActivityMigration.migrateAll(context)
+                val migrationNs = System.nanoTime() - migrationStart
+                assertTrue("migration failed for bulk=$bulk: ${migrated.lastError}", migrated.complete)
+
+                val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
+                fun timeLegacy(): Long {
+                    val t0 = System.nanoTime()
+                    val legacy = legacyPort.read { false }
+                    PositionTrackStore(context).use { store ->
+                        val entries = ActivityCatalog.merge(legacy.sessions, store.sessions(), System.currentTimeMillis())
+                        for (entry in entries) entry.track?.let { store.points(it.id) }
+                        assertEquals(30, entries.size)
+                    }
+                    return System.nanoTime() - t0
+                }
+                fun timeDatabase(): Long {
+                    val t0 = System.nanoTime()
+                    val stored = ActivityRepository.load(context)
+                    assertTrue(stored.fromDatabase)
+                    assertEquals(30, stored.entries.count { it.band != null })
+                    assertEquals(600, stored.pointsByKey.values.sumOf { it.size })
+                    return System.nanoTime() - t0
+                }
+                fun timeSignature(): Long {
+                    val t0 = System.nanoTime()
+                    assertTrue(ActivityMigration.legacySignature(context).isNotEmpty())
+                    return System.nanoTime() - t0
+                }
+                repeat(3) { timeLegacy(); timeDatabase(); timeSignature() }
+                val legacyTimes = ArrayList<Long>()
+                val dbTimes = ArrayList<Long>()
+                val sigTimes = ArrayList<Long>()
+                repeat(11) { sample ->
+                    if (sample % 2 == 0) {
+                        legacyTimes += timeLegacy()
+                        dbTimes += timeDatabase()
+                        sigTimes += timeSignature()
+                    } else {
+                        sigTimes += timeSignature()
+                        dbTimes += timeDatabase()
+                        legacyTimes += timeLegacy()
+                    }
+                }
+                fun stats(samples: List<Long>): String {
+                    val sorted = samples.map { it / 1_000_000.0 }.sorted()
+                    val median = sorted[sorted.size / 2]
+                    val p95 = sorted[((sorted.size * 95 + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)]
+                    val mean = sorted.average()
+                    val sd = kotlin.math.sqrt(sorted.sumOf { (it - mean) * (it - mean) } / sorted.size)
+                    return "median=${"%.3f".format(java.util.Locale.ROOT, median)}ms " +
+                        "p95=${"%.3f".format(java.util.Locale.ROOT, p95)}ms " +
+                        "max=${"%.3f".format(java.util.Locale.ROOT, sorted.last())}ms " +
+                        "sd=${"%.3f".format(java.util.Locale.ROOT, sd)}ms"
+                }
+                val legacyMedian = legacyTimes.sorted()[legacyTimes.size / 2] / 1_000_000.0
+                val dbMedian = dbTimes.sorted()[dbTimes.size / 2] / 1_000_000.0
+                val dbBytes = File(CirqaDatabase(context).use { it.readableDatabase.path!! }).length()
+                println(
+                    "ACTIVITY_SCALE bulkObservations=$bulk dbBytes=$dbBytes " +
+                        "coldSignatureMs=${"%.3f".format(java.util.Locale.ROOT, coldSigNs / 1_000_000.0)} " +
+                        "migrationMs=${"%.3f".format(java.util.Locale.ROOT, migrationNs / 1_000_000.0)} " +
+                        "legacyListAndPoints{${stats(legacyTimes)}} databaseListAndPoints{${stats(dbTimes)}} " +
+                        "warmSignature{${stats(sigTimes)}} activities=30 points=600 samples=11"
+                )
+                assertTrue(
+                    "warm database list+points at bulk=$bulk ($dbMedian ms) must not be slower than legacy ($legacyMedian ms)",
+                    dbMedian <= legacyMedian
+                )
+            } finally {
+                context.cleanup()
+            }
+        }
+    }
+
+    @Test
+    fun readOnlyMonitorConnectionSemanticsDetectOtherConnectionCommitsAndRejectWrites() {
         val context = isolated()
         try {
-            val start = System.currentTimeMillis() - 4_800_000L
-            addBand(context, "band-scale", start)
-            addTrack(context, start + 600_000L, start + 1_200_000L, points = 20)
-            val bulk = 100_000
-            val bulkSha = "e".repeat(64)
-            CirqaDatabase(context).use { helper ->
-                helper.ensureHistoricalStoreCopied()
-                val w = helper.writableDatabase
-                w.beginTransaction()
+            addBand(context, "band-semantics", 1_710_000_000_000L)
+            val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
+            val monitor = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
+            val writer = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)
+            try {
+                fun dataVersion(db: SQLiteDatabase): Long = db.rawQuery("PRAGMA data_version", null).use {
+                    assertTrue(it.moveToFirst()); it.getLong(0)
+                }
+                var rejected = false
                 try {
-                    w.execSQL(
-                        "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
-                        arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", start, "test-decoder", "test-profile")
-                    )
-                    var offset = 0
-                    while (offset < bulk) {
-                        val count = minOf(5_000, bulk - offset)
-                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
-                            INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
-                            SELECT 'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'scale-' || ($offset + i) FROM seq""")
-                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
-                            INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
-                            SELECT 'scale-' || ($offset + i),'scale-device','heart_rate', 1000000 + (i * 1000) + $offset, '$bulkSha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
-                        offset += count
-                    }
-                    w.setTransactionSuccessful()
+                    monitor.execSQL("UPDATE observations SET value=value+1 WHERE device_id='band-semantics'")
+                } catch (_: Exception) {
+                    rejected = true
+                }
+                assertTrue("OPEN_READONLY monitor connection must reject writes", rejected)
+
+                val monitorBefore = dataVersion(monitor)
+                val writerBefore = dataVersion(writer)
+                writer.beginTransaction()
+                try {
+                    writer.execSQL("UPDATE observations SET value=999.0 WHERE device_id='band-semantics' AND metric='activity_calories'")
                 } finally {
-                    w.endTransaction()
+                    writer.endTransaction() // rollback
                 }
+                assertEquals("rollback must not change writer data_version", writerBefore, dataVersion(writer))
+                assertEquals("rollback must not change monitor data_version", monitorBefore, dataVersion(monitor))
+
+                writer.execSQL("UPDATE observations SET value=321.0 WHERE device_id='band-semantics' AND metric='activity_calories'")
+                assertEquals("same-connection commit does not change its own data_version", writerBefore, dataVersion(writer))
+                assertNotEquals("another connection sees the commit immediately", monitorBefore, dataVersion(monitor))
+                val seen = writer.rawQuery(
+                    "SELECT value FROM observations WHERE device_id='band-semantics' AND metric='activity_calories'", null
+                ).use { it.moveToFirst(); it.getDouble(0) }
+                assertEquals(321.0, seen, 0.0)
+            } finally {
+                monitor.close()
+                writer.close()
             }
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheInvalidatesOnCommittedChangesWhileUncommittedAndRolledBackWritesStayInvisible() {
+        val context = isolated()
+        try {
+            val start = 1_711_000_000_000L
+            addBand(context, "band-tx", start, 120.0)
+            val trackId = addTrack(context, start + 10_000L, start + 1_000_000L, points = 4)
             assertTrue(ActivityMigration.migrateAll(context).complete)
-            val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
-            repeat(3) {
-                legacyPort.read { false }
-                ActivityRepository.load(context)
-            }
-            val legacyTimes = ArrayList<Long>()
-            val databaseTimes = ArrayList<Long>()
-            repeat(11) { sample ->
-                if (sample % 2 == 0) {
-                    var t0 = System.nanoTime()
-                    legacyPort.read { false }
-                    legacyTimes += System.nanoTime() - t0
-                    t0 = System.nanoTime()
-                    val loaded = ActivityRepository.load(context)
-                    databaseTimes += System.nanoTime() - t0
-                    assertTrue(loaded.fromDatabase)
-                } else {
-                    var t0 = System.nanoTime()
-                    val loaded = ActivityRepository.load(context)
-                    databaseTimes += System.nanoTime() - t0
-                    assertTrue(loaded.fromDatabase)
-                    t0 = System.nanoTime()
-                    legacyPort.read { false }
-                    legacyTimes += System.nanoTime() - t0
+            assertEquals(120.0, bandCalories(ActivityRepository.load(context), "band-tx"), 0.0)
+
+            val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
+            SQLiteDatabase.openDatabase(mainPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
+                writer.beginTransaction()
+                try {
+                    writer.execSQL("UPDATE observations SET value=333.0 WHERE device_id='band-tx' AND metric='activity_calories'")
+                    val during = ActivityRepository.load(context)
+                    assertTrue("uncommitted write must keep archive readable", during.fromDatabase)
+                    assertEquals("uncommitted write must stay invisible", 120.0, bandCalories(during, "band-tx"), 0.0)
+                } finally {
+                    writer.endTransaction() // rollback
                 }
+                val afterRollback = ActivityRepository.load(context)
+                assertEquals("rolled-back write must stay invisible", 120.0, bandCalories(afterRollback, "band-tx"), 0.0)
+                writer.execSQL("UPDATE observations SET value=245.0 WHERE device_id='band-tx' AND metric='activity_calories'")
             }
-            val legacyMedian = legacyTimes.sorted()[legacyTimes.size / 2] / 1_000_000.0
-            val databaseMedian = databaseTimes.sorted()[databaseTimes.size / 2] / 1_000_000.0
-            println(
-                "ACTIVITY_SIGNATURE_CACHE_SCALE bulkObservations=$bulk legacyMedianMs=${"%.3f".format(java.util.Locale.ROOT, legacyMedian)} " +
-                    "databaseMedianMs=${"%.3f".format(java.util.Locale.ROOT, databaseMedian)}"
-            )
-            assertTrue(
-                "warm Activity load ($databaseMedian ms) must not be slower than legacy ($legacyMedian ms) with 100k main rows",
-                databaseMedian <= legacyMedian
-            )
+            val afterRawCommit = ActivityRepository.load(context)
+            assertTrue(afterRawCommit.fromDatabase)
+            assertEquals("raw other-connection commit must be visible", 245.0, bandCalories(afterRawCommit, "band-tx"), 0.0)
+
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=260.0 WHERE device_id='band-tx' AND metric='activity_calories'"
+                )
+            }
+            val afterHelperCommit = ActivityRepository.load(context)
+            assertEquals("helper-connection commit must be visible", 260.0, bandCalories(afterHelperCommit, "band-tx"), 0.0)
+
+            val trackPath = context.getDatabasePath(PositionTrackStore.NAME).path
+            SQLiteDatabase.openDatabase(trackPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
+                writer.execSQL(
+                    "UPDATE points SET altitude_m=123.5, speed_mps=7.5, provider='gps-fix' WHERE session_id=? AND time_ms=?",
+                    arrayOf<Any>(trackId, start + 10_000L)
+                )
+            }
+            val correctedTrack = ActivityRepository.load(context)
+            val correctedPoint = correctedTrack.entries.first { it.track?.id == trackId }.let {
+                correctedTrack.pointsByKey.getValue(it.key).first()
+            }
+            assertEquals("track altitude correction must be visible", 123.5, correctedPoint.altitudeMeters!!, 0.001)
+            assertEquals("track speed correction must be visible", 7.5f, correctedPoint.speedMps!!, 0.001f)
+            assertEquals("track provider correction must be visible", "gps-fix", correctedPoint.provider)
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheInvalidatesOnLateImportCorrectionUnifiedSourceAndSourceDeletion() {
+        val context = isolated()
+        try {
+            val start = 1_712_000_000_000L
+            addBand(context, "band-a", start, 120.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertEquals(1, ActivityRepository.load(context).entries.count { it.band != null })
+
+            // Late import: a new source activity becomes visible on the next load without a manual migration call.
+            addBand(context, "band-late", start + 3_600_000L, 180.0)
+            val afterImport = ActivityRepository.load(context)
+            assertTrue(afterImport.fromDatabase)
+            assertEquals(setOf("band-a", "band-late"), afterImport.entries.mapNotNull { it.band?.sourceDeviceId }.toSet())
+            assertEquals(180.0, bandCalories(afterImport, "band-late"), 0.0)
+
+            // Unified projection change: profile appears, then corrected value is visible.
+            addUnifiedProfile(context, "band-a", start, at = start + 60_000L, value = 140.0)
+            val withProfile = ActivityRepository.load(context)
+            val keyA = withProfile.entries.single { it.band?.sourceDeviceId == "band-a" }.key
+            assertTrue("unified profile must appear after source change",
+                withProfile.profilesByKey[keyA]?.heart?.any { it.value == 140.0 } == true)
+            addUnifiedProfile(context, "band-a", start, at = start + 60_000L, value = 160.0)
+            val correctedProfile = ActivityRepository.load(context)
+            assertTrue("corrected unified profile value must be visible",
+                correctedProfile.profilesByKey.getValue(keyA).heart.any { it.value == 160.0 })
+            assertFalse("stale profile value must not be served",
+                correctedProfile.profilesByKey.getValue(keyA).heart.any { it.value == 140.0 })
+
+            // Deleting the unified source row removes it from the projection, but secured archive rows remain.
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "DELETE FROM unified_measurements WHERE device_id='band-a' AND metric='heart_rate'"
+                )
+            }
+            val afterUnifiedDelete = ActivityRepository.load(context)
+            assertTrue(afterUnifiedDelete.fromDatabase)
+            assertTrue(afterUnifiedDelete.profilesByKey.containsKey(keyA))
+
+            // Deleting main source observations must not erase the archive; later reload must remain consistent.
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL("DELETE FROM observations WHERE device_id='band-late'")
+            }
+            val afterSourceDelete = ActivityRepository.load(context)
+            assertTrue(afterSourceDelete.fromDatabase)
+            assertTrue("secured late-import archive must survive source deletion",
+                afterSourceDelete.entries.any { it.band?.sourceDeviceId == "band-late" })
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheInvalidatesAcrossBackupRestoreResetAndPostResetImport() {
+        val context = isolated()
+        try {
+            val start = 1_713_000_000_000L
+            addBand(context, "band-restore", start, 120.0)
+            addTrack(context, start + 10_000L, start + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val original = ActivityRepository.load(context)
+            assertEquals(120.0, bandCalories(original, "band-restore"), 0.0)
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=250.0 WHERE device_id='band-restore' AND metric='activity_calories'"
+                )
+            }
+            assertEquals(250.0, bandCalories(ActivityRepository.load(context), "band-restore"), 0.0)
+
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup)).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+            val restored = ActivityRepository.load(context)
+            assertTrue(restored.fromDatabase)
+            assertEquals("restore must serve restored content, not cached post-backup content",
+                120.0, bandCalories(restored, "band-restore"), 0.0)
+            assertEquals(1, restored.entries.count { it.track != null })
+
+            DatabaseBackup.reset(context)
+            val afterReset = ActivityRepository.load(context)
+            assertFalse("reset must leave no complete archive", afterReset.fromDatabase)
+            assertTrue("reset must not serve archived activities", afterReset.entries.isEmpty())
+            assertTrue("reset must not serve archived profiles", afterReset.profilesByKey.isEmpty())
+
+            val newStart = 1_714_000_000_000L
+            addBand(context, "band-after-reset", newStart, 300.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val afterResetImport = ActivityRepository.load(context)
+            assertTrue(afterResetImport.fromDatabase)
+            assertEquals(setOf("band-after-reset"), afterResetImport.entries.mapNotNull { it.band?.sourceDeviceId }.toSet())
+            assertEquals(300.0, bandCalories(afterResetImport, "band-after-reset"), 0.0)
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheInvalidatesWhenMainAndTrackDatabaseFilesAreRecreated() {
+        val context = isolated()
+        try {
+            val start = 1_715_000_000_000L
+            addBand(context, "band-file", start, 120.0)
+            addTrack(context, start + 10_000L, start + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertEquals(120.0, bandCalories(ActivityRepository.load(context), "band-file"), 0.0)
+
+            // Delete and recreate the main database at the same path while the monitor holds the old inode open.
+            val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            listOf("", "-wal", "-shm", "-journal").forEach { File(mainPath.path + it).delete() }
+            addBand(context, "band-file", start, 240.0)
+            val replacedMain = ActivityRepository.load(context)
+            assertTrue(replacedMain.fromDatabase)
+            assertEquals("recreated main DB content must not be hidden", 240.0, bandCalories(replacedMain, "band-file"), 0.0)
+
+            // Delete and recreate the track database with a different point count.
+            val trackPath = context.getDatabasePath(PositionTrackStore.NAME)
+            listOf("", "-wal", "-shm", "-journal").forEach { File(trackPath.path + it).delete() }
+            val newTrackId = addTrack(context, start + 10_000L, start + 1_000_000L, points = 6)
+            val replacedTrack = ActivityRepository.load(context)
+            assertTrue(replacedTrack.fromDatabase)
+            val entry = replacedTrack.entries.first { it.track?.id == newTrackId }
+            assertEquals("recreated track DB content must not be hidden", 6, replacedTrack.pointsByKey.getValue(entry.key).size)
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheEvictsBoundedEntriesAndFallsBackToContentWhenMonitorConnectionIsBroken() {
+        val contexts = ArrayList<IsolatedContext>()
+        try {
+            repeat(10) { index ->
+                val context = isolated()
+                contexts += context
+                val start = 1_716_000_000_000L + index * 10_000_000L
+                addBand(context, "band-evict-$index", start, 100.0 + index)
+                assertTrue(ActivityMigration.migrateAll(context).complete)
+                assertEquals(100.0 + index, bandCalories(ActivityRepository.load(context), "band-evict-$index"), 0.0)
+            }
+            // Revisit after cache/monitor eviction: content must still be exact.
+            assertEquals(100.0, bandCalories(ActivityRepository.load(contexts.first()), "band-evict-0"), 0.0)
+            assertEquals(109.0, bandCalories(ActivityRepository.load(contexts.last()), "band-evict-9"), 0.0)
+
+            // Break the monitor's held read-only connection; the next load must fall back to a fresh read path.
+            closeMonitorConnections()
+            val first = contexts.first()
+            val fallback = ActivityRepository.load(first)
+            assertTrue("fallback load must still use the complete archive", fallback.fromDatabase)
+            assertEquals(100.0, bandCalories(fallback, "band-evict-0"), 0.0)
+            val recovered = ActivityRepository.load(first)
+            assertTrue(recovered.fromDatabase)
+            assertEquals(100.0, bandCalories(recovered, "band-evict-0"), 0.0)
+            CirqaDatabase(first).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=211.0 WHERE device_id='band-evict-0' AND metric='activity_calories'"
+                )
+            }
+            assertEquals(211.0, bandCalories(ActivityRepository.load(first), "band-evict-0"), 0.0)
+        } finally {
+            contexts.forEach { it.cleanup() }
+        }
+    }
+
+    @Test
+    fun profileQueryHandlesZeroOneBoundaryAndManyActiveBands() {
+        for (count in listOf(0, 1, 400, 401, 850)) {
+            val context = isolated()
+            try {
+                assertTrue("empty migration must complete", ActivityMigration.migrateAll(context).complete)
+                val keys = insertProfileBands(context, count)
+                val loaded = ActivityRepository.load(context)
+                assertTrue("count=$count archive must be read", loaded.fromDatabase)
+                assertEquals("count=$count entry count", count, loaded.entries.count { it.band != null })
+                if (count == 0) {
+                    assertTrue("no bands must yield no profiles", loaded.profilesByKey.isEmpty())
+                } else {
+                    assertEquals("count=$count profile key set", keys.toSet(), loaded.profilesByKey.keys)
+                    assertEquals("count=$count profile coverage", count, loaded.profilesByKey.size)
+                    assertTrue("count=$count profiles must carry values",
+                        loaded.profilesByKey.values.all { it.heart.isNotEmpty() || it.oxygen.isNotEmpty() })
+                }
+            } finally {
+                context.cleanup()
+            }
+        }
+    }
+
+    @Test
+    fun profileQueryIgnoresForeignAndMissingSeriesAndKeepsAmbiguousActivitiesSeparate() {
+        val context = isolated()
+        try {
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            val base = 1_706_000_000_000L
+            val keys = insertProfileBands(context, 4, base, missingEvery = 4) // index 3 has no series
+            val missingKey = keys[3]
+            val withProfiles = keys.take(3).toSet()
+
+            // Foreign series key with no BAND row must be ignored.
+            ActivityDatabase(context).use { helper ->
+                val db = helper.writableDatabase
+                db.execSQL(
+                    """INSERT INTO ${ActivityDatabase.SERIES}(
+                        activity_key,metric,unit,measured_at_ms,value,source,device_id,sample_id,origin)
+                        VALUES('archive-foreign','heart_rate','bpm',?,80.0,'FIT','foreign','foreign-1','observation')""",
+                    arrayOf<Any>(base + 60_000L)
+                )
+            }
+
+            // Two ambiguous activities at the same start time on different devices: each keeps its own profile.
+            val start = base + 10_000_000L
+            val keyA = ActivityKeys.sourceKey(start, "amb-device-a", "amb-a")
+            val keyB = ActivityKeys.sourceKey(start, "amb-device-b", "amb-b")
+            insertRawBand(context, keyA, start, "amb-device-a", "amb-a", listOf(
+                Triple("heart_rate", "unified_band", (start + 60_000L) to 140.0),
+                Triple("heart_rate", "observation", (start + 70_000L) to 80.0),
+                Triple("spo2_percent", "unified_band", (start + 60_000L) to 96.0),
+                Triple("spo2_percent", "observation", (start + 70_000L) to 88.0),
+            ))
+            insertRawBand(context, keyB, start, "amb-device-b", "amb-b", listOf(
+                Triple("heart_rate", "observation", (start + 60_000L) to 110.0),
+                Triple("spo2_percent", "observation", (start + 60_000L) to 92.0),
+            ))
+
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            assertFalse("missing profile must not be invented", loaded.profilesByKey.containsKey(missingKey))
+            assertFalse("foreign series key must not produce a profile", loaded.profilesByKey.containsKey("archive-foreign"))
+            assertEquals("only bands with qualified series get profiles",
+                withProfiles + setOf(keyA, keyB), loaded.profilesByKey.keys)
+            val profileA = loaded.profilesByKey.getValue(keyA)
+            val profileB = loaded.profilesByKey.getValue(keyB)
+            assertTrue("unified profile must win over observation fallback for A",
+                profileA.heart.any { it.value == 140.0 } && profileA.heart.none { it.value == 80.0 })
+            assertTrue("unified oxygen must win over observation fallback for A",
+                profileA.oxygen.any { it.value == 96.0 } && profileA.oxygen.none { it.value == 88.0 })
+            assertTrue("same-start other device must keep its own heart profile",
+                profileB.heart.any { it.value == 110.0 } && profileB.heart.none { it.value == 140.0 })
+            assertTrue("same-start other device must keep its own oxygen profile",
+                profileB.oxygen.any { it.value == 92.0 } && profileB.oxygen.none { it.value == 96.0 })
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun concurrentWritesAndLoadsDoNotLeavePermanentlyStaleContent() {
+        val context = isolated()
+        try {
+            val start = 1_718_000_000_000L
+            addBand(context, "band-race", start, 120.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertEquals(120.0, bandCalories(ActivityRepository.load(context), "band-race"), 0.0)
+
+            val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
+            val failure = AtomicReference<Throwable?>()
+            val done = AtomicBoolean(false)
+            SQLiteDatabase.openDatabase(mainPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
+                val thread = Thread {
+                    try {
+                        for (i in 0 until 12) {
+                            writer.execSQL(
+                                "UPDATE observations SET value=? WHERE device_id='band-race' AND metric='activity_calories'",
+                                arrayOf<Any>(300.0 + i)
+                            )
+                            Thread.sleep(4)
+                        }
+                    } catch (t: Throwable) {
+                        failure.set(t)
+                    } finally {
+                        done.set(true)
+                    }
+                }
+                thread.start()
+                var reads = 0
+                while (!done.get() && reads < 300) {
+                    val loaded = ActivityRepository.load(context)
+                    val calories = loaded.entries.firstOrNull { it.band?.sourceDeviceId == "band-race" }?.band?.calories
+                    if (calories != null) {
+                        assertTrue("concurrent load must return a valid committed value, got $calories",
+                            calories in setOf(120.0) || calories >= 300.0)
+                    }
+                    reads++
+                }
+                thread.join(10_000)
+                assertFalse("writer did not finish", thread.isAlive)
+                assertTrue("writer failure: ${failure.get()}", failure.get() == null)
+            }
+            val final = ActivityRepository.load(context)
+            assertTrue(final.fromDatabase)
+            assertEquals("final committed value must be visible", 311.0, bandCalories(final, "band-race"), 0.0)
         } finally {
             context.cleanup()
         }
