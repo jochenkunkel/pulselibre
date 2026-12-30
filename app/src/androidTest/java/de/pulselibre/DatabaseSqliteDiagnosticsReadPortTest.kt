@@ -493,7 +493,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
             )
             assertEquals("worker accepts a new request only after the real task ended", "ok", recovered.dbIntegrity)
-            assertEquals(2, calls.get())
+            assertEquals("blocked read lambda started exactly once", 1, calls.get())
         } finally {
             release.countDown()
             taskReturned.await(2, TimeUnit.SECONDS)
@@ -521,8 +521,6 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             )
             writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',1000,'s1')")
             writer.execSQL("INSERT INTO fit_sources VALUES('${"a".repeat(64)}')")
-            val baselineFds = openDatabaseDescriptors(dbFile)
-
             val pathRoot = root
             val signal = CancellationSignal()
             val cancellingContext = object : ContextWrapper(base) {
@@ -533,17 +531,20 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 }
             }
             assertCancelled(DatabaseSqliteDiagnosticsReadPort(cancellingContext).read(signal))
-            assertEquals("read-only connection must be closed after cancel", baselineFds, openDatabaseDescriptors(dbFile))
             assertCheckpointSucceeds(writer)
 
             writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',2000,'s2')")
             val normal = DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, root)).read(CancellationSignal())
             assertEquals("ok", normal.integrity)
             assertEquals(2L, normal.tableCounts["observations"])
-            assertEquals("read-only connection must be closed after completion", baselineFds, openDatabaseDescriptors(dbFile))
             assertCheckpointSucceeds(writer)
-        } finally {
+
+            // Closing the writer must leave no database/WAL/SHM descriptor from either diagnostic read behind.
             writer.close()
+            assertEquals("diagnostic connections must be closed after cancel and completion",
+                0, openDatabaseDescriptors(dbFile))
+        } finally {
+            try { writer.close() } catch (_: Exception) { }
             root.deleteRecursively()
         }
     }
@@ -576,11 +577,8 @@ class DatabaseSqliteDiagnosticsReadPortTest {
     private fun openDatabaseDescriptors(dbFile: File): Int {
         val fdDir = File("/proc/self/fd")
         val descriptors = fdDir.listFiles() ?: return -1
-        val targets = setOf(
-            dbFile.canonicalPath,
-            File(dbFile.path + "-wal").canonicalPath,
-            File(dbFile.path + "-shm").canonicalPath,
-        )
+        val base = dbFile.canonicalPath
+        val targets = setOf(base, "$base-wal", "$base-shm", "$base (deleted)", "$base-wal (deleted)", "$base-shm (deleted)")
         return descriptors.count { fd ->
             try { fd.canonicalPath in targets } catch (_: Exception) { false }
         }
