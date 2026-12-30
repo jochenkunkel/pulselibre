@@ -475,7 +475,8 @@ class StreakSummaryViewInstrumentedTest {
             "de" to Triple("Persönlicher Rekord: 0 Tage", "Persönlicher Rekord: 1 Tag", "Persönlicher Rekord: 3 Tage"),
             "en" to Triple("Personal record: 0 days", "Personal record: 1 day", "Personal record: 3 days"),
             "es" to Triple("Récord personal: 0 días", "Récord personal: 1 día", "Récord personal: 3 días"),
-            "fr" to Triple("Record personnel : 0 jours", "Record personnel : 1 jour", "Record personnel : 3 jours"),
+            // French CLDR selects the singular ("one") category for 0 and 1, plural for >=2.
+            "fr" to Triple("Record personnel : 0 jour", "Record personnel : 1 jour", "Record personnel : 3 jours"),
         )
         for ((language, expected) in expectedByTag) {
             val configuration = Configuration(base.resources.configuration).apply {
