@@ -265,6 +265,12 @@ class ActivityCacheIndependentReviewInstrumentedTest {
         return field.getBoolean(entry)
     }
 
+    private fun pendingDebug(context: Context): String {
+        val entry = pendingEntry(context)
+        if (entry == null) return "none"
+        return "inProgress=${boolField(entry, "inProgress")} failed=${boolField(entry, "failed")} scheduled=${boolField(entry, "scheduled")}"
+    }
+
     private fun waitPendingFlag(context: Context, name: String, expected: Boolean, timeoutMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -380,6 +386,8 @@ class ActivityCacheIndependentReviewInstrumentedTest {
             // Update while the background verifier is actively hashing: relevant insert escalates immediately.
             addBand(context, "review-trigger", base + 3_600_000L, 50.0)
             val triggerPending = ActivityRepository.load(context)
+            println("REVIEW_DEBUG trigger load pending=${triggerPending.sourceCheckPending} fromDb=${triggerPending.fromDatabase} " +
+                "cal=${bandCalories(triggerPending, "review-moving")} status=${triggerPending.migration.status} pendingEntry=${pendingDebug(context)}")
             assertTrue("relevant insert during live history must be pending", triggerPending.sourceCheckPending)
             assertTrue("background verifier must start", waitPendingFlag(context, "inProgress", true, 10_000L))
             updateObservation(context, "review-moving", "activity_calories", 160.0)
@@ -458,7 +466,10 @@ class ActivityCacheIndependentReviewInstrumentedTest {
 
             assertTrue(appendLive(context, 1))
             updateObservation(context, "review-lifecycle", "activity_calories", 250.0)
-            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            val lifecyclePending = ActivityRepository.load(context)
+            println("REVIEW_DEBUG lifecycle pending=${lifecyclePending.sourceCheckPending} fromDb=${lifecyclePending.fromDatabase} " +
+                "cal=${bandCalories(lifecyclePending, "review-lifecycle")} status=${lifecyclePending.migration.status} pendingEntry=${pendingDebug(context)}")
+            assertTrue(lifecyclePending.sourceCheckPending)
 
             DatabaseBackup.prepareRestore(context, ByteArrayInputStream(cleanBackup)).use { plan ->
                 DatabaseBackup.restore(context, plan)
