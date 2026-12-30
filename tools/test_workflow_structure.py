@@ -100,6 +100,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.activities.DatabaseSportRecognitionSignalsReadPortTest",
                 "de.pulselibre.DatabaseSleepStageReadPortTest",
                 "de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest",
+                "de.pulselibre.DatabaseStabilityMixedLoadInstrumentedTest",
                 "de.pulselibre.FitImportDiagnosticsInstrumentedTest",
                 "de.pulselibre.DiagnosticsSheetTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
