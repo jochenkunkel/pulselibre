@@ -3,12 +3,16 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
+import android.os.CancellationSignal
+import android.os.SystemClock
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -226,6 +230,80 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             databaseFile.writeBytes(ByteArray(12))
             File(databaseFile.path + "-wal").writeBytes(ByteArray(3))
             assertEquals(DatabaseFileSizes(12L, 3L), DatabaseFiles.sizes(context))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /**
+     * Test-only AP16 probe: verifies whether Android SQLite honors CancellationSignal on a synthetic,
+     * bounded CPU-heavy read-only query. No product code or production database is touched.
+     */
+    @Test fun cancellationSignalProbeOnSyntheticCrossJoinQuery() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-probe-").toFile()
+        val dbFile = File(root, "cancel-probe.db")
+        try {
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.execSQL("CREATE TABLE probe(id INTEGER PRIMARY KEY, v TEXT NOT NULL)")
+                db.beginTransaction()
+                try {
+                    db.compileStatement("INSERT INTO probe(id,v) VALUES(?,?)").use { insert ->
+                        for (i in 1..1500) {
+                            insert.clearBindings()
+                            insert.bindLong(1, i.toLong())
+                            insert.bindString(2, "row-$i-" + "x".repeat(64))
+                            insert.executeInsert()
+                        }
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                val signal = CancellationSignal()
+                val started = CountDownLatch(1)
+                val done = CountDownLatch(1)
+                val elapsedMs = AtomicLong(-1L)
+                val outcome = AtomicReference("not-started")
+                val query = Thread {
+                    val t0 = SystemClock.elapsedRealtime()
+                    started.countDown()
+                    try {
+                        db.rawQuery(
+                            "SELECT COUNT(*) FROM probe a, probe b " +
+                                "WHERE length(printf('%0200d', a.id * 1000000 + b.id)) > 0",
+                            null,
+                            signal,
+                        ).use { cursor ->
+                            val moved = cursor.moveToFirst()
+                            outcome.set("completed moved=$moved count=${if (moved) cursor.getLong(0) else -1L}")
+                        }
+                    } catch (e: Exception) {
+                        outcome.set("threw ${e.javaClass.simpleName}: ${e.message?.take(80)}")
+                    } finally {
+                        elapsedMs.set(SystemClock.elapsedRealtime() - t0)
+                        done.countDown()
+                    }
+                }
+                query.start()
+                assertTrue("probe query did not start", started.await(1, TimeUnit.SECONDS))
+                Thread.sleep(100)
+                val cancelAt = SystemClock.elapsedRealtime()
+                signal.cancel()
+                val finished = done.await(15, TimeUnit.SECONDS)
+                val afterCancelMs = SystemClock.elapsedRealtime() - cancelAt
+                Log.i(
+                    "DIAG_CANCEL_PROBE",
+                    "finished=$finished elapsedMs=${elapsedMs.get()} afterCancelMs=$afterCancelMs " +
+                        "outcome=${outcome.get()} alive=${query.isAlive}",
+                )
+                assertTrue("probe query must remain bounded/terminable", finished)
+            } finally {
+                db.close()
+            }
         } finally {
             root.deleteRecursively()
         }
