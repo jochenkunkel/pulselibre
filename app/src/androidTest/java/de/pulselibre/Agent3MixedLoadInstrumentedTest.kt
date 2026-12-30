@@ -319,7 +319,7 @@ class Agent3MixedLoadInstrumentedTest {
         val result = HashMap<String, View>()
         fun walk(v: View) {
             val t = v.tag as? String
-            if (t != null && t.startsWith("dashboard_metric_")) result[t] = v
+            if (t != null && t.startsWith("dashboard_metric_") && !t.startsWith("dashboard_metric_title_") && !t.startsWith("dashboard_metric_icon_")) result[t] = v
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(root)
@@ -578,7 +578,7 @@ class Agent3MixedLoadInstrumentedTest {
             log("scroll count=${scrollSamplesMs.size} medianMs=${"%.2f".format(Locale.ROOT, medianMs(scrollSamplesMs))} maxMs=${"%.2f".format(Locale.ROOT, scrollSamplesMs.maxOrNull() ?: 0.0)}")
             log("streak renderMs=${"%.2f".format(Locale.ROOT, streakRenderMs.get())} portCalls=${streakCounting.calls} portMs=${"%.2f".format(Locale.ROOT, streakCounting.totalNs / 1_000_000.0)} rows=${streakCounting.rows}")
             log("trend portCalls=${trendPortRef.get().calls} portMs=${"%.2f".format(Locale.ROOT, trendPortRef.get().totalNs / 1_000_000.0)} rows=${trendPortRef.get().rows} attachToCacheMs=${"%.2f".format(Locale.ROOT, trendLoadMs.get())}")
-            log("historyImport observations=$importRows durationMs=${"%.2f".format(Locale.ROOT, importMs)}")
+            log("historyImport observations=$importRows durationMs=${"%.2f".format(Locale.ROOT, importMs.toDouble())}")
             log("frames n=${frames.size} medianMs=${"%.2f".format(Locale.ROOT, medianMs(frames))} p95Ms=${"%.2f".format(Locale.ROOT, p95Ms(frames))} maxMs=${"%.2f".format(Locale.ROOT, frames.maxOrNull() ?: 0.0)}")
             log("recorder intervalMs=100 offers=${writerOffers.get()} accepted=${writerAccepted.get()} rejected=${writerRejected.get()} persisted=${writerPersisted.get()} failed=${writerFailed.get()} appendCallbacks=${appendCount.get()} busyRetries=${snapshot.busyRetries} busyRetryWaitMs=${snapshot.totalBusyRetryWaitMs} maxBusyRetryWaitMs=${snapshot.maxBusyRetryWaitMs} peakQueue=${snapshot.peakInFlight} maxQueueWaitMs=${snapshot.maxQueueWaitMs} maxExecutionMs=${snapshot.maxExecutionMs} maxStoreCallMs=${snapshot.maxStoreCallMs} maxTaskLatencyMs=${snapshot.maxTaskLatencyMs} appendSqliteTotalMs=${"%.2f".format(Locale.ROOT, appendSqliteNs.get() / 1_000_000.0)} appendBusyRetries=${appendBusyRetries.get()} writeMsMedian=${"%.2f".format(Locale.ROOT, medianMs(writes.map { it / 1_000_000.0 }))} waitMsMedian=${"%.2f".format(Locale.ROOT, medianMs(waits.map { it / 1_000_000.0 }))} resultCode=${if (snapshot.failed == 0L && snapshot.rejected == 0L) "clean" else "dirty"}")
             log("memory pssBeforeKb=$pssBefore pssAfterKb=$pssAfter pssDeltaKb=${if (pssBefore > 0 && pssAfter > 0) pssAfter - pssBefore else -1}")
