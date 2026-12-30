@@ -957,6 +957,11 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             }
             val bMain = ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME)
             val replacementMain = bMain.readBytes()
+            val bValue = SQLiteDatabase.openDatabase(bMain.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery("SELECT value FROM observations WHERE device_id='overwrite-band' AND metric='activity_calories'", null)
+                    .use { it.moveToFirst(); it.getDouble(0) }
+            }
+            assertEquals("replacement fixture must contain the new value", 333.0, bValue, 0.0)
             val aMain = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
             listOf("-wal", "-shm", "-journal").forEach { File(aMain.path + it).delete() }
             FileOutputStream(aMain, false).use { it.write(replacementMain) }

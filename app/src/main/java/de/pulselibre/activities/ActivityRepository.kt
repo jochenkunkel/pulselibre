@@ -472,6 +472,7 @@ internal object ActivityMigration {
             val fileKey: Any,
             val fileSize: Long,
             val fileModified: java.nio.file.attribute.FileTime,
+            val contentToken: Long,
             val connection: SQLiteDatabase,
             val generation: Long
         )
@@ -499,9 +500,19 @@ internal object ActivityMigration {
             val fileSize = attributes.size()
             val fileModified = attributes.lastModifiedTime()
             var entry = entries[path]
-            // Also detect in-place file overwrites (same inode/fileKey) by size/mtime changes before touching
-            // the previously opened connection; rename/recreate is caught by fileKey as before.
+            // Also detect in-place file overwrites (same inode/fileKey) by size/mtime/content tokens before
+            // touching the previously opened connection; rename/recreate is caught by fileKey as before.
             if (entry != null && (entry.fileKey != fileKey || entry.fileSize != fileSize || entry.fileModified != fileModified)) {
+                drop(path)
+                entry = null
+            }
+            val contentToken = try {
+                contentToken(path, fileSize)
+            } catch (_: Exception) {
+                drop(path)
+                return Snapshot(false, null, "content-failed")
+            }
+            if (entry != null && entry.contentToken != contentToken) {
                 drop(path)
                 entry = null
             }
@@ -510,7 +521,7 @@ internal object ActivityMigration {
                     SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
                 } catch (_: Exception) { null }
                 if (connection == null) return Snapshot(false, null, "open-failed")
-                entry = Entry(fileKey, fileSize, fileModified, connection, ++nextGeneration)
+                entry = Entry(fileKey, fileSize, fileModified, contentToken, connection, ++nextGeneration)
                 entries[path] = entry
                 trim()
             }
@@ -524,6 +535,40 @@ internal object ActivityMigration {
                 return Snapshot(false, null, "version-failed")
             }
             return Snapshot(true, entry.connection, "${entry.generation}:$version")
+        }
+
+        private fun contentToken(path: String, size: Long): Long {
+            val fullThreshold = 1_048_576L
+            val chunkBytes = 65_536
+            fun mix(hash: Long, bytes: ByteArray, length: Int): Long {
+                var h = hash
+                for (i in 0 until length) {
+                    h = (h xor (bytes[i].toLong() and 0xffL)) * -0x100000001b3L
+                }
+                return h
+            }
+            java.io.RandomAccessFile(path, "r").use { raf ->
+                val seed = -0x340d631b7bdddcdbL xor size
+                if (size in 0..fullThreshold) {
+                    val bytes = ByteArray(size.toInt())
+                    var total = 0
+                    while (total < bytes.size) {
+                        val n = raf.read(bytes, total, bytes.size - total)
+                        if (n <= 0) break
+                        total += n
+                    }
+                    return mix(seed, bytes, total)
+                }
+                val bytes = ByteArray(chunkBytes)
+                var h = seed
+                val offsets = longArrayOf(0L, maxOf(0L, (size - chunkBytes) / 2), maxOf(0L, size - chunkBytes))
+                for (offset in offsets.distinct()) {
+                    raf.seek(offset)
+                    val n = raf.read(bytes)
+                    if (n > 0) h = mix(h, bytes, n)
+                }
+                return h
+            }
         }
 
         fun drop(file: File) = drop(file.absolutePath)
