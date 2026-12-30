@@ -530,6 +530,9 @@ class WriteGateMixedLoadInstrumentedTest {
         val historyGatePhases = ConcurrentLinkedQueue<Pair<DatabaseCanonicalObservationStore.AtomicWritePhase, Long>>()
         val backupPhaseTimes = ConcurrentLinkedQueue<Pair<BackupProgress.Phase, Long>>()
         val drain = CountDownLatch(1)
+        val historyGateHeld = CountDownLatch(1)
+        val releaseBackup = CountDownLatch(1)
+        val backupStarted = CountDownLatch(1)
         val now = System.currentTimeMillis()
         try {
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
@@ -543,6 +546,9 @@ class WriteGateMixedLoadInstrumentedTest {
             assertEquals(1, seedReport.persistedCount)
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 historyGatePhases.add(phase to System.nanoTime())
+                if (phase == DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_ACQUIRED) {
+                    historyGateHeld.countDown()
+                }
             }
             val history = maintenance.submit<LongArray> {
                 val started = System.nanoTime()
@@ -559,7 +565,10 @@ class WriteGateMixedLoadInstrumentedTest {
                 longArrayOf(report.persistedCount.toLong(), (System.nanoTime() - started) / 1_000_000L)
             }
             val backup = maintenance.submit<LongArray> {
-                Thread.sleep(200)
+                // Deterministic overlap: the live burst releases the backup after it has started and
+                // the history writer holds the fair gate, replacing the former wall-clock 200 ms delay.
+                assertTrue("backup start gate", releaseBackup.await(10, TimeUnit.SECONDS))
+                backupStarted.countDown()
                 val archive = ByteArrayOutputStream()
                 val started = System.nanoTime()
                 val observedPhases = java.util.concurrent.atomic.AtomicReference<BackupProgress.Phase?>(null)
@@ -573,7 +582,10 @@ class WriteGateMixedLoadInstrumentedTest {
                     report.canonicalReadings,
                 )
             }
+            assertTrue("history writer must hold the fair gate before the live burst starts",
+                historyGateHeld.await(10, TimeUnit.SECONDS))
             for (sequence in 0 until offersTotal) {
+                if (sequence == 4) releaseBackup.countDown()
                 val submittedNs = System.nanoTime()
                 val result = queue.submit(
                     onComplete = { completion ->
@@ -604,6 +616,7 @@ class WriteGateMixedLoadInstrumentedTest {
             val historyPersisted = historyResult[0].toInt()
             val historyMs = historyResult[1]
             val backupResult = backup.get(20, TimeUnit.SECONDS)
+            assertTrue("backup must have started during the live burst", backupStarted.await(5, TimeUnit.SECONDS))
             val backupMs = backupResult[0]
             val backupBytes = backupResult[1]
             val backupEvents = backupResult[2]
