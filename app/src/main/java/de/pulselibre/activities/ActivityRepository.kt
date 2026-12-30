@@ -619,15 +619,15 @@ internal object ActivityMigration {
         val healthTo = windows.maxOfOrNull { it.end + 60_000L }
         val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
             val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-            q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
+            val unifiedHealth = if (!hasUnified) "0:0.0:0:0:0.0:0:0:0:0" else q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
                 COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
                 COALESCE(TOTAL(measured_at_ms),0)||':'||
                 COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
                 COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)
                 FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics)
                   AND measured_at_ms>=? AND measured_at_ms<?""",
-                arrayOf(healthFrom.toString(), healthTo.toString())) +
-                "/" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
+                arrayOf(healthFrom.toString(), healthTo.toString()))
+            unifiedHealth + "/" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
                 COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
                 COALESCE(TOTAL(measured_at_ms),0)||':'||
                 COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
