@@ -15,6 +15,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
@@ -527,6 +529,67 @@ class RetentionSafetyInstrumentedTest {
                     assertTrue("retained day -$day needs fine aggregate",
                         w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
                 }
+            }
+        } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun backupRestoreAfterCompactionKeepsLedgerRollupsAndRawBoundary() {
+        val context = isolated()
+        try {
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "a".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+            val first = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertFalse("initial maintenance failed", first.failed)
+            assertFalse("initial backfill must finish", first.pendingBackfill)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("old days compacted before backup", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals("old days ledgered before backup", 36L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+            }
+            val archive = ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+            assertTrue("backup must contain bytes", archive.isNotEmpty())
+
+            DatabaseBackup.reset(context)
+            CirqaDatabase(context).use { db ->
+                assertEquals("reset clears raw observations", 0L,
+                    db.readableDatabase.count("SELECT COUNT(*) FROM observations"))
+                assertEquals("reset clears ledger", 0L,
+                    db.readableDatabase.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+            }
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(archive)).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("restored compacted old days must not resurrect raw rows", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals("restored ledger must remain intact", 36L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("restored raw boundary day keeps its rows", 12L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms >= ${dayStart(1)}"))
+                for (day in listOf(4L, 3L, 2L, 1L)) {
+                    val start = dayStart(day)
+                    val end = dayStart(day - 1)
+                    assertTrue("restored day -$day needs fine 5m aggregate",
+                        w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("restored day -$day needs permanent day aggregate",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
+                }
+            }
+            val second = AggregationMaintenance.runPostSyncMaintenance(context)
+            assertFalse("maintenance after restore must succeed", second.failed)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("post-restore maintenance must not recreate compacted raw rows", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals("post-restore maintenance must not duplicate ledger entries", 36L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
             }
         } finally {
             context.clearPreferences(); context.root.deleteRecursively()

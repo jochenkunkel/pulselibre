@@ -66,7 +66,7 @@ The settings screen shows these states; failure paths are fail-closed and leave 
   configured tiers not invented or required while retained stages still prove deletion; crash/restart after failed
   aggregation retaining raw rows until a successful retry; idempotent full-source replay and a late new source on a
   frozen day keeping raw rows without double-counted rollups; GPS-activity-window and default sleep-data protection
-  with release of the protected FIT day after explicit track deletion; concurrent live reading events persisted during a late-import compaction without being counted as FIT retention sources or blocking the certified old-day cleanup.
+  with release of the protected FIT day after explicit track deletion; concurrent live reading events persisted during a late-import compaction without being counted as FIT retention sources or blocking the certified old-day cleanup; backup/restore after compaction preserves ledger, rollups and compacted/raw day boundaries without resurrecting old raw rows or duplicating ledger entries on the next maintenance pass.
 - `ObservationThinningTest`, `FineObservationRollupsTest`, `LiveThinningTest`, `ObservationRollupsJobTest`,
   `LiveRetentionProtectionTest`: existing compaction, replay, restore, protection and rollup verification contracts.
 - Existing full-suite regression and targeted API-35 checks remain the integration gate.
