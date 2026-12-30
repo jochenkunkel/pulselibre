@@ -18,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.AppPalette
+import de.pulselibre.MainActivity
 import de.pulselibre.StepGoalSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -494,6 +495,42 @@ class GamificationScreenshotsInstrumentedTest {
         }
     }
 
+    private fun saveMainActivityOverviewScreenshot(name: String) {
+        val ctx = GamificationTestContext(base)
+        val prefs = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val previousLanguage = prefs.getString("language", null)
+        try {
+            prefs.edit().putString("language", "de").commit()
+            val store = GamificationStore(ctx)
+            val values = (0 until 370).associate { offset ->
+                val day = today.minusDays(offset.toLong())
+                day to GamificationDailyValue(12_000.0, if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE)
+            }
+            val controller = GamificationController(
+                store, FakeGamificationReadPort(GamificationSourceData(dailySteps = values)), { zone }, { nowMs },
+            )
+            assertTrue(controller.configureStreakGoal(
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(2_000),
+            ) is GamificationOutcome.Success)
+            MainActivity.streakControllerFactoryForTest = { controller }
+            val scenario = ActivityScenario.launch(MainActivity::class.java)
+            try {
+                assertTrue("MainActivity streak card did not render 370", waitForText(scenario, "streak_summary_number", "370"))
+                Thread.sleep(350)
+                capture(scenario, name)
+            } finally {
+                scenario.close()
+                MainActivity.streakControllerFactoryForTest = null
+            }
+        } finally {
+            MainActivity.streakControllerFactoryForTest = null
+            prefs.edit().apply {
+                if (previousLanguage != null) putString("language", previousLanguage) else remove("language")
+            }.commit()
+            ctx.clear()
+        }
+    }
+
     private fun saveSettingsScreenshot(name: String) {
         val ctx = GamificationTestContext(base)
         val oldCap = StepGoalSettings.dynamicCap(base)
@@ -660,6 +697,20 @@ class GamificationScreenshotsInstrumentedTest {
             customStepValues = mapOf(today to GamificationDailyValue(13_000.0, DayCompleteness.PARTIAL)),
             expectedNumber = "1",
         )
+        saveHomeStreakScreenshot("screen_home_streak_card_en.png", language = "en", days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_es.png", language = "es", days = 370)
+        saveHomeStreakScreenshot("screen_home_streak_card_fr.png", language = "fr", days = 370)
+        saveHomeStreakScreenshot(
+            "screen_home_streak_one_day_fr.png", language = "fr",
+            customStepValues = mapOf(today to GamificationDailyValue(13_000.0, DayCompleteness.PARTIAL)),
+            expectedNumber = "1",
+        )
+        saveHomeStreakScreenshot(
+            "screen_home_streak_zero_fr.png", language = "fr",
+            customStepValues = mapOf(today to GamificationDailyValue(0.0, DayCompleteness.PARTIAL)),
+            expectedNumber = "0",
+        )
+        saveMainActivityOverviewScreenshot("screen_home_streak_main_activity_de.png")
         saveSettingsScreenshot("screen_settings_dynamic_cap_fixed_goal.png")
         val files = screenshotDir().listFiles { file -> file.name.endsWith(".png") }.orEmpty().map { it.name }.sorted()
         val expected = listOf(
@@ -683,6 +734,12 @@ class GamificationScreenshotsInstrumentedTest {
             "screen_home_streak_paused.png",
             "screen_home_streak_missing_goal.png",
             "screen_home_streak_one_day.png",
+            "screen_home_streak_card_en.png",
+            "screen_home_streak_card_es.png",
+            "screen_home_streak_card_fr.png",
+            "screen_home_streak_one_day_fr.png",
+            "screen_home_streak_zero_fr.png",
+            "screen_home_streak_main_activity_de.png",
             "screen_settings_dynamic_cap_fixed_goal.png",
             "share_challenge_bronze_combined.png",
             "share_challenge_silver_combined.png",

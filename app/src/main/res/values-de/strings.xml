@@ -2033,8 +2033,15 @@
     <string name="gm_streak_badge_earned">Abzeichen %1$d Tage – erreicht am %2$s</string>
     <string name="gm_streak_badge_open">Abzeichen %1$d Tage</string>
     <string name="gm_streak_day">Tag</string>
+    <plurals name="gm_streak_day_unit">
+        <item quantity="one">Tag</item>
+        <item quantity="other">Tage</item>
+    </plurals>
     <string name="gm_streak_subtitle_steps">Tägliche Schritte</string>
-    <string name="gm_streak_phrase_in_a_row">in Folge</string>
+    <plurals name="gm_streak_phrase_in_a_row">
+        <item quantity="one">in Folge</item>
+        <item quantity="other">in Folge</item>
+    </plurals>
     <string name="gm_streak_phrase_success_day">erfolgreicher Tag</string>
     <string name="gm_streak_phrase_success_days">erfolgreiche Tage</string>
     <string name="gm_streak_phrase_record">Bestwert</string>
@@ -2073,8 +2080,14 @@
     <string name="gm_streak_value_calories">mindestens %1$s aktive kcal</string>
     <string name="gm_streak_value_minutes">mindestens %1$s Bewegungsminuten</string>
     <string name="gm_streak_value_energy">Energielevelziel der vorhandenen Auswertung</string>
-    <string name="gm_streak_headline_in_follow">Tage in Folge</string>
-    <string name="gm_streak_headline_success">Erfolgreiche Tage</string>
+    <plurals name="gm_streak_headline_in_follow">
+        <item quantity="one">Tag in Folge</item>
+        <item quantity="other">Tage in Folge</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success">
+        <item quantity="one">Erfolgreicher Tag</item>
+        <item quantity="other">Erfolgreiche Tage</item>
+    </plurals>
     <string name="gm_streak_headline_record">Tage – persönlicher Rekord</string>
     <string name="gm_streak_share_unbroken">Tage in Folge – jeden Tag mindestens %1$s</string>
     <string name="gm_streak_share_paused">erfolgreiche Tage mit freiwilliger Erholungspause</string>

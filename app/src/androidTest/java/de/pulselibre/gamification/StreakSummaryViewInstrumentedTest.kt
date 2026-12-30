@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.AppLanguageSettings
 import de.pulselibre.DialogTestSupport
 import de.pulselibre.MainActivity
 import de.pulselibre.R
@@ -294,7 +295,7 @@ class StreakSummaryViewInstrumentedTest {
             val ringDesc = v.findViewWithTag<android.view.View>("streak_summary_ring").contentDescription.toString()
             assertTrue(ringDesc.contains(GamificationFormatting.integer(base, 20_000)) && ringDesc.contains(GamificationFormatting.integer(base, 12_000)))
             assertEquals(GamificationFormatting.integer(base, 20_000), v.findViewWithTag<TextView>("streak_summary_ring_value").text.toString())
-            assertEquals(base.getString(R.string.gm_streak_phrase_in_a_row),
+            assertEquals(base.resources.getQuantityString(R.plurals.gm_streak_phrase_in_a_row, 7),
                 v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
         }
     }
@@ -501,6 +502,140 @@ class StreakSummaryViewInstrumentedTest {
         }
     }
 
+    @Test fun renderedCardDetailAndShareUseCorrectDayPluralsAndSpanishSingularPhrase() {
+        val appearance = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val oldAppearance = appearance.all.toMap()
+        val units1 = mapOf("de" to "Tag", "en" to "day", "es" to "día", "fr" to "jour")
+        val units0 = mapOf("de" to "Tage", "en" to "days", "es" to "días", "fr" to "jour")
+        val units3 = mapOf("de" to "Tage", "en" to "days", "es" to "días", "fr" to "jours")
+        val phrases1 = mapOf("de" to "in Folge", "en" to "in a row", "es" to "seguido", "fr" to "d’affilée")
+        val phrases3 = mapOf("de" to "in Folge", "en" to "in a row", "es" to "seguidos", "fr" to "d’affilée")
+        val records0 = mapOf(
+            "de" to "Persönlicher Rekord: 0 Tage", "en" to "Personal record: 0 days",
+            "es" to "Récord personal: 0 días", "fr" to "Record personnel : 0 jour",
+        )
+        val records1 = mapOf(
+            "de" to "Persönlicher Rekord: 1 Tag", "en" to "Personal record: 1 day",
+            "es" to "Récord personal: 1 día", "fr" to "Record personnel : 1 jour",
+        )
+        val records3 = mapOf(
+            "de" to "Persönlicher Rekord: 3 Tage", "en" to "Personal record: 3 days",
+            "es" to "Récord personal: 3 días", "fr" to "Record personnel : 3 jours",
+        )
+        val hero1 = mapOf(
+            "de" to "Tag in Folge", "en" to "day in a row",
+            "es" to "día seguido", "fr" to "jour d’affilée",
+        )
+        val hero3 = mapOf(
+            "de" to "Tage in Folge", "en" to "days in a row",
+            "es" to "días seguidos", "fr" to "jours d’affilée",
+        )
+        try {
+            assertTrue(controller().configureStreakGoal(
+                StreakMetric.STEPS, true, StreakGoalSettings.stepsFixed(12_000), effectiveFrom = today.minusDays(400),
+            ) is GamificationOutcome.Success)
+            for (tag in listOf("de", "en", "es", "fr")) {
+                assertTrue(appearance.edit().putString("language", tag).commit())
+                val localized = AppLanguageSettings.wrap(base)
+                val viewRef = AtomicReference<StreakSummaryView>()
+                val viewController = controller()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    viewRef.set(StreakSummaryView(localized, viewController))
+                }
+                fun waitNumber(expected: String) = waitFor {
+                    var value = ""
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        value = viewRef.get().findViewWithTag<TextView>("streak_summary_number")?.text?.toString().orEmpty()
+                    }
+                    value == expected
+                }
+                fun assertCard(expectedUnit: String, expectedRecord: String, expectedPhrase: String?) {
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        val v = viewRef.get()
+                        assertEquals("$tag unit", expectedUnit, v.findViewWithTag<TextView>("streak_summary_unit").text.toString())
+                        assertEquals("$tag record", expectedRecord, v.findViewWithTag<TextView>("streak_summary_record").text.toString())
+                        assertEquals("$tag phrase", expectedPhrase ?: "", v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
+                    }
+                }
+
+                port.data = data(mapOf(today to 13_000.0))
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { viewRef.get().refresh() }
+                waitNumber("1")
+                assertCard(units1.getValue(tag), records1.getValue(tag), phrases1.getValue(tag))
+
+                port.data = data((0 until 3).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 })
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { viewRef.get().refresh() }
+                waitNumber("3")
+                assertCard(units3.getValue(tag), records3.getValue(tag), phrases3.getValue(tag))
+
+                port.data = data(mapOf(today to 0.0))
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { viewRef.get().refresh() }
+                waitNumber("0")
+                assertCard(units0.getValue(tag), records0.getValue(tag), null)
+
+                // Rendered detail Activity in the same app language must use the same plural rules.
+                port.data = data((0 until 3).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 })
+                StreakDetailActivity.controllerFactoryForTest = { controller() }
+                ActivityScenario.launch(StreakDetailActivity::class.java).use { scenario ->
+                    val deadline = System.currentTimeMillis() + 8_000L
+                    var found = false
+                    while (System.currentTimeMillis() < deadline && !found) {
+                        try {
+                            scenario.onActivity { activity ->
+                                found = containsText(activity.window.decorView, records3.getValue(tag))
+                            }
+                        } catch (_: IllegalStateException) { }
+                        if (!found) Thread.sleep(30)
+                    }
+                    assertTrue("$tag detail record line missing: ${records3.getValue(tag)}", found)
+                }
+                StreakDetailActivity.controllerFactoryForTest = null
+
+                // Rendered share content/posters for 1, 3 and 0 days (FR 0 = singular CLDR).
+                fun assertShare(days: Int, expectedHero: String, expectedRecord: String?) {
+                    val dataMap = if (days == 0) mapOf(today to 0.0)
+                    else (0 until days).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 }
+                    port.data = data(dataMap)
+                    val outcome = controller().loadHomeStreak() as GamificationOutcome.Success
+                    val primary = outcome.value.primaryStreak!!
+                    val content = GamificationFormatting.streakShareContent(
+                        localized, primary.evaluation, outcome.value.state.preferences.historyFor(primary.metric),
+                    )
+                    assertEquals("$tag share unit $days", expectedHero, content.heroUnit)
+                    assertEquals("$tag share record $days", expectedRecord, content.recordText)
+                    var width = 0
+                    var height = 0
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        val bitmap = GamificationShareImage.renderStreak(localized, content)
+                        width = bitmap.width
+                        height = bitmap.height
+                    }
+                    assertTrue("$tag share $days bitmap must render", width > 0 && height > 0)
+                }
+                assertShare(1, hero1.getValue(tag), records1.getValue(tag))
+                assertShare(3, hero3.getValue(tag), records3.getValue(tag))
+                assertShare(0, units0.getValue(tag), null)
+
+                // Android many-category (1,000,000) for ES/FR uses plural days rather than singular; no missing resource.
+                val many = localized.resources.getQuantityString(R.plurals.gm_streak_day_unit, 1_000_000)
+                assertEquals("$tag many days", units3.getValue(tag), many)
+            }
+        } finally {
+            StreakDetailActivity.controllerFactoryForTest = null
+            appearance.edit().clear().apply {
+                oldAppearance.forEach { (key, value) ->
+                    when (value) {
+                        is String -> putString(key, value)
+                        is Boolean -> putBoolean(key, value)
+                        is Int -> putInt(key, value)
+                        is Long -> putLong(key, value)
+                        is Float -> putFloat(key, value)
+                    }
+                }
+            }.commit()
+        }
+    }
+
     @Test fun homeCardIsVisibleBelowBodyOnOverviewAndHiddenWithoutSpaceOnOtherTabs() {
         val scripted = ScriptedPort(data(steps()))
         val controller = controller(scripted)
@@ -696,41 +831,104 @@ class StreakSummaryViewInstrumentedTest {
                 }
                 assertTrue(isolatedStore.save(state.copy(preferences = disabled)))
                 MainActivity.streakControllerFactoryForTest = { controller }
+                val portCalled = flag == "showOnHome"
+                fun stageGate(): CountDownLatch {
+                    val started = CountDownLatch(1)
+                    val gate = CountDownLatch(1)
+                    scripted.started = started
+                    scripted.gate = gate
+                    return gate
+                }
+                fun waitForCompleted(scenario: ActivityScenario<MainActivity>, minimum: Int, label: String) {
+                    waitForScenario(scenario, label) { root ->
+                        val card = findTag(root, "streak_summary_view") as? StreakSummaryView
+                        card != null && card.completedLoadsForTest >= minimum && card.isLoadIdleForTest
+                    }
+                }
+                fun assertHidden(scenario: ActivityScenario<MainActivity>, label: String) {
+                    scenario.onActivity { activity ->
+                        val root = activity.window.decorView
+                        val card = findTag(root, "streak_summary_view")!!
+                        assertEquals("$flag=false must hide the card ($label)", View.GONE, card.visibility)
+                        assertFalse("$flag=false card must not be shown ($label)", card.isShown)
+                        assertNoReservedSpace(root, "$flag=false $label")
+                    }
+                }
+                fun currentCompleted(scenario: ActivityScenario<MainActivity>): Int {
+                    var value = -1
+                    scenario.onActivity { activity ->
+                        value = (findTag(activity.window.decorView, "streak_summary_view") as StreakSummaryView).completedLoadsForTest
+                    }
+                    return value
+                }
+                var initialGate: CountDownLatch? = null
+                if (portCalled) initialGate = stageGate()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     waitForScenario(scenario, "$flag=false card exists on overview") { root ->
-                        findTag(root, "streak_summary_view") != null
+                        findTag(root, "streak_summary_view") is StreakSummaryView
                     }
-                    instrumentation.waitForIdleSync()
-                    Thread.sleep(450)
+                    if (portCalled) {
+                        assertTrue("initial blocked load did not start", scripted.started!!.await(8, TimeUnit.SECONDS))
+                        scenario.onActivity { activity ->
+                            val card = findTag(activity.window.decorView, "streak_summary_view") as StreakSummaryView
+                            assertEquals("blocked load must not claim completion", 0, card.completedLoadsForTest)
+                        }
+                        assertHidden(scenario, "while initial load blocked")
+                        initialGate!!.countDown()
+                    }
+                    waitForCompleted(scenario, 1, "$flag=false initial load did not complete")
+                    assertHidden(scenario, "overview")
+                    if (!portCalled) assertEquals("disabled short-circuit must not call the read port", 0, scripted.calls.get())
+                    val initialCalls = scripted.calls.get()
+                    if (portCalled) assertTrue("initial load must call the read port", initialCalls >= 1)
+
                     scenario.onActivity { activity ->
-                        val root = activity.window.decorView
-                        val card = findTag(root, "streak_summary_view")!!
-                        assertEquals("$flag=false must hide the card on overview", View.GONE, card.visibility)
-                        assertFalse("$flag=false card must not be shown on overview", card.isShown)
-                        assertNoReservedSpace(root, "$flag=false overview")
+                        findTag(activity.window.decorView, "navigation_item_Gerät")!!.performClick()
                     }
-                    scenario.onActivity { findTag(it.window.decorView, "navigation_item_Gerät")!!.performClick() }
                     instrumentation.waitForIdleSync()
-                    scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
-                    instrumentation.waitForIdleSync()
-                    Thread.sleep(450)
+                    assertEquals("other tabs must not trigger a streak load", initialCalls, scripted.calls.get())
+
+                    val completedBeforeReturn = currentCompleted(scenario)
+                    val returnGate = if (portCalled) stageGate() else null
                     scenario.onActivity { activity ->
-                        val root = activity.window.decorView
-                        val card = findTag(root, "streak_summary_view")!!
-                        assertEquals("$flag=false must stay hidden after tab return", View.GONE, card.visibility)
-                        assertNoReservedSpace(root, "$flag=false after tab return")
+                        findTag(activity.window.decorView, "navigation_item_Übersicht")!!.performClick()
                     }
+                    instrumentation.waitForIdleSync()
+                    if (portCalled) {
+                        assertTrue("return load did not block", scripted.started!!.await(8, TimeUnit.SECONDS))
+                        scenario.onActivity { activity ->
+                            val card = findTag(activity.window.decorView, "streak_summary_view") as StreakSummaryView
+                            assertEquals("return load must not reuse stale completion", completedBeforeReturn, card.completedLoadsForTest)
+                        }
+                        assertHidden(scenario, "while return load blocked")
+                        returnGate!!.countDown()
+                    }
+                    waitForCompleted(scenario, completedBeforeReturn + 1, "$flag=false return load did not complete")
+                    assertHidden(scenario, "after tab return")
+                    assertEquals("returning to overview triggers exactly one refresh", initialCalls + 1, scripted.calls.get())
+
+                    val callsBeforeRestart = scripted.calls.get()
+                    val restartGate = if (portCalled) stageGate() else null
                     scenario.recreate()
                     waitForScenario(scenario, "$flag=false card exists after restart") { root ->
-                        findTag(root, "streak_summary_view") != null
+                        findTag(root, "streak_summary_view") is StreakSummaryView
                     }
-                    instrumentation.waitForIdleSync()
-                    Thread.sleep(450)
-                    scenario.onActivity { activity ->
-                        val root = activity.window.decorView
-                        val card = findTag(root, "streak_summary_view")!!
-                        assertEquals("$flag=false must stay hidden after activity restart", View.GONE, card.visibility)
-                        assertNoReservedSpace(root, "$flag=false after restart")
+                    if (portCalled) {
+                        assertTrue("post-recreate load did not block", scripted.started!!.await(8, TimeUnit.SECONDS))
+                        scenario.onActivity { activity ->
+                            val card = findTag(activity.window.decorView, "streak_summary_view") as StreakSummaryView
+                            assertEquals("new activity starts with fresh completion state", 0, card.completedLoadsForTest)
+                        }
+                        assertHidden(scenario, "while post-recreate load blocked")
+                        restartGate!!.countDown()
+                    }
+                    waitForCompleted(scenario, 1, "$flag=false post-recreate load did not complete")
+                    assertHidden(scenario, "after activity restart")
+                    if (portCalled) {
+                        assertTrue("post-recreate overview must load the port", scripted.calls.get() > callsBeforeRestart)
+                    } else {
+                        assertEquals("disabled short-circuit must not call the read port after restart",
+                            callsBeforeRestart, scripted.calls.get())
                     }
                 }
             } finally {

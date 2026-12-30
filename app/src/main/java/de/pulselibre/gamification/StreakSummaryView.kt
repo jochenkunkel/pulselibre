@@ -39,6 +39,11 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private val loading = AtomicBoolean(false)
     private val pending = AtomicBoolean(false)
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
+    private val completedLoads = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Deterministic lifecycle/load-completion observation for UI tests (no timing-based sleeps). */
+    internal val completedLoadsForTest: Int get() = completedLoads.get()
+    internal val isLoadIdleForTest: Boolean get() = !loading.get() && !pending.get()
 
     private val palette = de.pulselibre.AppPalette.of(context)
     private val heroText = DesignTokens.heroText(palette.dark)
@@ -85,7 +90,14 @@ internal class StreakSummaryView @JvmOverloads constructor(
     override var tabShown: Boolean = true
         set(value) {
             field = value
-            if (!value) cardContentShown = false
+            if (!value) {
+                // Leaving the overview invalidates every in-flight generation: a late success/error from before
+                // the tab switch must never become the current visible result after returning.
+                generation.incrementAndGet()
+                loading.set(false)
+                pending.set(false)
+                cardContentShown = false
+            }
             applyTabAwareVisibility()
         }
     private var cardContentShown = false
@@ -163,7 +175,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
             gravity = Gravity.BOTTOM or Gravity.START
         }
         bigNumber = text("–", 38f, heroText, true).apply { tag = "streak_summary_number" }
-        bigUnit = text(context.getString(R.string.gm_streak_days), 15f, heroAccent, true).apply {
+        bigUnit = text(context.resources.getQuantityString(R.plurals.gm_streak_day_unit, 0), 15f, heroAccent, true).apply {
             tag = "streak_summary_unit"
             setPadding(dp(6), 0, 0, dp(6))
         }
@@ -416,6 +428,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                             is GamificationOutcome.Error -> renderError(outcome.message)
                         }
                     } ?: renderError(context.getString(R.string.gm_unknown_error))
+                    completedLoads.incrementAndGet()
                     if (pending.getAndSet(false)) refresh()
                 }
             }
@@ -424,8 +437,14 @@ internal class StreakSummaryView @JvmOverloads constructor(
         }
     }
 
+    private fun resetHeader() {
+        titleIcon.setImageDrawable(PlIcon.drawable(context, PlIcon.STEPS, 20, heroAccent))
+        subtitleText.text = ""
+    }
+
     private fun renderError(message: String) {
         dashboard = null
+        resetHeader()
         content.visibility = GONE
         shareButton.visibility = GONE
         emptyText.text = context.getString(R.string.gm_load_error, message)
@@ -443,6 +462,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
         setCardContentShown(true)
         val primary = value.primaryStreak
         if (primary == null) {
+            resetHeader()
             content.visibility = GONE
             shareButton.visibility = GONE
             emptyText.text = context.getString(R.string.gm_empty_streaks)
@@ -465,7 +485,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
         subtitleText.text = StreakCardModel.metricSubtitle(context, metric)
         val displayDays = StreakCardModel.displayDays(evaluation)
         bigNumber.text = GamificationFormatting.integer(context, displayDays.toLong())
-        bigUnit.text = context.getString(if (displayDays == 1) R.string.gm_streak_day else R.string.gm_streak_days)
+        bigUnit.text = context.resources.getQuantityString(R.plurals.gm_streak_day_unit, displayDays)
         phraseText.text = StreakCardModel.phrase(context, evaluation, plan)
         phraseText.visibility = if (phraseText.text.isNullOrBlank()) GONE else VISIBLE
         val goalLine = when {
@@ -529,7 +549,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(1), dp(3), dp(1), dp(3))
-                minimumHeight = dp(44)
+                minimumHeight = dp(48)
                 background = GradientDrawable().apply {
                     cornerRadius = dp(10).toFloat()
                     setColor(

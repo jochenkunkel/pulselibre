@@ -70,13 +70,14 @@ internal object StreakCardModel {
     fun phrase(context: Context, evaluation: StreakEvaluation, plan: StreakSharePlan): String {
         val days = displayDays(evaluation)
         if (days <= 0) return ""
-        return context.getString(when {
-            evaluation.currentStreak > 0 && plan.unbrokenFixedGoal -> R.string.gm_streak_phrase_in_a_row
-            evaluation.currentStreak == 0 && evaluation.longestStreak > 0 -> R.string.gm_streak_phrase_record
-            plan.containsPause -> R.string.gm_streak_phrase_paused
-            days == 1 -> R.string.gm_streak_phrase_success_day
-            else -> R.string.gm_streak_phrase_success_days
-        })
+        return when {
+            evaluation.currentStreak > 0 && plan.unbrokenFixedGoal ->
+                context.resources.getQuantityString(R.plurals.gm_streak_phrase_in_a_row, days)
+            evaluation.currentStreak == 0 && evaluation.longestStreak > 0 -> context.getString(R.string.gm_streak_phrase_record)
+            plan.containsPause -> context.getString(R.string.gm_streak_phrase_paused)
+            days == 1 -> context.getString(R.string.gm_streak_phrase_success_day)
+            else -> context.getString(R.string.gm_streak_phrase_success_days)
+        }
     }
 
     fun dayColor(state: DayState, dark: Boolean, positive: Int, accent: Int, pulse: Int, muted: Int): Int =

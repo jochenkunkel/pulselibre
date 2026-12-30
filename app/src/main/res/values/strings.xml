@@ -2035,8 +2035,15 @@
     <string name="gm_streak_badge_earned">Badge %1$d days – earned on %2$s</string>
     <string name="gm_streak_badge_open">Badge %1$d days</string>
     <string name="gm_streak_day">day</string>
+    <plurals name="gm_streak_day_unit">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
     <string name="gm_streak_subtitle_steps">Daily steps</string>
-    <string name="gm_streak_phrase_in_a_row">in a row</string>
+    <plurals name="gm_streak_phrase_in_a_row">
+        <item quantity="one">in a row</item>
+        <item quantity="other">in a row</item>
+    </plurals>
     <string name="gm_streak_phrase_success_day">successful day</string>
     <string name="gm_streak_phrase_success_days">successful days</string>
     <string name="gm_streak_phrase_record">personal best</string>
@@ -2075,8 +2082,14 @@
     <string name="gm_streak_value_calories">at least %1$s active kcal</string>
     <string name="gm_streak_value_minutes">at least %1$s active minutes</string>
     <string name="gm_streak_value_energy">Energy-level goal from the existing evaluation</string>
-    <string name="gm_streak_headline_in_follow">days in a row</string>
-    <string name="gm_streak_headline_success">Successful days</string>
+    <plurals name="gm_streak_headline_in_follow">
+        <item quantity="one">day in a row</item>
+        <item quantity="other">days in a row</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success">
+        <item quantity="one">Successful day</item>
+        <item quantity="other">Successful days</item>
+    </plurals>
     <string name="gm_streak_headline_record">days – personal record</string>
     <string name="gm_streak_share_unbroken">days in a row – at least %1$s every day</string>
     <string name="gm_streak_share_paused">successful days with a voluntary recovery pause</string>

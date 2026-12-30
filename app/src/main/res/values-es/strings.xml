@@ -2046,8 +2046,17 @@
     <string name="gm_streak_badge_earned">Insignia %1$d días – conseguida el %2$s</string>
     <string name="gm_streak_badge_open">Insignia %1$d días</string>
     <string name="gm_streak_day">día</string>
+    <plurals name="gm_streak_day_unit">
+        <item quantity="one">día</item>
+        <item quantity="many">días</item>
+        <item quantity="other">días</item>
+    </plurals>
     <string name="gm_streak_subtitle_steps">Pasos diarios</string>
-    <string name="gm_streak_phrase_in_a_row">seguidos</string>
+    <plurals name="gm_streak_phrase_in_a_row">
+        <item quantity="one">seguido</item>
+        <item quantity="many">seguidos</item>
+        <item quantity="other">seguidos</item>
+    </plurals>
     <string name="gm_streak_phrase_success_day">día exitoso</string>
     <string name="gm_streak_phrase_success_days">días exitosos</string>
     <string name="gm_streak_phrase_record">mejor marca</string>
@@ -2086,8 +2095,16 @@
     <string name="gm_streak_value_calories">al menos %1$s kcal activas</string>
     <string name="gm_streak_value_minutes">al menos %1$s minutos activos</string>
     <string name="gm_streak_value_energy">Objetivo de nivel de energía de la evaluación existente</string>
-    <string name="gm_streak_headline_in_follow">días seguidos</string>
-    <string name="gm_streak_headline_success">Días exitosos</string>
+    <plurals name="gm_streak_headline_in_follow">
+        <item quantity="one">día seguido</item>
+        <item quantity="many">días seguidos</item>
+        <item quantity="other">días seguidos</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success">
+        <item quantity="one">Día exitoso</item>
+        <item quantity="many">Días exitosos</item>
+        <item quantity="other">Días exitosos</item>
+    </plurals>
     <string name="gm_streak_headline_record">días – récord personal</string>
     <string name="gm_streak_share_unbroken">días seguidos – al menos %1$s cada día</string>
     <string name="gm_streak_share_paused">días exitosos con pausa de recuperación voluntaria</string>

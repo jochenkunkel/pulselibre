@@ -2050,8 +2050,17 @@
     <string name="gm_streak_badge_earned">Badge %1$d jours – obtenu le %2$s</string>
     <string name="gm_streak_badge_open">Badge %1$d jours</string>
     <string name="gm_streak_day">jour</string>
+    <plurals name="gm_streak_day_unit">
+        <item quantity="one">jour</item>
+        <item quantity="many">jours</item>
+        <item quantity="other">jours</item>
+    </plurals>
     <string name="gm_streak_subtitle_steps">Pas quotidiens</string>
-    <string name="gm_streak_phrase_in_a_row">d’affilée</string>
+    <plurals name="gm_streak_phrase_in_a_row">
+        <item quantity="one">d’affilée</item>
+        <item quantity="many">d’affilée</item>
+        <item quantity="other">d’affilée</item>
+    </plurals>
     <string name="gm_streak_phrase_success_day">jour réussi</string>
     <string name="gm_streak_phrase_success_days">jours réussis</string>
     <string name="gm_streak_phrase_record">meilleur record</string>
@@ -2090,8 +2099,16 @@
     <string name="gm_streak_value_calories">au moins %1$s kcal actives</string>
     <string name="gm_streak_value_minutes">au moins %1$s minutes actives</string>
     <string name="gm_streak_value_energy">Objectif de niveau d’énergie de l’évaluation existante</string>
-    <string name="gm_streak_headline_in_follow">jours d’affilée</string>
-    <string name="gm_streak_headline_success">Jours réussis</string>
+    <plurals name="gm_streak_headline_in_follow">
+        <item quantity="one">jour d’affilée</item>
+        <item quantity="many">jours d’affilée</item>
+        <item quantity="other">jours d’affilée</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success">
+        <item quantity="one">Jour réussi</item>
+        <item quantity="many">Jours réussis</item>
+        <item quantity="other">Jours réussis</item>
+    </plurals>
     <string name="gm_streak_headline_record">jours – record personnel</string>
     <string name="gm_streak_share_unbroken">jours d’affilée – au moins %1$s chaque jour</string>
     <string name="gm_streak_share_paused">jours réussis avec une pause de récupération volontaire</string>
