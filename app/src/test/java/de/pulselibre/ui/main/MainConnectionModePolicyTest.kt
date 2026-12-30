@@ -61,6 +61,25 @@ class MainConnectionModePolicyTest {
         ))
     }
 
+    @Test fun requiredStorageRecoveryStopsModeRequestsInsteadOfStartingForegroundService() {
+        assertEquals(Action.STOP, decide(
+            appVisible = true,
+            overviewSelected = true,
+            storageRecoveryRequired = true,
+        ))
+        assertEquals(Action.STOP, decide(
+            appVisible = false,
+            backgroundDetectionEnabled = true,
+            storageRecoveryRequired = true,
+        ))
+        assertEquals(Action.STOP, decide(
+            recordingRunning = true,
+            stopRequested = true,
+            serviceAlive = false,
+            storageRecoveryRequired = true,
+        ))
+    }
+
     private fun decide(
         appVisible: Boolean = false,
         overviewSelected: Boolean = false,
@@ -71,6 +90,7 @@ class MainConnectionModePolicyTest {
         activityWatchRunning: Boolean = false,
         visibleRealtimeRunning: Boolean = false,
         serviceAlive: Boolean = true,
+        storageRecoveryRequired: Boolean = false,
     ) = MainConnectionModePolicy.action(
         appVisible = appVisible,
         overviewSelected = overviewSelected,
@@ -81,5 +101,6 @@ class MainConnectionModePolicyTest {
         activityWatchRunning = activityWatchRunning,
         visibleRealtimeRunning = visibleRealtimeRunning,
         serviceAlive = serviceAlive,
+        storageRecoveryRequired = storageRecoveryRequired,
     )
 }
