@@ -363,6 +363,10 @@ class Agent3MixedLoadInstrumentedTest {
             queue.recordStoreMetrics(metrics.sqliteCallNs, metrics.busyRetryWaitNs, metrics.busyRetries)
         }
         val running = AtomicBoolean(true)
+        val recorderOffers = 80
+        val uiIterations = 20
+        val fitObservations = 240
+        val recorderDone = CountDownLatch(1)
         val writerOffers = AtomicInteger(0)
         val writerAccepted = AtomicInteger(0)
         val writerRejected = AtomicInteger(0)
@@ -372,30 +376,36 @@ class Agent3MixedLoadInstrumentedTest {
         val writerWritesNs = ConcurrentLinkedQueue<Long>()
         val firstPersisted = CountDownLatch(1)
         val writer = Thread({
-            var sequence = 0
-            while (running.get()) {
-                val seq = sequence++
-                val submittedNs = System.nanoTime()
-                val result = queue.submit(onComplete = { completion ->
-                    when (completion) {
-                        LiveWriteTaskResult.PERSISTED -> writerPersisted.incrementAndGet()
-                        LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED, LiveWriteTaskResult.REJECTED ->
-                            writerFailed.incrementAndGet()
+            try {
+                for (sequence in 0 until recorderOffers) {
+                    if (!running.get()) break
+                    val seq = sequence
+                    val submittedNs = System.nanoTime()
+                    val result = queue.submit(onComplete = { completion ->
+                        when (completion) {
+                            LiveWriteTaskResult.PERSISTED -> writerPersisted.incrementAndGet()
+                            LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED, LiveWriteTaskResult.REJECTED ->
+                                writerFailed.incrementAndGet()
+                        }
+                        if (completion == LiveWriteTaskResult.PERSISTED) firstPersisted.countDown()
+                    }) {
+                        val startedNs = System.nanoTime()
+                        writerWaitsNs.add(startedNs - submittedNs)
+                        val ok = liveLog.append("reading", mapOf(
+                            "service" to 6, "bpm" to (60 + seq % 35), "sequence" to seq,
+                            "synthetic" to true, "phase" to "agent3_mixed_load",
+                        ))
+                        writerWritesNs.add(System.nanoTime() - startedNs)
+                        if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
                     }
-                    if (completion == LiveWriteTaskResult.PERSISTED) firstPersisted.countDown()
-                }) {
-                    val startedNs = System.nanoTime()
-                    writerWaitsNs.add(startedNs - submittedNs)
-                    val ok = liveLog.append("reading", mapOf(
-                        "service" to 6, "bpm" to (60 + seq % 35), "sequence" to seq,
-                        "synthetic" to true, "phase" to "agent3_mixed_load",
-                    ))
-                    writerWritesNs.add(System.nanoTime() - startedNs)
-                    if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                    writerOffers.incrementAndGet()
+                    if (result.accepted) writerAccepted.incrementAndGet() else writerRejected.incrementAndGet()
+                    if (sequence < recorderOffers - 1) {
+                        try { Thread.sleep(100L) } catch (_: InterruptedException) { break }
+                    }
                 }
-                writerOffers.incrementAndGet()
-                if (result.accepted) writerAccepted.incrementAndGet() else writerRejected.incrementAndGet()
-                try { Thread.sleep(100L) } catch (_: InterruptedException) { break }
+            } finally {
+                recorderDone.countDown()
             }
         }, "agent3-mixed-recorder")
         writer.start()
@@ -405,7 +415,7 @@ class Agent3MixedLoadInstrumentedTest {
         val importFuture = importExecutor.submit<Pair<Long, Int>> {
             Thread.sleep(120L)
             val started = System.nanoTime()
-            val written = commitFit(ctx, "c".repeat(64), now.toEpochMilli() - 3_600_000L, 240, 1_000L)
+            val written = commitFit(ctx, "c".repeat(64), now.toEpochMilli() - 3_600_000L, fitObservations, 1_000L)
             (System.nanoTime() - started) / 1_000_000L to written
         }
 
@@ -467,7 +477,7 @@ class Agent3MixedLoadInstrumentedTest {
                     selftest.get().findViewWithTag<ViewGroup>("tile_insights_Herzfrequenz")?.visibility == View.VISIBLE
                 }
                 instrumentation.runOnMainSync { frameRecord.set(true) }
-                for (iteration in 1..20) {
+                for (iteration in 1..uiIterations) {
                     val metrics = dashboardMetrics(now, iteration)
                     instrumentation.runOnMainSync {
                         val view = selftest.get()
@@ -496,7 +506,7 @@ class Agent3MixedLoadInstrumentedTest {
                     val view = selftest.get()
                     val before = cardMap(view)
                     val started = System.nanoTime()
-                    view.render(dashboardMetrics(now, 20))
+                    view.render(dashboardMetrics(now, uiIterations))
                     goalRenderMs = (System.nanoTime() - started) / 1_000_000.0
                     val after = cardMap(view)
                     for ((key, card) in after) {
@@ -555,12 +565,14 @@ class Agent3MixedLoadInstrumentedTest {
                     val view = selftest.get()
                     val before = cardMap(view)
                     val started = System.nanoTime()
-                    view.render(dashboardMetrics(now, 21))
+                    view.render(dashboardMetrics(now, uiIterations + 1))
                     uiSamplesMs += (System.nanoTime() - started) / 1_000_000.0
                     val after = cardMap(view)
                     for ((key, card) in after) if (before[key] === card) tilesReused++ else tilesCreated++
                 }
                 log("lifecycle cycles=2 elapsedMs=${"%.2f".format(Locale.ROOT, fgMs)}")
+                assertTrue("synthetic recorder must finish its fixed offer count",
+                    recorderDone.await(20, TimeUnit.SECONDS))
             }
             frameLoop.set(false)
             val (importMs, importRows) = try { importFuture.get(60, TimeUnit.SECONDS) } finally { importExecutor.shutdownNow() }
@@ -571,7 +583,7 @@ class Agent3MixedLoadInstrumentedTest {
             val pssAfter = try { Debug.getPss() } catch (_: Exception) { -1 }
             val dbFile = ctx.getDatabasePath(CirqaDatabase.DATABASE_NAME)
             val dbBytes = dbFile.length() + File(dbFile.path + "-wal").length()
-            log("fixture days=365 events=${fixture.events} observations=${fixture.observations} dbBytes=$dbBytes")
+            log("workload fixtureDays=365 events=${fixture.events} observations=${fixture.observations} dbBytes=$dbBytes uiIterations=$uiIterations recorderOffers=$recorderOffers recorderIntervalMs=100 fitObservations=$fitObservations stepGoalChanges=1 viewSwitches=3 lifecycleCycles=2")
             log("overview coldMs=${"%.2f".format(Locale.ROOT, coldRenderMs)} iterations=${uiSamplesMs.size} medianMs=${"%.2f".format(Locale.ROOT, medianMs(uiSamplesMs))} p95Ms=${"%.2f".format(Locale.ROOT, p95Ms(uiSamplesMs))} maxMs=${"%.2f".format(Locale.ROOT, uiSamplesMs.maxOrNull() ?: 0.0)} mainThreadCpuMedianMs=${"%.2f".format(Locale.ROOT, medianMs(uiCpuMs))} tilesReused=$tilesReused tilesCreated=$tilesCreated")
             log("goalChange renderMs=${"%.2f".format(Locale.ROOT, goalRenderMs)} tilesReused=$goalReused tilesCreated=$goalCreated")
             log("viewSwitch count=${switchSamplesMs.size} valuesMs=${switchSamplesMs.map { "%.2f".format(Locale.ROOT, it) }}")
