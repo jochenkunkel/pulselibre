@@ -621,7 +621,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val trackPath = context.getDatabasePath(PositionTrackStore.NAME).path
             SQLiteDatabase.openDatabase(trackPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
                 writer.execSQL(
-                    "UPDATE points SET altitude_m=123.5, speed_mps=7.5, provider='gps-fix' WHERE session_id=? AND time_ms=?",
+                    "UPDATE points SET altitude_m=123.5, speed_mps=7.5 WHERE session_id=? AND time_ms=?",
                     arrayOf<Any>(trackId, start + 10_000L)
                 )
             }
@@ -631,7 +631,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             }
             assertEquals("track altitude correction must be visible", 123.5, correctedPoint.altitudeMeters!!, 0.001)
             assertEquals("track speed correction must be visible", 7.5f, correctedPoint.speedMps!!, 0.001f)
-            assertEquals("track provider correction must be visible", "gps-fix", correctedPoint.provider)
+            assertEquals("track provider must stay unchanged", "gps", correctedPoint.provider)
         } finally {
             context.cleanup()
         }

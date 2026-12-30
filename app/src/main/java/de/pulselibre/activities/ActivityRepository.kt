@@ -579,10 +579,7 @@ internal object ActivityMigration {
             "-"
         }
         val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)||':'||
-            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
-            COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)||':'||
-            COALESCE(COUNT(DISTINCT device_id),0)||':'||COALESCE(COUNT(DISTINCT metric),0)
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
             FROM observations WHERE ${attributablePredicate()}""")
         val hasUnified = try {
             db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
@@ -591,18 +588,13 @@ internal object ActivityMigration {
             if (failOnError) throw e
             false
         }
-        val bandUnified = if (!hasUnified) "0:0:0:0.0:0.0:0.0:0:0:0:0:0:0"
+        val bandUnified = if (!hasUnified) "0:0:0:0.0:0.0:0.0"
         else q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)||':'||
-            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
-            COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)||':'||
-            COALESCE(COUNT(DISTINCT device_id),0)||':'||COALESCE(COUNT(DISTINCT metric),0)
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
             FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
         val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)||':'||
             COALESCE(MIN(o.measured_at_ms),0)||':'||COALESCE(MAX(o.measured_at_ms),0)||':'||
-            COALESCE(TOTAL(o.measured_at_ms),0)||':'||
-            COALESCE(SUM(length(o.device_id)),0)||':'||COALESCE(SUM(length(o.metric)),0)||':'||
-            COALESCE(SUM(length(COALESCE(o.unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(o.sample_id,''))),0)
+            COALESCE(TOTAL(o.measured_at_ms),0)
             FROM observations a JOIN observations o
               ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
              AND o.measured_at_ms >= a.measured_at_ms
@@ -610,28 +602,22 @@ internal object ActivityMigration {
             WHERE a.metric='activity_duration' AND a.value>0""")
         val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
             COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||
-            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
-            COALESCE(SUM(length(sample_id)),0)||':'||COALESCE(SUM(length(source_sha256)),0)||':'||
-            COALESCE(SUM(length(quality)),0)||':'||COALESCE(COUNT(DISTINCT source_sha256),0)
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0)||':'||
+            COALESCE(COUNT(DISTINCT source_sha256),0)
             FROM fit_observation_provenance""")
         val healthFrom = windows.minOfOrNull { it.start - 60_000L }
         val healthTo = windows.maxOfOrNull { it.end + 60_000L }
         val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
             val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-            val unifiedHealth = if (!hasUnified) "0:0.0:0:0:0.0:0:0:0:0" else q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
+            val unifiedHealth = if (!hasUnified) "0:0.0:0:0:0.0" else q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
                 COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)||':'||
-                COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
-                COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)
+                COALESCE(TOTAL(measured_at_ms),0)
                 FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics)
                   AND measured_at_ms>=? AND measured_at_ms<?""",
                 arrayOf(healthFrom.toString(), healthTo.toString()))
             unifiedHealth + "/" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
                 COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)||':'||
-                COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
-                COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)
+                COALESCE(TOTAL(measured_at_ms),0)
                 FROM observations WHERE metric IN ('heart_rate','spo2')
                   AND measured_at_ms>=? AND measured_at_ms<?""",
                 arrayOf(healthFrom.toString(), healthTo.toString()))
