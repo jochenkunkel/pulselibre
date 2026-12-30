@@ -80,6 +80,11 @@ explizit protokolliert; aus kleineren Stufen wird keine Garantie für die produk
   XML 3/0/0/0, warme Activity-Liste Median `2,246 ms` vs. Legacy `42,610 ms` (10,3 s Laufzeit inkl. Fixture).
   In der Q2-Stufenmessung (unten) stieg die Kalt-Signatur linear mit der Beobachtungsmenge
   (`5,847 → 35,895 → 107,392 ms` bei 10k/100k/300k), während die warme Signatur bei `0,144–0,185 ms` blieb.
+- **Activity-Profilserien**: Auf demselben synthetischen Fixture (30 Bänder, 2 Profilwerte je Band, 100.000
+  Archiv-Serien unter `archive-*`, isolierter API-35-Emulator) senkte die gebundene `activity_key IN (...)`-Abfrage
+  in PR #1460 die warme `ActivityRepository.load`-p50 von `464,242 ms` (Lauf `52640263556`, Artefakt
+  `18194574086`, Plan `SCAN ... + TEMP B-TREE`) auf `7,541 ms` (Lauf `52636049769`, Artefakt `18192209810`,
+  Plan `SEARCH ... (activity_key=? AND metric=?)`); Einzelheiten in `ACTIVITY_DATABASE.md`.
 - **Gemischte Last (`DatabaseStabilityMixedLoadInstrumentedTest`, Lauf `52628693786` auf Branch mit #1460-Cache,
   Artefakt `18191760601`, XML 3/0/0/0, 108,2 s inkl. Großen Stufe)**: isolierte 60 Live-Angebote (20 Hz, Queue 64) mit gleichzeitigem
   FIT-Commit (120 Beobachtungen), `runPostSyncMaintenance` (Aggregation/Selektiv-Retention), `DatabaseBackup.write`
