@@ -53,6 +53,27 @@ class WearableRetrievalPlannerTest {
         )
     }
 
+    @Test fun requiredStorageRecoveryBlocksAutomaticServiceStarts() {
+        assertEquals(
+            WearableConnectionAction.STOP,
+            WearableRetrievalPlanner.connectionAction(
+                state(appVisible = true, overviewSelected = true, storageRecoveryRequired = true),
+            ),
+        )
+        assertEquals(
+            WearableConnectionAction.STOP,
+            WearableRetrievalPlanner.connectionAction(
+                state(appVisible = false, backgroundDetectionEnabled = true, storageRecoveryRequired = true),
+            ),
+        )
+        assertEquals(
+            WearableConnectionAction.STOP,
+            WearableRetrievalPlanner.connectionAction(
+                state(recordingRunning = true, serviceAlive = false, storageRecoveryRequired = true),
+            ),
+        )
+    }
+
     @Test fun existingVisibleAndWatcherModesArePreserved() {
         assertEquals(
             WearableConnectionAction.VISIBLE_REALTIME,
@@ -78,6 +99,7 @@ class WearableRetrievalPlannerTest {
         activityWatchRunning: Boolean = false,
         visibleRealtimeRunning: Boolean = false,
         serviceAlive: Boolean = true,
+        storageRecoveryRequired: Boolean = false,
     ) = WearableLifecycleState(
         appVisible = appVisible,
         overviewSelected = overviewSelected,
@@ -88,5 +110,6 @@ class WearableRetrievalPlannerTest {
         activityWatchRunning = activityWatchRunning,
         visibleRealtimeRunning = visibleRealtimeRunning,
         serviceAlive = serviceAlive,
+        storageRecoveryRequired = storageRecoveryRequired,
     )
 }
