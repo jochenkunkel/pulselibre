@@ -183,7 +183,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
 
     fun ensureSchema(): Unit = REFRESH_LOCK.withLock {
         if (schemaIsCurrent()) return@withLock
-        withCoordinatedSqliteWrite {
+        withCoordinatedSqliteWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
         db.execSQL("CREATE TABLE IF NOT EXISTS unified_state(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         val hasTable = query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_measurements'", null)
             .use { it.moveToFirst() }
@@ -269,7 +269,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         query("SELECT value FROM unified_state WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
 
     private fun setState(key: String, value: String) {
-        withCoordinatedSqliteWrite {
+        withCoordinatedSqliteWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
             db.execSQL("INSERT OR REPLACE INTO unified_state(key, value) VALUES(?, ?)", arrayOf(key, value))
         }
     }
@@ -298,7 +298,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
             db.beginTransaction()
             try {
                 for ((id, json) in batch) {
@@ -561,7 +561,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         if (previous == signature) return
 
         val previousProjection = ProjectionSignature.decode(previous)
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
         db.beginTransaction()
         try {
             if (previousProjection == null || previousProjection.legacySignature != legacySignature) {

@@ -147,7 +147,7 @@ class CirqaDatabase(
                 return@synchronized true
             }
             var contentAlreadyPresent = false
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
             db.beginTransaction()
             try {
                 contentAlreadyPresent = DownloadedFileArchive.store(db, bytes, reference, label, at)
@@ -634,7 +634,7 @@ class CirqaDatabase(
             ).use { it.moveToFirst() }
             if (!missingSource) return
         }
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
         db.beginTransaction()
         try {
             migrateExistingFitObservationsToGeneration(db)
@@ -893,7 +893,7 @@ class CirqaDatabase(
         if (schema.table == null) {
             // Read paths call onOpen on every access. DDL only when the additive table is genuinely missing, under
             // the fair write gate and re-checked inside so parallel helper opens cannot race or rewrite rows.
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
                 if (readGenericProvenanceSchemaSql(db).table == null) {
                     db.beginTransaction()
                     try {
@@ -924,7 +924,7 @@ class CirqaDatabase(
     )
 
     private fun migrateKnownWave13cGenericProvenance(db: SQLiteDatabase) {
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             // Re-check after taking the gate: another helper may have completed the migration meanwhile.
             var schema = readGenericProvenanceSchemaSql(db)
             if (isCurrentGenericProvenanceSchema(schema)) return@withWrite
@@ -1184,7 +1184,7 @@ class CirqaDatabase(
             "quality", "timestamp_origin", "decoder_version"
         )
         if (!hasTable(db, "fit_review_candidates")) {
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 createFitReviewCandidateSchema(db)
@@ -1206,7 +1206,7 @@ class CirqaDatabase(
             "id", "field_key", "value_text", "unit", "source", "observed_at_ms", "stored_at_ms"
         )
         if (!hasTable(db, "live_device_metadata")) {
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 createLiveDeviceMetadataSchema(db)
@@ -1232,7 +1232,7 @@ class CirqaDatabase(
             "global_message_number", "field_number", "decoder_version", "profile_version", "stored_at_ms"
         )
         if (!hasTable(db, "observation_quality")) {
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 createObservationQualitySchema(db)
@@ -1283,7 +1283,7 @@ class CirqaDatabase(
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         var removed = 0L
         for (generationId in generations) {
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 val rows = db.rawQuery(
@@ -1331,7 +1331,7 @@ class CirqaDatabase(
             val file = java.io.File(fitRoot, "$sha.fit")
             val marker = java.io.File(fitRoot, "$sha.fit.discarded")
             if (!marker.exists()) { fitRoot.mkdirs(); marker.writeText(bytes.toString()) }
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 db.execSQL("DELETE FROM downloaded_file_references WHERE content_sha256 = ?", arrayOf(sha))
@@ -1391,7 +1391,7 @@ class CirqaDatabase(
 
             source.beginTransactionNonExclusive()
             try {
-                CirqaSqliteWriteGate.withWrite {
+                CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
                 destination.beginTransaction()
                 try {
                 val deletedSources = ActivityDataDeletion.sources(destination).toSet()
@@ -1916,7 +1916,7 @@ class CirqaDatabase(
                 (it.timestampEpochMillis ?: Long.MAX_VALUE) < sleepCutoff }) {
             "Replay includes sleep data outside its retention boundary"
         }
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
         db.beginTransaction()
         try {
             check(db.rawQuery(
@@ -1980,7 +1980,7 @@ class CirqaDatabase(
         require(generationId.matches(Regex("[0-9a-f]{64}")))
         ensureHistoricalStoreCopied()
         val db = writableDatabase
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
         db.beginTransaction()
         try {
             check(!ActivityDataDeletion.isDeleted(db, sourceSha256)) { "Deleted activity source cannot be activated" }
@@ -2150,7 +2150,7 @@ class CirqaDatabase(
                 it.observedAtMs >= 0 && storedAtMs >= 0
         }) { "Ungültiger Live-Gerätemetadatenwert" }
         if (values.isEmpty()) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         writableDatabase.beginTransaction()
         try {
             val insert = writableDatabase.compileStatement(
@@ -2274,7 +2274,7 @@ class CirqaDatabase(
     @Synchronized fun storeRawDeviceMetadata(record: RawDeviceMetadataRecord) {
         require(isValidRawDeviceMetadata(record)) { "Invalid whitelisted raw device metadata" }
         val db = writableDatabase
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         db.beginTransaction()
         try {
             db.execSQL(
@@ -2330,8 +2330,29 @@ class CirqaDatabase(
         }
 
     /** Store a single locally generated JSONL event immediately, without a second BLE path. */
-    fun insertLine(line: String): Boolean = withCoordinatedSqliteWrite {
-        synchronized(this) { insertLine(writableDatabase, line) }
+    fun insertLine(line: String): Boolean = insertLineWithPhaseObserver(line, null, CoordinatedWriteKind.OTHER)
+
+    /** Recorder-specific insertion with payload-free lock/SQLite phase timing. */
+    internal fun insertRecorderLine(line: String, phases: RecorderWritePhaseTracker): Boolean =
+        insertLineWithPhaseObserver(line, phases, CoordinatedWriteKind.RECORDER_EVENT)
+
+    private fun insertLineWithPhaseObserver(
+        line: String,
+        phases: RecorderWritePhaseTracker?,
+        operation: CoordinatedWriteKind,
+    ): Boolean {
+        phases?.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+        return withCoordinatedSqliteWrite(operation) {
+            phases?.enter(RecorderWritePhase.DATABASE_HELPER_MONITOR_WAIT)
+            synchronized(this) {
+                phases?.enter(RecorderWritePhase.DATABASE_CONNECTION)
+                val database = writableDatabase
+                // SQLiteOpenHelper's insertWithOnConflict uses a single autocommit. Android does not expose
+                // separate begin/commit boundaries here, so this phase deliberately includes both.
+                phases?.enter(RecorderWritePhase.SQLITE_AUTOCOMMIT_INSERT)
+                insertLine(database, line)
+            }
+        }
     }
 
     /** Raw measured readings in chronological order, not inferred values. */
@@ -2466,7 +2487,7 @@ class CirqaDatabase(
 
     private fun <T> readInLiveTransaction(block: (SQLiteDatabase) -> T): T =
         withLegacyDatabase { db ->
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
             db.beginTransaction()
             try {
                 val result = block(db)
@@ -2508,7 +2529,7 @@ class CirqaDatabase(
         replacementRollups: Sequence<RollupBackup.Line>? = null,
         genericProvenance: Sequence<StoredGenericObservationProvenance> = emptySequence(),
     ) = withLegacyDatabase { db ->
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.BACKUP) {
         db.beginTransaction()
         try {
             // These rows retain source/run references and must be removed before the rows they reference.

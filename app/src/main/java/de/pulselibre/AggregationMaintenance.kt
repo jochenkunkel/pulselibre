@@ -198,7 +198,7 @@ object AggregationMaintenance {
         val end = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
             .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         var committedResult = FineObservationRollups.BackfillDayResult(0, 0L, false)
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         db.beginTransaction()
         try {
             ensureCheckpoint(db, live)
