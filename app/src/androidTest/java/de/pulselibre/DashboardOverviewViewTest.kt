@@ -677,7 +677,11 @@ class DashboardOverviewViewTest {
                 view.tileBatchReadPort = port
                 view.render(listOf(metric))
             }
-            waitUntilTest("first stats did not render") {
+            waitUntilTest("first stats did not render", diagnostics = {
+                "calls=${calls.get()} tags=" + descendants(view).mapNotNull { it.tag?.toString() } +
+                    " texts=" + descendants(view).filterIsInstance<android.widget.TextView>().map { "${it.tag}=${it.text}" } +
+                    " heart=" + view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
+            }) {
                 val row = view.findViewWithTag<View>("tile_today_avg_Herzfrequenz")
                 row != null && descendants(view).filterIsInstance<android.widget.TextView>().any { it.text.contains("61") }
             }
@@ -725,6 +729,7 @@ class DashboardOverviewViewTest {
     private fun waitUntilTest(
         message: String,
         timeoutMs: Long = 5_000L,
+        diagnostics: (() -> String)? = null,
         condition: () -> Boolean,
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -735,7 +740,9 @@ class DashboardOverviewViewTest {
             if (ok) return
             Thread.sleep(20)
         }
-        throw AssertionError(message)
+        var extra = ""
+        if (diagnostics != null) instrumentation.runOnMainSync { extra = diagnostics() }
+        throw AssertionError(if (extra.isBlank()) message else "$message: $extra")
     }
 
     private fun cards(view: View): List<View> {
