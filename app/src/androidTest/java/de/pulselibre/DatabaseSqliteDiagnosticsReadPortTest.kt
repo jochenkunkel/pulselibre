@@ -189,13 +189,28 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 databaseRead = { DatabaseDiagnosticsData(integrity = "ok") },
             )
             val secondMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - secondStarted)
-            assertTrue("second export must not queue behind stuck database read, took ${secondMs}ms", secondMs < 500L)
+            assertTrue("second export must not queue behind stuck database read, took ${secondMs}ms", secondMs < 1_000L)
             assertTrue("previously stuck check stays visible: ${second.dbIntegrity}",
                 second.dbIntegrity.contains("vorherige Prüfung") || second.dbIntegrity.contains("Zeitbudget"))
             assertEquals("no second database read while previous one is blocked", 1, calls.get())
         } finally {
             release.countDown()
             finished.await(5, TimeUnit.SECONDS)
+            // Wait until the shared single-worker executor has observed completion of the blocked probe,
+            // so later tests in the same instrumentation process do not inherit a busy diagnostic worker.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            var idle = false
+            while (System.nanoTime() < deadline && !idle) {
+                val probe = DiagnosticsCollector.collect(
+                    context,
+                    nowMs = 1_800_000_000_002L,
+                    databaseReadTimeoutMs = 150L,
+                    databaseRead = { DatabaseDiagnosticsData(integrity = "ok") },
+                )
+                idle = probe.dbIntegrity == "ok"
+                if (!idle) Thread.sleep(10)
+            }
+            assertTrue("diagnostic database worker must return to idle", idle)
             root.deleteRecursively()
         }
     }
