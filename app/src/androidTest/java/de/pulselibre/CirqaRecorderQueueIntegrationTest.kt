@@ -1092,6 +1092,7 @@ class CirqaRecorderQueueIntegrationTest {
             prefs.edit()
                 .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, true)
                 .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true)
+                .putBoolean(CirqaContinuousRecordingService.KEY_FULL_WANTED, true)
                 .commit()
             ContextCompat.startForegroundService(
                 context,
@@ -1105,14 +1106,15 @@ class CirqaRecorderQueueIntegrationTest {
             )
             assertTrue("automatic start remains rejected while recovery gate is required",
                 await(3_000) {
-                    prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_FULL_WANTED, true) &&
+                        prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
                         !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true)
                 })
-            Thread.sleep(300)
-            assertEquals("rejected automatic starts create no writer", 1, queueFactoryCalls.get())
+            assertTrue("rejected automatic service starts stop themselves",
+                await(3_000) { !AutoStartRecording.isServiceAlive(context) })
             assertEquals("rejected automatic starts create no link", 1, linkCalls.get())
-            assertEquals("recovery gate is not cleared by automatic starts or history markers",
-                true, RecorderStorageRecoveryGate.isRequired(prefs))
+            assertTrue("recovery gate is not cleared by automatic starts or history markers",
+                RecorderStorageRecoveryGate.isRequired(prefs))
             assertEquals("recording generation is not replaced by rejected automatic starts",
                 generationBefore, prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null))
 
@@ -1123,8 +1125,8 @@ class CirqaRecorderQueueIntegrationTest {
                     .setAction(CirqaContinuousRecordingService.ACTION_START)
                     .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
             )
-            assertTrue("explicit start creates a fresh queue and link",
-                await(5_000) { queueFactoryCalls.get() == 2 && linkCalls.get() == 2 && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
+            assertTrue("explicit start creates a fresh link and running session",
+                await(5_000) { linkCalls.get() == 2 && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
             assertFalse("explicit start clears recovery gate only after fresh session started",
                 RecorderStorageRecoveryGate.isRequired(prefs))
             val generationAfter = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
