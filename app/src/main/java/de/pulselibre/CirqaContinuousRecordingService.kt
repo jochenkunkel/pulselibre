@@ -884,6 +884,9 @@ open class CirqaContinuousRecordingService : Service() {
         writerLease = null
         activityWatchOnly = false
         visibleRealtimeOnly = false
+        // The stop and drain are complete here. Do not leave a stale stopPending that would drop a
+        // rapid explicit recovery START arriving before onDestroy with no drain callback left to honour it.
+        stopPending = false
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
