@@ -386,8 +386,9 @@ internal object ActivityMigration {
     private const val PHASE_BANDS = "BANDS"
     private const val PHASE_PREFS = "PREFS"
     private const val PHASE_DONE = "DONE"
-    private const val SIGNATURE_VERSION = "v2"
-    private const val EMPTY_TRACK_SIGNATURE = "s=0:0:0.0:0.0,p=0:0.0:0.0:0.0"
+    private const val SIGNATURE_VERSION = "v3"
+    private const val EMPTY_TRACK_SIGNATURE =
+        "s=0:0:0:0.0:0.0:0.0:0,p=0:0.0:0.0:0.0:0.0:0.0:0.0:0.0:0:0:0:0:0"
     private const val LEGACY_REASON = "legacy_without_fit_provenance"
     private const val AMBIGUOUS_SUFFIX = "+ambiguous_series"
     private val ATTRIBUTABLE_SERIES_METRICS = listOf(
@@ -522,15 +523,19 @@ internal object ActivityMigration {
         fun drop(file: File) = drop(file.absolutePath)
 
         private fun drop(path: String) {
-            entries.remove(path)?.connection?.close()
+            entries.remove(path)?.connection?.let(::closeQuietly)
         }
 
         private fun trim() {
             while (entries.size > maxEntries) {
                 val eldest = entries.entries.iterator().next()
                 entries.remove(eldest.key)
-                eldest.value.connection.close()
+                closeQuietly(eldest.value.connection)
             }
+        }
+
+        private fun closeQuietly(connection: SQLiteDatabase) {
+            try { connection.close() } catch (_: Exception) { }
         }
     }
 
@@ -540,46 +545,96 @@ internal object ActivityMigration {
             size > 8
     }
 
-    private fun computeTrack(db: SQLiteDatabase): Pair<String, List<TrackWindow>> {
+    private fun computeTrack(db: SQLiteDatabase, failOnError: Boolean = false): Pair<String, List<TrackWindow>> {
         fun q(sql: String): String = try {
             db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-        } catch (_: Exception) { "-" }
+        } catch (e: Exception) {
+            // Cached monitor computations must never persist a partial "-" signature; the caller falls back.
+            if (failOnError) throw e
+            "-"
+        }
         val windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
             FROM sessions ORDER BY start_ms,id""", null).use { c ->
             buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
         }
-        val data = "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
-            ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
+        val data = "s=" + q("""SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(MIN(start_ms),0)||':'||
+            COALESCE(TOTAL(start_ms),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||
+            COALESCE(TOTAL(COALESCE(end_ms,start_ms)),0)||':'||
+            COALESCE(SUM(length(COALESCE(label,''))),0) FROM sessions""") +
+            ",p=" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||
+            COALESCE(TOTAL(time_ms),0)||':'||COALESCE(TOTAL(accuracy_m),0)||':'||
+            COALESCE(TOTAL(altitude_m),0)||':'||COALESCE(TOTAL(speed_mps),0)||':'||
+            COALESCE(TOTAL(bearing_deg),0)||':'||COALESCE(SUM(length(COALESCE(provider,''))),0)||':'||
+            COALESCE(COUNT(accuracy_m),0)||':'||COALESCE(COUNT(altitude_m),0)||':'||
+            COALESCE(COUNT(speed_mps),0)||':'||COALESCE(COUNT(bearing_deg),0) FROM points""")
         return data to windows
     }
 
-    private fun computeMain(db: SQLiteDatabase, windows: List<TrackWindow>): String {
+    private fun computeMain(db: SQLiteDatabase, windows: List<TrackWindow>, failOnError: Boolean = false): String {
         fun q(sql: String, args: Array<String>? = null): String = try {
             db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-        } catch (_: Exception) { "-" }
-        val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+        } catch (e: Exception) {
+            // Cached monitor computations must never persist a partial "-" signature; the caller falls back.
+            if (failOnError) throw e
+            "-"
+        }
+        val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)||':'||
+            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
+            COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)||':'||
+            COALESCE(COUNT(DISTINCT device_id),0)||':'||COALESCE(COUNT(DISTINCT metric),0)
             FROM observations WHERE ${attributablePredicate()}""")
         val hasUnified = try {
             db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
                 .use { it.moveToFirst() }
-        } catch (_: Exception) { false }
-        val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
-        else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+        } catch (e: Exception) {
+            if (failOnError) throw e
+            false
+        }
+        val bandUnified = if (!hasUnified) "0:0:0:0.0:0.0:0.0:0:0:0:0:0:0"
+        else q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
+            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)||':'||
+            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
+            COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)||':'||
+            COALESCE(COUNT(DISTINCT device_id),0)||':'||COALESCE(COUNT(DISTINCT metric),0)
             FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
-        val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
+        val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)||':'||
+            COALESCE(MIN(o.measured_at_ms),0)||':'||COALESCE(MAX(o.measured_at_ms),0)||':'||
+            COALESCE(TOTAL(o.measured_at_ms),0)||':'||
+            COALESCE(SUM(length(o.device_id)),0)||':'||COALESCE(SUM(length(o.metric)),0)||':'||
+            COALESCE(SUM(length(COALESCE(o.unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(o.sample_id,''))),0)
             FROM observations a JOIN observations o
               ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
              AND o.measured_at_ms >= a.measured_at_ms
              AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
             WHERE a.metric='activity_duration' AND a.value>0""")
         val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
+            COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
+            COALESCE(TOTAL(measured_at_ms),0)||':'||
+            COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
+            COALESCE(SUM(length(sample_id)),0)||':'||COALESCE(SUM(length(source_sha256)),0)||':'||
+            COALESCE(SUM(length(quality)),0)||':'||COALESCE(COUNT(DISTINCT source_sha256),0)
+            FROM fit_observation_provenance""")
         val healthFrom = windows.minOfOrNull { it.start - 60_000L }
         val healthTo = windows.maxOfOrNull { it.end + 60_000L }
         val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
             val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-            q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
-                "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
+            q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
+                COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
+                COALESCE(TOTAL(measured_at_ms),0)||':'||
+                COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
+                COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)
+                FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics)
+                  AND measured_at_ms>=? AND measured_at_ms<?""",
+                arrayOf(healthFrom.toString(), healthTo.toString())) +
+                "/" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
+                COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
+                COALESCE(TOTAL(measured_at_ms),0)||':'||
+                COALESCE(SUM(length(device_id)),0)||':'||COALESCE(SUM(length(metric)),0)||':'||
+                COALESCE(SUM(length(COALESCE(unit,''))),0)||':'||COALESCE(SUM(length(COALESCE(sample_id,''))),0)
+                FROM observations WHERE metric IN ('heart_rate','spo2')
+                  AND measured_at_ms>=? AND measured_at_ms<?""",
+                arrayOf(healthFrom.toString(), healthTo.toString()))
         }
         return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
     }
@@ -605,7 +660,7 @@ internal object ActivityMigration {
             trackData = EMPTY_TRACK_SIGNATURE
             windows = emptyList()
         } else {
-            val computed = try { computeTrack(checkNotNull(trackSnapshot.connection)) } catch (_: Exception) {
+            val computed = try { computeTrack(checkNotNull(trackSnapshot.connection), failOnError = true) } catch (_: Exception) {
                 sourceMonitor.drop(track)
                 return legacySignatureDirect(context)
             }
@@ -614,7 +669,7 @@ internal object ActivityMigration {
         }
         val mainChanged = cached == null || cached.mainToken != mainSnapshot.token || trackChanged
         val mainSignature = if (!mainChanged) cached.mainSignature else if (mainSnapshot.token == "absent") "main:absent" else {
-            try { computeMain(checkNotNull(mainSnapshot.connection), windows) } catch (_: Exception) {
+            try { computeMain(checkNotNull(mainSnapshot.connection), windows, failOnError = true) } catch (_: Exception) {
                 sourceMonitor.drop(main)
                 return legacySignatureDirect(context)
             }
