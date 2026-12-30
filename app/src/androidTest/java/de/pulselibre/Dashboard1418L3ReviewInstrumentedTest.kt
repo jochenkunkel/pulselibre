@@ -186,7 +186,7 @@ class Dashboard1418L3ReviewInstrumentedTest {
     }
 
     @Test
-    fun periodReaderDeduplicatesExactLiveAndFitDuplicatesAndReactsToLaterImport() {
+    fun periodReaderKeepsLiveAndFitSameInstantValueWithoutSharedIdentityAndReactsToLaterImport() {
         val ctx = isolated("period-reader")
         val zone = ZoneId.of("Europe/Berlin")
         val day = LocalDate.of(2026, 12, 25)
@@ -203,12 +203,13 @@ class Dashboard1418L3ReviewInstrumentedTest {
         val reader = DashboardPeriodReader(ctx, dailyPort) { FitHistoryReader(fitPort) }
         try {
             assertEquals(70.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.0)
-            // Later FIT import delivers the same instant/value plus a distinct later reading; exact duplicate counts once.
+            // Later FIT import delivers equal time/value plus a distinct later reading; without shared identity
+            // all three records remain (70, 70, 80 -> 73.333), not silently collapsed to two.
             fitRows = listOf(
                 ProjectionPoint(t.toEpochMilli(), 70.0, "bpm"),
                 ProjectionPoint(t.plusSeconds(600).toEpochMilli(), 80.0, "bpm"),
             )
-            assertEquals(75.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 0.0)
+            assertEquals((70.0 + 70.0 + 80.0) / 3.0, reader.read(DashboardMeasurement.PULSE, zone, today, 2, now)[day]!!, 1e-9)
         } finally {
             ctx.cleanup()
         }

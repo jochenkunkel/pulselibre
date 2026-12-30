@@ -195,8 +195,9 @@ internal object DashboardStatisticsCalculator {
  * Pure transformation from raw local observations to one daily value per local calendar day (#1418).
  *
  * Rules (no parallel definition; shared with [DailyAggregation]):
- * - finite values only, exact `(instant, value)` repeats count once;
- * - conflicting values at the exact same instant reject only that local day instead of inventing a value;
+ * - finite values only; records repeat only through their stable source record identity (never through equal
+ *   time/value guesses; see [DashboardObservation]);
+ * - conflicting different values at the exact same instant reject only that local day instead of inventing a value;
  * - resting pulse uses the day median, cumulative counters use the day maximum (counter reset semantics of the
  *   existing step rule), other gauges use the arithmetic sample mean of the day's accepted observations;
  * - means are explicitly sample means (not time-weighted): spot readings do not define how long a value persisted,
@@ -219,26 +220,64 @@ internal object DashboardDailyValues {
         endDateExclusive: LocalDate,
     ): Map<LocalDate, Double> = summarizeDetailed(points, metric, zone, startDate, endDateExclusive).values
 
+    fun summarizeObservations(
+        observations: List<DashboardObservation>,
+        metric: DashboardMeasurement,
+        zone: ZoneId,
+        startDate: LocalDate,
+        endDateExclusive: LocalDate,
+    ): Map<LocalDate, Double> = summarizeObservationsDetailed(observations, metric, zone, startDate, endDateExclusive).values
+
+    /**
+     * Legacy unidentifiable pair caller contract used by older unit/performance fixtures: exact same `(time,value)`
+     * pairs in one anonymous series count once. Production readers use the [DashboardObservation] overload below.
+     */
     fun summarizeDetailed(
         points: List<Pair<Instant, Double>>,
         metric: DashboardMeasurement,
         zone: ZoneId,
         startDate: LocalDate,
         endDateExclusive: LocalDate,
+    ): DashboardDailySummary = summarizeValidated(
+        points.distinct().mapIndexed { index, (time, value) ->
+            DashboardObservation(DashboardObservationSource.LIVE, time, value, "legacy-pair:$index")
+        },
+        metric, zone, startDate, endDateExclusive,
+    )
+
+    fun summarizeObservationsDetailed(
+        observations: List<DashboardObservation>,
+        metric: DashboardMeasurement,
+        zone: ZoneId,
+        startDate: LocalDate,
+        endDateExclusive: LocalDate,
+    ): DashboardDailySummary = summarizeValidated(
+        distinctDashboardObservations(observations), metric, zone, startDate, endDateExclusive,
+    )
+
+    private fun summarizeValidated(
+        observations: List<DashboardObservation>,
+        metric: DashboardMeasurement,
+        zone: ZoneId,
+        startDate: LocalDate,
+        endDateExclusive: LocalDate,
     ): DashboardDailySummary {
-        val valid = points.mapNotNull { (at, value) ->
+        val valid = observations.mapNotNull { observation ->
+            val value = observation.value
             if (!value.isFinite()) return@mapNotNull null
-            val day = at.atZone(zone).toLocalDate()
+            val day = observation.time.atZone(zone).toLocalDate()
             if (day.isBefore(startDate) || !day.isBefore(endDateExclusive)) return@mapNotNull null
-            Triple(day, at, value)
-        }.distinctBy { it.second to it.third }
+            Triple(day, observation.time, value)
+        }
         if (valid.isEmpty()) return DashboardDailySummary(emptyMap(), emptyMap())
         val values = LinkedHashMap<LocalDate, Double>()
         val counts = LinkedHashMap<LocalDate, Int>()
         for ((day, rows) in valid.groupBy { it.first }) {
-            val byTime = rows.groupBy { it.second }.mapValues { (_, same) -> same.map { it.third }.distinct() }
-            if (byTime.values.any { it.size > 1 }) continue
-            val ordered = byTime.entries.sortedBy { it.key }.map { it.value.single() }
+            val byTime = rows.groupBy { it.second }.mapValues { (_, same) -> same.map { it.third } }
+            if (byTime.values.any { distinctValues -> distinctValues.distinct().size > 1 }) continue
+            // Distinct record identities at the same time with the same value are separate measurements and must
+            // remain separate samples for count/mean/median.
+            val ordered = rows.sortedBy { it.second }.map { it.third }
             if (ordered.isEmpty()) continue
             values[day] = DailyAggregation.aggregate(metric, ordered)
             counts[day] = ordered.size
@@ -409,25 +448,30 @@ internal class SessionDashboardRollupReadPort(private val db: android.database.s
  * One bounded read per metric over the complete-day window; reuses the existing daily-value port and FIT history.
  * For an explicitly selected canonical device only that device's admitted canonical observations are read (never R1
  * events or another device's FIT series). On the default CIRQA path live (reception time) and FIT (measurement time)
- * rows are merged through [mergeLiveAndFit], which only removes deterministic exact `(instant, value)` repeats and
- * keeps distinct equal-value measurements because there is no shared live/FIT identity. Compacted older days fall
- * back to covered day-tier rollups (N1); raw observations and rollups of the same origin are never double-counted,
- * and different origins are combined explicitly instead of silently dropping one (N9).
+ * rows are merged through [mergeLiveAndFitObservations], which collapses only identical stable record identities
+ * (never equal time/value guesses). Distinct records with equal time/value remain separate measurements; missing
+ * identities are kept rather than guessed equal. Compacted older days fall back to covered day-tier rollups (N1);
+ * raw observations and rollups of the same origin are never double-counted, and different origins are combined
+ * explicitly instead of silently dropping one (N9).
  */
 internal class DashboardPeriodReader(
     private val context: Context,
     private val dailyValueReadPort: DailyValueReadPort = DatabaseDailyValueReadPort(context),
     private val selectionProvider: (Context) -> CanonicalDeviceSelection = { MeasurementDeviceSelectionStore.read(it) },
     private val rollupReadPort: DashboardRollupReadPort = DatabaseDashboardRollupReadPort(context),
+    private val observationReadPort: DashboardObservationReadPort? = null,
     private val fitReaderFactory: (Context) -> FitHistoryReader = { FitHistoryReader(it) },
 ) {
     internal data class PeriodSeries(
-        val rawPoints: List<Pair<Instant, Double>>,
+        val rawObservations: List<DashboardObservation>,
         val values: Map<LocalDate, Double>,
         val sampleCounts: Map<LocalDate, Int>,
         val rawDays: Set<LocalDate>,
         val rollupDays: Set<LocalDate>,
-    )
+    ) {
+        /** Compatibility projection for callers that still consume bounded raw time/value pairs. */
+        val rawPoints: List<Pair<Instant, Double>> get() = rawObservations.map { it.time to it.value }
+    }
 
     fun read(
         metric: DashboardMeasurement,
@@ -450,31 +494,40 @@ internal class DashboardPeriodReader(
         val end = minOf(today.atStartOfDay(zone).toInstant(), now)
         val selection = selectionProvider(context)
         val canonical = selection is CanonicalDeviceSelection.Device
-        var liveRaw: List<Pair<Instant, Double>> = emptyList()
-        var fitRaw: List<Pair<Instant, Double>> = emptyList()
-        val rawPoints = if (!start.isBefore(end)) emptyList() else if (canonical) {
-            readCanonicalObservations(context, selection.deviceId, metric, start, end)
+        var liveRaw: List<DashboardObservation> = emptyList()
+        var fitRaw: List<DashboardObservation> = emptyList()
+        val rawObservations = if (!start.isBefore(end)) emptyList() else if (canonical) {
+            distinctDashboardObservations(
+                readCanonicalObservations(context, selection.deviceId, metric, start, end),
+            ).sortedWith(compareBy({ it.time }, { it.value }, { it.identity ?: "" }))
         } else {
-            val live = ArrayList<Pair<Instant, Double>>()
+            val live = ArrayList<DashboardObservation>()
             try {
-                live += dailyValueReadPort.read(metric, start, end)
+                val observationPort = observationReadPort ?: (dailyValueReadPort as? DashboardObservationReadPort)
+                live += if (observationPort != null) {
+                    observationPort.readObserved(metric, start, end)
+                } else {
+                    legacyDashboardObservations(
+                        DashboardObservationSource.LIVE,
+                        dailyValueReadPort.read(metric, start, end),
+                    )
+                }
             } catch (_: Exception) { /* An unavailable reader stays empty, never invents days. */ }
-            val fit = ArrayList<Pair<Instant, Double>>()
+            val fit = ArrayList<DashboardObservation>()
             val series = BandSeries.of(metric)
             if (series != null) {
                 try {
-                    fitReaderFactory(context).read(series, start, end).points.forEach { point ->
-                        fit += point.receivedAt to point.value.toDouble()
-                    }
+                    fit += fitReaderFactory(context).dashboardObservations(series, start, end)
                 } catch (_: Exception) { /* Band history is optional; keep valid live rows if it fails. */ }
             }
-            liveRaw = live
-            fitRaw = fit
-            mergeLiveAndFit(metric, zone, live, fit)
+            liveRaw = distinctDashboardObservations(live)
+            fitRaw = distinctDashboardObservations(fit)
+            mergeDashboardObservations(liveRaw, fitRaw)
         }
-        val summary = DashboardDailyValues.summarizeDetailed(rawPoints, metric, zone, startDate, today)
-        val rawPresentDays = rawPoints.asSequence().mapNotNull { (at, value) ->
-            if (!value.isFinite()) null else at.atZone(zone).toLocalDate()
+        val summary = DashboardDailyValues.summarizeObservationsDetailed(rawObservations, metric, zone, startDate, today)
+        val rawPresentDays = rawObservations.asSequence().mapNotNull { observation ->
+            val value = observation.value
+            if (!value.isFinite()) null else observation.time.atZone(zone).toLocalDate()
                 .takeIf { !it.isBefore(startDate) && it.isBefore(today) }
         }.toSet()
         val values = LinkedHashMap(summary.values)
@@ -489,10 +542,10 @@ internal class DashboardPeriodReader(
                     .groupBy { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() }
                 val liveByDay = rollups.filter { !it.fit }
                     .groupBy { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() }
-                val liveByDayRaw = liveRaw.asSequence().filter { it.second.isFinite() }
-                    .groupBy { it.first.atZone(zone).toLocalDate() }
-                val fitByDayRaw = fitRaw.asSequence().filter { it.second.isFinite() }
-                    .groupBy { it.first.atZone(zone).toLocalDate() }
+                val liveByDayRaw = liveRaw.asSequence().filter { it.value.isFinite() }
+                    .groupBy { it.time.atZone(zone).toLocalDate() }
+                val fitByDayRaw = fitRaw.asSequence().filter { it.value.isFinite() }
+                    .groupBy { it.time.atZone(zone).toLocalDate() }
                 var day = startDate
                 while (day.isBefore(today)) {
                     val fitRawDay = fitByDayRaw[day].orEmpty()
@@ -503,7 +556,7 @@ internal class DashboardPeriodReader(
                     val fitRows = if (fitRawDay.isEmpty()) fitByDay[day].orEmpty() else emptyList()
                     val liveRows = if (liveRawDay.isEmpty()) liveByDay[day].orEmpty() else emptyList()
                     if (fitRows.isNotEmpty() || liveRows.isNotEmpty()) {
-                        val rawDistinct = (liveRawDay + fitRawDay).distinct()
+                        val rawDistinct = distinctDashboardObservations(liveRawDay + fitRawDay)
                         val combined = combinedDayValue(metric, rawDistinct, liveRows + fitRows)
                         if (combined == null) {
                             // Mixed rollup/raw state without an exact combined value stays unavailable
@@ -521,7 +574,7 @@ internal class DashboardPeriodReader(
             }
         }
         return PeriodSeries(
-            rawPoints = rawPoints,
+            rawObservations = rawObservations,
             values = values,
             sampleCounts = counts,
             rawDays = rawPresentDays,
@@ -540,17 +593,27 @@ internal class DashboardPeriodReader(
 
     companion object {
         /**
-         * Merge live (phone reception time) and FIT (band measurement time) observations without inventing a
-         * cross-source identity. Live events and FIT observations have no shared sample/record/device identifier and
-         * use different clocks, so equal values at different times are distinct measurements and must be kept. Only
-         * the exact deterministic `(instant, value)` repeat counts once. The metric/zone overload keeps the shared
-         * caller contract for today and complete historical days; the order of inputs never changes the result.
+         * Identity-aware merge for live (reception time) and FIT (measurement time) today/period observations.
+         * Only identical stable record identities with identical content collapse; cross-source equal time/value
+         * never implies identity and missing identities are preserved.
+         */
+        internal fun mergeLiveAndFitObservations(
+            live: List<DashboardObservation>,
+            fit: List<DashboardObservation>,
+        ): List<DashboardObservation> = mergeDashboardObservations(live, fit)
+
+        /**
+         * Legacy unidentifiable pair adapter contract for older pure tests/callers. Without record identity no
+         * measurement is removed: live and FIT entries (and equal time/value entries) are all retained and sorted.
          */
         internal fun mergeLiveAndFit(
             live: List<Pair<Instant, Double>>,
             fit: List<Pair<Instant, Double>>,
-        ): List<Pair<Instant, Double>> = (live + fit).distinct()
-            .sortedWith(compareBy({ it.first }, { it.second }))
+        ): List<Pair<Instant, Double>> =
+            mergeDashboardObservations(
+                legacyDashboardObservations(DashboardObservationSource.LIVE, live),
+                legacyDashboardObservations(DashboardObservationSource.FIT, fit),
+            ).map { it.time to it.value }
 
         internal fun mergeLiveAndFit(
             @Suppress("UNUSED_PARAMETER") metric: DashboardMeasurement,
@@ -567,10 +630,10 @@ internal class DashboardPeriodReader(
          */
         private fun combinedDayValue(
             metric: DashboardMeasurement,
-            rawPoints: List<Pair<Instant, Double>>,
+            rawPoints: List<DashboardObservation>,
             rows: List<DashboardRollupDay>,
         ): Pair<Double, Int>? {
-            val rawValues = rawPoints.asSequence().map { it.second }.filter { it.isFinite() }.toList()
+            val rawValues = rawPoints.asSequence().map { it.value }.filter { it.isFinite() }.toList()
             val validRows = rows.filter { row ->
                 row.count > 0 && row.sum.isFinite() && row.min.isFinite() && row.max.isFinite() && row.max >= row.min
             }
@@ -638,16 +701,17 @@ internal class DashboardPeriodReader(
             metric: DashboardMeasurement,
             startInclusive: Instant,
             endExclusive: Instant,
-        ): List<Pair<Instant, Double>> {
+        ): List<DashboardObservation> {
             if (!startInclusive.isBefore(endExclusive)) return emptyList()
             return try {
                 CirqaDatabase(context).use { helper ->
                     helper.ensureHistoricalStoreCopied()
                     val reader = CanonicalDeviceObservationReader(context, rejectionObserver = null)
+                    val metricKey = metric.canonicalMetricKey()
                     reader.readRange(
-                        helper.readableDatabase, deviceId, metric.canonicalMetricKey(),
+                        helper.readableDatabase, deviceId, metricKey,
                         startInclusive.toEpochMilli(), endExclusive.toEpochMilli(),
-                    ).map { Instant.ofEpochMilli(it.measuredAtMs) to it.normalizedValue }
+                    ).map { it.toDashboardObservation(deviceId, metricKey) }
                 }
             } catch (_: Exception) { emptyList() }
         }

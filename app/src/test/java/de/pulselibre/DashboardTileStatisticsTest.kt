@@ -180,7 +180,7 @@ class DashboardTileStatisticsTest {
         assertEquals(7, stats.week.windowDays)
     }
 
-    @Test fun liveAndFitEqualValuesWithoutSharedIdentityStayDistinctAndOnlyExactRepeatsCollapse() {
+    @Test fun liveAndFitEqualValuesWithoutSharedIdentityStayDistinctEvenAtExactSameInstant() {
         val day = LocalDate.of(2026, 12, 25)
         val liveAt = day.atTime(10, 0).atZone(zone).toInstant()
         val live = listOf(liveAt to 70.0, liveAt.plusSeconds(600) to 80.0)
@@ -194,10 +194,10 @@ class DashboardTileStatisticsTest {
         assertEquals(3, DashboardPeriodReader.mergeLiveAndFit(
             DashboardMeasurement.PULSE, zone, live, listOf(liveAt.plusSeconds(180) to 71.0),
         ).size)
-        // Only exact (instant, value) repeats are deterministic duplicates and count once.
+        // Cross-source identity is not proven by equal instant+value: no entry is removed.
         assertEquals(
-            "exact (instant, value) repeat counts once",
-            2,
+            "exact (instant, value) live/FIT entries remain distinct without shared identity",
+            3,
             DashboardPeriodReader.mergeLiveAndFit(
                 DashboardMeasurement.PULSE, zone, listOf(liveAt to 70.0), listOf(liveAt to 70.0, liveAt.plusSeconds(300) to 70.0),
             ).size,
