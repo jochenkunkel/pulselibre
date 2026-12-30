@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.os.Debug
 import org.json.JSONObject
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +27,12 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1330,6 +1337,676 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     "liveAppends=${appended.get()} liveAppendMedianMs=${ms(appendNs.sorted().let { if (it.isEmpty()) 0L else it[it.size / 2] })} " +
                     "liveAppendMaxMs=${ms(appendNs.maxOrNull() ?: 0L)} scope=synthetic_no_hardware"
             )
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    private fun awaitLoadMatches(
+        context: Context,
+        timeoutMs: Long = 12_000L,
+        predicate: (de.pulselibre.activities.ActivityLoadResult) -> Boolean,
+    ): de.pulselibre.activities.ActivityLoadResult {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = ActivityRepository.load(context)
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate(last)) return last
+            Thread.sleep(80)
+            last = ActivityRepository.load(context)
+        }
+        assertTrue("condition not reached within ${timeoutMs}ms; last pending=${last.sourceCheckPending} " +
+            "calories=${last.entries.mapNotNull { it.band?.let { b -> b.sourceDeviceId + "=" + b.calories } }}",
+            predicate(last))
+        return last
+    }
+
+    private fun awaitNoPending(context: Context, timeoutMs: Long = 12_000L): de.pulselibre.activities.ActivityLoadResult =
+        awaitLoadMatches(context, timeoutMs) { !it.sourceCheckPending }
+
+    @Test
+    fun liveOnlyCommitsDeferFullRehashAndStayVisiblyPendingUntilBoundedRecheck() {
+        val context = isolated()
+        val events = java.util.Collections.synchronizedList(ArrayList<de.pulselibre.activities.ActivityMigration.VerificationEvent>())
+        try {
+            val base = 1_833_000_000_000L
+            addBand(context, "defer-live", base, 120.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+
+            ActivityMigration.VerificationProbe.listener = { events += it }
+            val log = CirqaLocalLog(context)
+            assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 71, "synthetic" to true)))
+
+            val first = ActivityRepository.load(context)
+            assertTrue("live-only commit must still serve the complete archive", first.fromDatabase)
+            assertTrue("live-only check must be visibly pending, not falsely fresh", first.sourceCheckPending)
+            assertEquals(120.0, bandCalories(first, "defer-live"), 0.0)
+            assertEquals("no synchronous full main hash for live-only commit",
+                0, events.count { it.mainHashed && it.trigger != "background_recheck" && !it.pending })
+            val deferred = events.filter { it.trigger == "deferred_live_only" }
+            assertEquals("deferral must be emitted once per pending episode", 1, deferred.size)
+            assertTrue("deferral event must be marked pending", deferred.single().pending)
+            assertBandArchiveValue(context, "defer-live", 120.0)
+
+            val again = ActivityRepository.load(context)
+            assertTrue("pending state must stay visible across repeated loads", again.sourceCheckPending)
+            assertEquals("repeated loads during pending must not schedule duplicate deferrals",
+                1, events.count { it.trigger == "deferred_live_only" })
+
+            val settled = awaitNoPending(context, 10_000L)
+            assertEquals(120.0, bandCalories(settled, "defer-live"), 0.0)
+            assertEquals("background recheck must perform the deferred full hash",
+                1, events.count { it.trigger == "background_recheck" && it.mainHashed && !it.pending })
+            assertBandArchiveValue(context, "defer-live", 120.0)
+        } finally {
+            ActivityMigration.VerificationProbe.listener = null
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun relevantInsertDuringLiveLoadIsImmediateAndUnknownUpdateIsBoundedButNotLost() {
+        val context = isolated()
+        val events = java.util.Collections.synchronizedList(ArrayList<de.pulselibre.activities.ActivityMigration.VerificationEvent>())
+        try {
+            val base = 1_834_000_000_000L
+            addBand(context, "reinsert-base", base, 120.0)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            ActivityMigration.VerificationProbe.listener = { events += it }
+
+            val log = CirqaLocalLog(context)
+            assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 72, "synthetic" to true)))
+            addBand(context, "reinsert-new", base + 3_600_000L, 222.0)
+
+            val immediate = ActivityRepository.load(context)
+            assertTrue(immediate.fromDatabase)
+            assertFalse("relevant insert must not wait for the live-only fallback", immediate.sourceCheckPending)
+            assertEquals(222.0, bandCalories(immediate, "reinsert-new"), 0.0)
+            assertTrue("relevant insert must force an exact synchronous hash",
+                events.any { it.trigger == "sync_source_changed" && it.mainHashed && !it.pending })
+            assertBandArchiveValue(context, "reinsert-new", 222.0)
+
+            // An unclassified UPDATE concurrent with a live commit cannot be distinguished by row-insert markers;
+            // it must stay visibly pending and be corrected by the bounded background verification (not lost).
+            assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 73, "synthetic" to true)))
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=333.0 WHERE device_id='reinsert-new' AND metric='activity_calories'"
+                )
+            }
+            val pending = ActivityRepository.load(context)
+            assertTrue(pending.fromDatabase)
+            assertTrue("unknown concurrent update must stay visibly pending", pending.sourceCheckPending)
+            assertEquals("old verified value may be shown only while visibly pending",
+                222.0, bandCalories(pending, "reinsert-new"), 0.0)
+            val started = System.currentTimeMillis()
+            val corrected = awaitLoadMatches(context, 12_000L) {
+                !it.sourceCheckPending && it.entries.any { e -> e.band?.sourceDeviceId == "reinsert-new" && e.band.calories == 333.0 }
+            }
+            val elapsedMs = System.currentTimeMillis() - started
+            assertTrue("bounded background update should complete within the documented window, took ${elapsedMs}ms",
+                elapsedMs in 0..11_000L)
+            assertEquals(333.0, bandCalories(corrected, "reinsert-new"), 0.0)
+            assertBandArchiveValue(context, "reinsert-new", 333.0)
+        } finally {
+            ActivityMigration.VerificationProbe.listener = null
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun pendingLiveCheckSurvivesRestartAbortRestoreResetAndFileExchangeWithoutHidingData() {
+        val ctxA = isolated()
+        val ctxB = isolated()
+        val base = 1_835_000_000_000L
+        try {
+            addBand(ctxA, "lifecycle-pending", base, 120.0)
+            assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+            assertTrue(ActivityRepository.load(ctxA).fromDatabase)
+            val backup = ByteArrayOutputStream().also { DatabaseBackup.write(ctxA, it) }.toByteArray()
+
+            // Enter the deferred live-only state, then apply an unclassified UPDATE in the same file.
+            assertTrue(CirqaLocalLog(ctxA).append("reading", mapOf("service" to 6, "bpm" to 74, "synthetic" to true)))
+            val pending = ActivityRepository.load(ctxA)
+            assertTrue(pending.sourceCheckPending)
+            assertEquals(120.0, bandCalories(pending, "lifecycle-pending"), 0.0)
+            CirqaDatabase(ctxA).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=250.0 WHERE device_id='lifecycle-pending' AND metric='activity_calories'"
+                )
+            }
+            val stillPending = ActivityRepository.load(ctxA)
+            assertTrue("pending state must remain explicit while verification is outstanding", stillPending.sourceCheckPending)
+
+            // Simulate a process abort/restart while pending: in-memory monitor/cache/pending are lost; cold load
+            // must re-hash the source and not serve the stale archive permanently.
+            ActivityMigration.resetCachesForTest()
+            val restarted = ActivityRepository.load(ctxA)
+            assertFalse("restart must settle with an exact verified state", restarted.sourceCheckPending)
+            assertEquals("restart must surface the concurrent correction", 250.0, bandCalories(restarted, "lifecycle-pending"), 0.0)
+            assertBandArchiveValue(ctxA, "lifecycle-pending", 250.0)
+
+            // Restore must still win over the cached post-update value.
+            DatabaseBackup.prepareRestore(ctxA, ByteArrayInputStream(backup)).use { plan -> DatabaseBackup.restore(ctxA, plan) }
+            val restored = awaitLoadMatches(ctxA, 12_000L) { result ->
+                result.entries.any { it.band?.sourceDeviceId == "lifecycle-pending" && it.band.calories == 120.0 }
+            }
+            assertTrue(restored.fromDatabase)
+            assertBandArchiveValue(ctxA, "lifecycle-pending", 120.0)
+
+            // Reset while a live-only deferral is pending must leave no archive and must not be undone by the task.
+            assertTrue(CirqaLocalLog(ctxA).append("reading", mapOf("service" to 6, "bpm" to 75, "synthetic" to true)))
+            assertTrue(ActivityRepository.load(ctxA).sourceCheckPending || ActivityRepository.load(ctxA).fromDatabase)
+            DatabaseBackup.reset(ctxA)
+            val afterReset = ActivityRepository.load(ctxA)
+            assertFalse("reset must not be masked by pending cache state", afterReset.fromDatabase)
+            assertTrue(afterReset.entries.isEmpty())
+            Thread.sleep(2_300L)
+            val afterResetSettled = ActivityRepository.load(ctxA)
+            assertFalse("pending task must not resurrect a reset archive", afterResetSettled.fromDatabase)
+            ActivityMigration.resetCachesForTest()
+
+            // New import after reset + file exchange while pending must detect a replaced main database immediately.
+            val newBase = base + 7_200_000L
+            addBand(ctxA, "lifecycle-after-reset", newBase, 300.0)
+            assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+            assertEquals(300.0, bandCalories(ActivityRepository.load(ctxA), "lifecycle-after-reset"), 0.0)
+
+            addBand(ctxA, "exchange-band", base + 14_400_000L, 120.0)
+            assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+            assertTrue(ActivityRepository.load(ctxA).fromDatabase)
+            assertTrue(CirqaLocalLog(ctxA).append("reading", mapOf("service" to 6, "bpm" to 76, "synthetic" to true)))
+            assertTrue(ActivityRepository.load(ctxA).sourceCheckPending)
+
+            addBand(ctxB, "exchange-band", base + 14_400_000L, 444.0)
+            checkpointMain(ctxB)
+            val mainA = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            listOf("-wal", "-shm", "-journal").forEach { File(mainA.path + it).delete() }
+            val incoming = File(mainA.parentFile, "replacement-pending-main.db")
+            incoming.writeBytes(ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME).readBytes())
+            check(incoming.renameTo(mainA)) { "atomic replacement failed" }
+            val exchanged = ActivityRepository.load(ctxA)
+            assertFalse("file replacement must not be hidden behind pending live state", exchanged.sourceCheckPending)
+            assertEquals(444.0, bandCalories(exchanged, "exchange-band"), 0.0)
+            assertBandArchiveValue(ctxA, "exchange-band", 444.0)
+        } finally {
+            ActivityMigration.VerificationProbe.listener = null
+            ActivityMigration.resetCachesForTest()
+            ctxA.cleanup()
+            ctxB.cleanup()
+        }
+    }
+
+    private fun resetCachesForTestReflect() {
+        try {
+            val method = ActivityMigration::class.java.methods.firstOrNull { it.name == "resetCachesForTest" }
+            method?.invoke(ActivityMigration)
+        } catch (_: Exception) { }
+    }
+
+    private fun commitFitActivity(
+        context: Context,
+        sha: String,
+        startMs: Long,
+        device: String,
+        calories: Double,
+    ): Int {
+        val observations = ArrayList<FitHistoricalObservations.Observation>()
+        fun add(metric: FitHistoricalObservations.Metric, at: Long, value: Double, ordinal: Int,
+                message: Int, field: Int, suffix: String) {
+            observations += FitHistoricalObservations.Observation(
+                metric = metric, timestampEpochMillis = at, value = value, unit = metric.unit,
+                sourceFileSha256 = sha, recordOrdinal = ordinal, globalMessageNumber = message, fieldNumber = field,
+                quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+                timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                idempotencyKey = "$sha-$suffix", duplicateFingerprint = "$sha-fp-$suffix"
+            )
+        }
+        add(FitHistoricalObservations.Metric.ACTIVITY_DURATION, startMs, 1800.0, 1, 18, 7, "duration")
+        add(FitHistoricalObservations.Metric.ACTIVITY_CALORIES, startMs, calories, 1, 18, 11, "calories")
+        repeat(12) { i ->
+            add(FitHistoricalObservations.Metric.HEART_RATE, startMs + i * 5_000L, 110.0 + i, 2 + i, 20, 3, "hr-$i")
+        }
+        return CirqaDatabase(context).use { db ->
+            db.ensureHistoricalStoreCopied()
+            db.commitFitFile(
+                sourceSha256 = sha,
+                fileBytes = 4096,
+                relativePath = "verified_fit/$sha.fit",
+                validatedAtEpochMillis = System.currentTimeMillis(),
+                decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                observations = observations,
+                deviceMetadata = emptyList(),
+                unmappedFields = emptyList(),
+                deviceKey = device,
+                reviewCandidates = emptyList(),
+                decodedFields = emptyList(),
+            )
+        }
+    }
+
+    private fun seedScaleFixture(context: Context, base: Long, bulk: Int): Long {
+        var firstTrackId = -1L
+        repeat(30) { i ->
+            val start = base + i * 3_600_000L
+            addBand(context, "live-scale-$i", start, 100.0 + i)
+            val trackId = addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
+            if (i == 0) firstTrackId = trackId
+        }
+        if (bulk > 0) {
+            val bulkSha = "f".repeat(64)
+            CirqaDatabase(context).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                val w = helper.writableDatabase
+                w.beginTransaction()
+                try {
+                    w.execSQL(
+                        "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                        arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", base, "test-decoder", "test-profile")
+                    )
+                    var offset = 0
+                    while (offset < bulk) {
+                        val count = minOf(5_000, bulk - offset)
+                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                            INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                            SELECT 'live-bulk','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'live-bulk-' || ($offset + i) FROM seq""")
+                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                            INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                            SELECT 'live-bulk-' || ($offset + i),'live-bulk','heart_rate', 1000000 + (i * 1000) + $offset, '$bulkSha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
+                        offset += count
+                    }
+                    w.setTransactionSuccessful()
+                } finally {
+                    w.endTransaction()
+                }
+            }
+        }
+        return firstTrackId
+    }
+
+    private fun filePair(context: Context, name: String): Pair<Long, Long> {
+        val main = File(context.getDatabasePath(name).path)
+        val wal = File(main.path + "-wal")
+        return main.length() to wal.length()
+    }
+
+    private fun statsMs(valuesNs: List<Long>): String {
+        if (valuesNs.isEmpty()) return "p50=0.000ms p95=0.000ms max=0.000ms n=0"
+        val sorted = valuesNs.map { it / 1_000_000.0 }.sorted()
+        val p50 = sorted[sorted.size / 2]
+        val p95 = sorted[((sorted.size * 95 + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)]
+        return "p50=${"%.3f".format(java.util.Locale.ROOT, p50)}ms " +
+            "p95=${"%.3f".format(java.util.Locale.ROOT, p95)}ms " +
+            "max=${"%.3f".format(java.util.Locale.ROOT, sorted.last())}ms n=${sorted.size}"
+    }
+
+    private fun pctsMs(valuesNs: List<Long>): String {
+        if (valuesNs.isEmpty()) return "p50=0.000ms p95=0.000ms max=0.000ms n=0"
+        return statsMs(valuesNs)
+    }
+
+    private fun directoryBytes(root: File): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    private fun pendingFlag(result: Any): Boolean = try {
+        result.javaClass.methods.firstOrNull { it.name == "getSourceCheckPending" }?.invoke(result) as? Boolean ?: false
+    } catch (_: Exception) { false }
+
+    @Test
+    fun repeatedLiveLoadMeasuresRehashesUpdateLatencyQueueGateDbWalAndMemory() {
+        val sizes = listOf(0, 20_000, 100_000, 300_000)
+        val base = 1_840_000_000_000L
+        val durationMs = 60_000L
+        val oldProbe = ActivityMigration.VerificationProbe.listener
+        try {
+            for (bulk in sizes) {
+                val context = isolated()
+                try {
+                    val freeBefore = context.root.usableSpace
+                    assertTrue("insufficient free space for bulk=$bulk: $freeBefore", freeBefore > 512L * 1024L * 1024L)
+                    val detailTrackId = seedScaleFixture(context, base, bulk)
+
+                    val coldStart = System.nanoTime()
+                    val coldSignature = ActivityMigration.legacySignature(context)
+                    val coldMs = (System.nanoTime() - coldStart) / 1_000_000.0
+                    assertTrue(coldSignature.startsWith("v4:"))
+                    val warmSig = ArrayList<Long>()
+                    repeat(5) {
+                        val t0 = System.nanoTime()
+                        assertEquals(coldSignature, ActivityMigration.legacySignature(context))
+                        warmSig += System.nanoTime() - t0
+                    }
+                    val migrationStart = System.nanoTime()
+                    val migrated = ActivityMigration.migrateAll(context)
+                    val initialMigrationMs = (System.nanoTime() - migrationStart) / 1_000_000.0
+                    assertTrue("migration failed bulk=$bulk: ${migrated.lastError}", migrated.complete)
+                    val initialLoad = ActivityRepository.load(context)
+                    assertTrue(initialLoad.fromDatabase)
+                    assertEquals(30, initialLoad.entries.count { it.band != null })
+                    val mainBefore = filePair(context, CirqaDatabase.DATABASE_NAME)
+                    val activityBefore = filePair(context, ActivityDatabase.NAME)
+                    val trackBefore = filePair(context, PositionTrackStore.NAME)
+                    val pssBefore = try { Debug.getPss() } catch (_: Exception) { -1 }
+                    val dirBefore = directoryBytes(context.root)
+
+                    val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()
+                    ActivityMigration.VerificationProbe.listener = { events += it }
+                    val gateDurationsNs = ConcurrentLinkedQueue<Long>()
+                    val gateQueuePeak = AtomicInteger(0)
+                    val pssPeak = AtomicLong(pssBefore)
+                    val stopGate = AtomicBoolean(false)
+                    val gateThread = Thread {
+                        val gate = CirqaSqliteWriteGate.lock
+                        var locked = false
+                        var lockStartedNs = 0L
+                        var lastPssNs = 0L
+                        try {
+                            while (!stopGate.get()) {
+                                val nowNs = System.nanoTime()
+                                val nowLocked = gate.isLocked
+                                gateQueuePeak.accumulateAndGet(gate.queueLength, ::maxOf)
+                                if (nowLocked && !locked) lockStartedNs = nowNs
+                                if (!nowLocked && locked) gateDurationsNs += (nowNs - lockStartedNs).coerceAtLeast(0L)
+                                locked = nowLocked
+                                if (nowNs - lastPssNs >= 500_000_000L) {
+                                    lastPssNs = nowNs
+                                    try { pssPeak.accumulateAndGet(Debug.getPss(), ::maxOf) } catch (_: Exception) { }
+                                }
+                                Thread.sleep(1)
+                            }
+                        } catch (_: InterruptedException) { }
+                        if (locked) gateDurationsNs += (System.nanoTime() - lockStartedNs).coerceAtLeast(0L)
+                    }.apply { isDaemon = true; name = "activity-harness-gate-$bulk"; start() }
+
+                    val offered = AtomicInteger(0)
+                    val rejectedOffers = AtomicInteger(0)
+                    val completed = AtomicInteger(0)
+                    val persisted = AtomicInteger(0)
+                    val failed = AtomicInteger(0)
+                    val queueWaitNs = ConcurrentLinkedQueue<Long>()
+                    val writeNs = ConcurrentLinkedQueue<Long>()
+                    val endToEndNs = ConcurrentLinkedQueue<Long>()
+                    val acceptedOffers = AtomicInteger(0)
+                    val liveExecutor = Executors.newSingleThreadExecutor { r ->
+                        Thread(r, "activity-harness-live-$bulk").apply { isDaemon = true }
+                    }
+                    val queue = BoundedLiveWriteQueue(executor = liveExecutor, capacity = 64)
+                    val liveStore = CirqaDatabaseEventLineStore(context)
+                    val liveLog = CirqaLocalLog(liveStore)
+                    liveLog.onAppendMetrics = { m ->
+                        queue.recordStoreMetrics(m.sqliteCallNs, m.busyRetryWaitNs, m.busyRetries)
+                    }
+                    val scheduler = Executors.newScheduledThreadPool(3) { r ->
+                        Thread(r, "activity-harness-ops-$bulk").apply { isDaemon = true }
+                    }
+                    val fitSha = ("%064x".format(bulk + 17)).takeLast(64).replace(' ', '0')
+                    val fitStart = base + 30L * 3_600_000L
+                    val fitDevice = "harness-fit-$bulk"
+                    val fitDoneNs = AtomicLong(0L)
+                    val fitDurationMs = AtomicLong(-1L)
+                    val fitError = AtomicReference<String?>(null)
+                    val correctionAppliedNs = AtomicLong(0L)
+                    val correctionDurationMs = AtomicLong(-1L)
+                    val correctionError = AtomicReference<String?>(null)
+                    val backupDoneNs = AtomicLong(0L)
+                    val backupDurationMs = AtomicLong(-1L)
+                    val backupBytes = AtomicLong(-1L)
+                    val backupEvents = AtomicLong(-1L)
+                    val backupError = AtomicReference<String?>(null)
+                    var sequence = 0
+                    fun offerLive() {
+                        val submittedNs = System.nanoTime()
+                        val seq = sequence++
+                        val result = queue.submit(
+                            onComplete = { completion ->
+                                completed.incrementAndGet()
+                                endToEndNs += System.nanoTime() - submittedNs
+                                if (completion == LiveWriteTaskResult.PERSISTED) persisted.incrementAndGet()
+                                else failed.incrementAndGet()
+                            }
+                        ) {
+                            val startedNs = System.nanoTime()
+                            queueWaitNs += startedNs - submittedNs
+                            val ok = liveLog.append(
+                                "reading",
+                                mapOf("service" to 6, "bpm" to 60 + seq % 40, "sequence" to seq,
+                                    "synthetic" to true, "phase" to "repeated_live_load")
+                            )
+                            writeNs += System.nanoTime() - startedNs
+                            if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                        }
+                        offered.incrementAndGet()
+                        if (result.accepted) acceptedOffers.incrementAndGet() else rejectedOffers.incrementAndGet()
+                    }
+
+                    val liveFuture = scheduler.scheduleAtFixedRate({ offerLive() }, 0L, 250L, TimeUnit.MILLISECONDS)
+                    val correctionFuture = scheduler.schedule({
+                        val t0 = System.nanoTime()
+                        try {
+                            CirqaDatabase(context).use { helper ->
+                                helper.writableDatabase.execSQL(
+                                    "UPDATE observations SET value=555.0 WHERE device_id='live-scale-0' AND metric='activity_calories'"
+                                )
+                            }
+                            correctionAppliedNs.set(System.nanoTime())
+                        } catch (t: Throwable) {
+                            correctionError.set(t.javaClass.simpleName + ":" + t.message)
+                        } finally {
+                            correctionDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
+                        }
+                    }, 5_000L, TimeUnit.MILLISECONDS)
+                    val fitFuture = scheduler.schedule({
+                        val t0 = System.nanoTime()
+                        try {
+                            val written = commitFitActivity(context, fitSha, fitStart, fitDevice, 777.0)
+                            check(written > 0) { "FIT import wrote no observations" }
+                            fitDoneNs.set(System.nanoTime())
+                        } catch (t: Throwable) {
+                            fitError.set(t.javaClass.simpleName + ":" + t.message)
+                        } finally {
+                            fitDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
+                        }
+                    }, 15_000L, TimeUnit.MILLISECONDS)
+                    val backupFuture = scheduler.schedule({
+                        val t0 = System.nanoTime()
+                        try {
+                            val out = ByteArrayOutputStream()
+                            val report = DatabaseBackup.write(context, out)
+                            backupBytes.set(out.size().toLong())
+                            backupEvents.set(report.events)
+                            backupDoneNs.set(System.nanoTime())
+                        } catch (t: Throwable) {
+                            backupError.set(t.javaClass.simpleName + ":" + t.message)
+                        } finally {
+                            backupDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
+                        }
+                    }, 25_000L, TimeUnit.MILLISECONDS)
+
+                    val loadTimesNs = ArrayList<Long>()
+                    val detailTimesNs = ArrayList<Long>()
+                    val loadErrors = CopyOnWriteArrayList<String>()
+                    var pendingLoads = 0
+                    var fitObservedNs = 0L
+                    var correctionObservedNs = 0L
+                    val simStartMs = System.currentTimeMillis()
+                    val simStartNs = System.nanoTime()
+                    val hardDeadlineMs = simStartMs + durationMs + 240_000L
+                    while (true) {
+                        val t0 = System.nanoTime()
+                        try {
+                            val loaded = ActivityRepository.load(context)
+                            val t1 = System.nanoTime()
+                            loadTimesNs += t1 - t0
+                            if (pendingFlag(loaded)) pendingLoads++
+                            val fitSeen = loaded.entries.any {
+                                it.band?.sourceDeviceId == fitDevice && it.band.calories == 777.0
+                            }
+                            if (fitSeen && fitObservedNs == 0L) fitObservedNs = System.nanoTime()
+                            val correctedSeen = loaded.entries.any {
+                                it.band?.sourceDeviceId == "live-scale-0" && it.band.calories == 555.0
+                            }
+                            if (correctedSeen && correctionObservedNs == 0L) correctionObservedNs = System.nanoTime()
+                            val td0 = System.nanoTime()
+                            val pts = ActivityRepository.points(context, detailTrackId)
+                            detailTimesNs += System.nanoTime() - td0
+                            if (pts.size != 20) loadErrors += "detailPoints=${pts.size}"
+                        } catch (t: Throwable) {
+                            loadErrors += "load:${t.javaClass.simpleName}:${t.message}"
+                        }
+                        val elapsedMs = System.currentTimeMillis() - simStartMs
+                        val updatesSeen = fitObservedNs > 0L && correctionObservedNs > 0L
+                        if (elapsedMs >= durationMs && updatesSeen) break
+                        if (System.currentTimeMillis() > hardDeadlineMs) {
+                            loadErrors += "hardDeadline(bulk=$bulk fit=${fitObservedNs > 0} correction=${correctionObservedNs > 0})"
+                            break
+                        }
+                        val nextWakeMs = 500L - ((System.nanoTime() - t0) / 1_000_000L)
+                        if (nextWakeMs > 0L) Thread.sleep(nextWakeMs)
+                    }
+                    val actualSimMs = (System.nanoTime() - simStartNs) / 1_000_000L
+                    liveFuture.cancel(false)
+                    scheduler.shutdownNow()
+                    val drained = CountDownLatch(1)
+                    queue.shutdown { drained.countDown() }
+                    assertTrue("live queue must drain (bulk=$bulk)", drained.await(20, TimeUnit.SECONDS))
+                    assertTrue("live executor must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
+                    try { correctionFuture.get(10, TimeUnit.SECONDS) } catch (_: Exception) { }
+                    try { fitFuture.get(120, TimeUnit.SECONDS) } catch (t: Throwable) { fitError.compareAndSet(null, "future:${t.javaClass.simpleName}") }
+                    try { backupFuture.get(180, TimeUnit.SECONDS) } catch (t: Throwable) { backupError.compareAndSet(null, "future:${t.javaClass.simpleName}") }
+                    liveLog.onAppendMetrics = null
+                    liveStore.close()
+                    stopGate.set(true)
+                    gateThread.join(5_000)
+                    scheduler.shutdownNow()
+
+                    val snapshot = queue.snapshot()
+                    val pssAfter = try { Debug.getPss() } catch (_: Exception) { -1 }
+                    val mainAfter = filePair(context, CirqaDatabase.DATABASE_NAME)
+                    val activityAfter = filePair(context, ActivityDatabase.NAME)
+                    val trackAfter = filePair(context, PositionTrackStore.NAME)
+                    val dirAfter = directoryBytes(context.root)
+                    val finalLoad = ActivityRepository.load(context)
+                    val finalBandA = finalLoad.entries.firstOrNull { it.band?.sourceDeviceId == "live-scale-0" }?.band
+                    val finalBandFit = finalLoad.entries.firstOrNull { it.band?.sourceDeviceId == fitDevice }?.band
+                    if (finalBandA?.calories != 555.0) loadErrors += "finalCorrection=${finalBandA?.calories}"
+                    if (finalBandFit?.calories != 777.0) loadErrors += "finalFit=${finalBandFit?.calories}"
+                    val exported = try { exportArchiveLines(context) } catch (t: Throwable) {
+                        loadErrors += "export:${t.javaClass.simpleName}"; emptyList()
+                    }
+                    if (exported.none { it.optString("kind") == "band" && it.optString("source_device") == fitDevice && it.optDouble("calories", Double.NaN) == 777.0 }) {
+                        loadErrors += "exportMissingFit"
+                    }
+                    if (exported.none { it.optString("kind") == "band" && it.optString("source_device") == "live-scale-0" && it.optDouble("calories", Double.NaN) == 555.0 }) {
+                        loadErrors += "exportMissingCorrection"
+                    }
+                    val expectedOffers = acceptedOffers.get()
+                    assertTrue("no live offers accepted bulk=$bulk", expectedOffers > 0)
+                    assertEquals("all accepted live offers must complete (bulk=$bulk)", expectedOffers, completed.get())
+                    assertEquals("all accepted live offers must persist (bulk=$bulk)", expectedOffers, persisted.get())
+                    assertEquals("failed live writes must be zero (bulk=$bulk)", 0, failed.get())
+                    assertEquals("offered must equal accepted+rejected", offered.get(), expectedOffers + rejectedOffers.get())
+                    assertEquals("queue must have no in-flight work", 0, snapshot.inFlight)
+                    CirqaDatabase(context).use { db ->
+                        assertEquals("persisted live rows must match events table (bulk=$bulk)",
+                            expectedOffers.toLong(), db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
+                    }
+                    val errors = listOfNotNull(
+                        fitError.get()?.let { "fit=$it" },
+                        correctionError.get()?.let { "correction=$it" },
+                        backupError.get()?.let { "backup=$it" },
+                    ) + loadErrors
+                    assertTrue("harness errors bulk=$bulk: $errors", errors.isEmpty())
+                    assertTrue("FIT update not observed bulk=$bulk", fitObservedNs > 0L)
+                    assertTrue("correction update not observed bulk=$bulk", correctionObservedNs > 0L)
+                    assertTrue("backup produced bytes bulk=$bulk", backupBytes.get() > 0L)
+
+                    val simEvents = events.toList()
+                    val exactMainEvents = simEvents.filter { it.mainHashed }
+                    val byTrigger = exactMainEvents.groupingBy { it.trigger }.eachCount().toSortedMap()
+                    val mainRehashMs = exactMainEvents.map { it.mainHashMs * 1_000_000L }
+                    val gateHolds = gateDurationsNs.toList()
+                    val waits = queueWaitNs.toList()
+                    val writes = writeNs.toList()
+                    val endToEnd = endToEndNs.toList()
+                    // Observed timestamps are monotonic relative to event completion and loop observations.
+                    val fitLatencyMs = if (fitObservedNs > 0L && fitDoneNs.get() > 0L) (fitObservedNs - fitDoneNs.get()) / 1_000_000.0 else Double.NaN
+                    val correctionLatencyMs = if (correctionObservedNs > 0L && correctionAppliedNs.get() > 0L) (correctionObservedNs - correctionAppliedNs.get()) / 1_000_000.0 else Double.NaN
+                    println(
+                        "ACTIVITY_LIVE_LOAD bulk=$bulk durationMs=$actualSimMs offers=${offered.get()} accepted=${acceptedOffers.get()} " +
+                            "rejected=${rejectedOffers.get()} completed=${completed.get()} persisted=${persisted.get()} failed=${failed.get()} " +
+                            "queuePeak=${snapshot.peakInFlight} queueWait{${pctsMs(waits)}} liveWrite{${pctsMs(writes)}} " +
+                            "liveEndToEnd{${pctsMs(endToEnd)}} storeCallMaxMs=${snapshot.maxStoreCallMs} busyRetries=${snapshot.busyRetries} " +
+                            "busyWaitMs=${snapshot.totalBusyRetryWaitMs} gateQueuePeak=${gateQueuePeak.get()} gateHoldMs{${pctsMs(gateHolds)}} " +
+                            "loadMs{${statsMs(loadTimesNs)}} detailMs{${statsMs(detailTimesNs)}} pendingLoads=$pendingLoads " +
+                            "coldSignatureMs=${"%.3f".format(java.util.Locale.ROOT, coldMs)} warmSignatureMs=${"%.3f".format(java.util.Locale.ROOT, warmSig.sorted()[warmSig.size / 2] / 1_000_000.0)} " +
+                            "initialMigrationMs=${"%.3f".format(java.util.Locale.ROOT, initialMigrationMs)} " +
+                            "fitCommitMs=${fitDurationMs.get()} fitUpdateObservedMs=${"%.3f".format(java.util.Locale.ROOT, fitLatencyMs)} " +
+                            "correctionMs=${correctionDurationMs.get()} correctionUpdateObservedMs=${"%.3f".format(java.util.Locale.ROOT, correctionLatencyMs)} " +
+                            "backupMs=${backupDurationMs.get()} backupBytes=${backupBytes.get()} backupEvents=${backupEvents.get()} " +
+                            "rehashes=${exactMainEvents.size} triggers=$byTrigger rehashMs{${statsMs(mainRehashMs)}} " +
+                            "deferred=${simEvents.count { it.trigger == "deferred_live_only" }} backgroundMismatches=${simEvents.count { it.trigger == "background_mismatch_migration" }} " +
+                            "mainDbBefore=${mainBefore.first}/${mainBefore.second} mainDbAfter=${mainAfter.first}/${mainAfter.second} " +
+                            "activityDbBefore=${activityBefore.first}/${activityBefore.second} activityDbAfter=${activityAfter.first}/${activityAfter.second} " +
+                            "trackDbAfter=${trackAfter.first}/${trackAfter.second} dirBytesBefore=$dirBefore dirBytesAfter=$dirAfter " +
+                            "pssBeforeKb=$pssBefore pssPeakKb=${pssPeak.get()} pssAfterKb=$pssAfter scope=synthetic_no_hardware"
+                    )
+                } finally {
+                    ActivityMigration.VerificationProbe.listener = oldProbe
+                    resetCachesForTestReflect()
+                    context.cleanup()
+                }
+            }
+        } finally {
+            ActivityMigration.VerificationProbe.listener = oldProbe
+        }
+    }
+
+    @Test
+    fun securedArchiveKeepsSupersededSeriesAndAbsentTimestampPointsAndShowsThemInExport() {
+        val context = isolated()
+        try {
+            val base = 1_836_000_000_000L
+            addBand(context, "archive-old-series", base, 120.0)
+            val trackId = addTrack(context, base + 10_000L, base + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+
+            // Change metric/unit of the source summary row; the old metric row is superseded in the BAND row
+            // but remains a secured archive series (append-only contract).
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET metric='activity_distance', value=4200.0, unit='m' " +
+                        "WHERE device_id='archive-old-series' AND metric='activity_calories'"
+                )
+            }
+            // Remove one source track timestamp; timestamps still present in source would be replaced, but an
+            // absent timestamp stays as the secured archive point.
+            PositionTrackStore(context).use { store ->
+                SQLiteDatabase.openDatabase(context.getDatabasePath(PositionTrackStore.NAME).path, null, SQLiteDatabase.OPEN_READWRITE).use { w ->
+                    w.execSQL("DELETE FROM points WHERE session_id=? AND time_ms=?", arrayOf<Any>(trackId, base + 25_000L))
+                }
+            }
+            val loaded = ActivityRepository.load(context)
+            assertTrue(loaded.fromDatabase)
+            val band = loaded.entries.single { it.band?.sourceDeviceId == "archive-old-series" }.band!!
+            assertTrue("displayed BAND summary must reflect current metric", band.calories == null && band.distanceMeters == 4200.0)
+            val trackEntry = loaded.entries.first { it.track?.id == trackId }
+            assertEquals("archived point at source-absent timestamp remains displayed",
+                4, loaded.pointsByKey.getValue(trackEntry.key).size)
+            val bandKey = loaded.entries.single { it.band?.sourceDeviceId == "archive-old-series" }.key
+            for (lines in archiveCopies(context)) {
+                val bandLine = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "archive-old-series" }
+                assertTrue("exported BAND calories must be null", bandLine.isNull("calories"))
+                assertEquals(4200.0, bandLine.getDouble("distance_m"), 0.0)
+                val series = lines.filter { it.optString("kind") == "series" && it.optString("activity") == bandKey }
+                assertTrue("old superseded calories series remains exported in secured archive",
+                    series.any { it.getString("metric") == "activity_calories" && it.getDouble("v") == 120.0 })
+                assertTrue("new distance series is exported",
+                    series.any { it.getString("metric") == "activity_distance" && it.getDouble("v") == 4200.0 })
+                assertEquals("source-absent track timestamp remains exported",
+                    4, lines.count { it.optString("kind") == "point" && it.getLong("track") == trackId })
+            }
         } finally {
             context.cleanup()
         }
