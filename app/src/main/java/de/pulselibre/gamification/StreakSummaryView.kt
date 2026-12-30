@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import de.pulselibre.DesignTokens
 import de.pulselibre.PlIcon
 import de.pulselibre.R
+import de.pulselibre.TabAwareVisibility
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -31,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class StreakSummaryView @JvmOverloads constructor(
     context: Context,
     injectedController: GamificationController? = null,
-) : LinearLayout(context) {
+) : LinearLayout(context), TabAwareVisibility {
     private val controller = injectedController ?: GamificationController(context.applicationContext)
     private var executor: ExecutorService? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -79,6 +80,24 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private val detailsButton: Button
     private val emptyText: TextView
     private var dashboard: GamificationDashboard? = null
+
+    /** Standalone views (tests/previews) are allowed to show; MainActivity binds this through MainTabController. */
+    override var tabShown: Boolean = true
+        set(value) {
+            field = value
+            applyTabAwareVisibility()
+        }
+    private var cardContentShown = false
+    override val hasContent: Boolean get() = cardContentShown
+
+    private fun applyTabAwareVisibility() {
+        visibility = TabAwareVisibility.visibility(tabShown, hasContent)
+    }
+
+    private fun setCardContentShown(shown: Boolean) {
+        cardContentShown = shown
+        applyTabAwareVisibility()
+    }
 
     init {
         orientation = VERTICAL
@@ -348,12 +367,12 @@ internal class StreakSummaryView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        refresh()
+        if (tabShown) refresh()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) refresh()
+        if (visibility == VISIBLE && tabShown) refresh()
     }
 
     override fun onDetachedFromWindow() {
@@ -404,17 +423,17 @@ internal class StreakSummaryView @JvmOverloads constructor(
         shareButton.visibility = GONE
         emptyText.text = context.getString(R.string.gm_load_error, message)
         emptyText.visibility = VISIBLE
-        visibility = VISIBLE
+        setCardContentShown(true)
     }
 
     private fun render(value: GamificationDashboard) {
         dashboard = value
         val prefs = value.state.preferences
         if (!prefs.gamificationEnabled || !prefs.streaksEnabled || !prefs.showOnHome) {
-            visibility = GONE
+            setCardContentShown(false)
             return
         }
-        visibility = VISIBLE
+        setCardContentShown(true)
         val primary = value.primaryStreak
         if (primary == null) {
             content.visibility = GONE
