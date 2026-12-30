@@ -18,6 +18,7 @@ import de.pulselibre.positiontracking.PositionTrackStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -112,6 +113,9 @@ class ActivitySourceSignatureCacheInstrumentedTest {
 
     private fun bandCalories(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Double =
         loaded.entries.single { it.band?.sourceDeviceId == device }.band?.calories ?: Double.NaN
+
+    private fun trackPoint(loaded: de.pulselibre.activities.ActivityLoadResult, trackId: Long): PositionPoint =
+        loaded.pointsByKey.getValue(loaded.entries.first { it.track?.id == trackId }.key).first()
 
     private fun addUnifiedProfile(
         context: Context,
@@ -931,6 +935,61 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals("final committed value must be visible", 311.0, bandCalories(final, "band-race"), 0.0)
         } finally {
             context.cleanup()
+        }
+    }
+
+    @Test
+    fun cacheInvalidatesWhenDatabaseFilesAreOverwrittenInPlaceAtSamePath() {
+        val ctxA = isolated()
+        val ctxB = isolated()
+        try {
+            val base = 1_719_000_000_000L
+            addBand(ctxA, "overwrite-band", base, 120.0)
+            val trackIdA = addTrack(ctxA, base + 10_000L, base + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(ctxA).complete)
+            assertEquals(120.0, bandCalories(ActivityRepository.load(ctxA), "overwrite-band"), 0.0)
+
+            // Build a different valid main DB with the same fixture shape but changed visible content.
+            addBand(ctxB, "overwrite-band", base, 333.0)
+            CirqaDatabase(ctxB).use { db ->
+                db.ensureHistoricalStoreCopied()
+                db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            }
+            val bMain = ctxB.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            val replacementMain = bMain.readBytes()
+            val aMain = ctxA.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            listOf("-wal", "-shm", "-journal").forEach { File(aMain.path + it).delete() }
+            FileOutputStream(aMain, false).use { it.write(replacementMain) }
+
+            val afterMainOverwrite = ActivityRepository.load(ctxA)
+            assertTrue("overwritten main DB archive must still be readable", afterMainOverwrite.fromDatabase)
+            assertEquals("same-inode main DB overwrite must be detected by content",
+                333.0, bandCalories(afterMainOverwrite, "overwrite-band"), 0.0)
+
+            // Build a different valid track DB with same track id/times but changed coordinates and swap it in place.
+            val trackIdB = PositionTrackStore(ctxB).use { store ->
+                val id = store.startSession(base + 10_000L, null)
+                repeat(4) { i ->
+                    store.add(id, PositionPoint(base + 10_000L + i * 5_000L, 49.0 + i * 0.001, 12.5 + i * 0.001, 5f, "gps", 600.0 + i, 1.2f, 45f))
+                }
+                store.endSession(id, base + 1_000_000L)
+                id
+            }
+            assertEquals(trackIdA, trackIdB)
+            val bTrack = ctxB.getDatabasePath(PositionTrackStore.NAME)
+            val replacementTrack = bTrack.readBytes()
+            val aTrack = ctxA.getDatabasePath(PositionTrackStore.NAME)
+            listOf("-wal", "-shm", "-journal").forEach { File(aTrack.path + it).delete() }
+            FileOutputStream(aTrack, false).use { it.write(replacementTrack) }
+
+            val afterTrackOverwrite = ActivityRepository.load(ctxA)
+            assertTrue("overwritten track DB archive must still be readable", afterTrackOverwrite.fromDatabase)
+            val point = trackPoint(afterTrackOverwrite, trackIdA)
+            assertEquals("same-inode track DB overwrite must be detected by content",
+                49.0, point.latitude, 0.00001)
+        } finally {
+            ctxA.cleanup()
+            ctxB.cleanup()
         }
     }
 }
