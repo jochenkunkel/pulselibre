@@ -648,8 +648,19 @@ class StreakSummaryViewInstrumentedTest {
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 val state = (controller.loadState() as GamificationOutcome.Success).value
                 assertTrue(store.save(state.copy(preferences = state.preferences.copy(showOnHome = false))))
+                val returnStarted = CountDownLatch(1)
+                val returnGate = CountDownLatch(1)
+                scripted.started = returnStarted
+                scripted.gate = returnGate
                 val callsBeforeReturn = scripted.calls.get()
                 scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
+                assertTrue("overview refresh did not start after returning", returnStarted.await(8, TimeUnit.SECONDS))
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                scenario.onActivity { activity ->
+                    assertEquals("disabled card must not flash visible while the overview refresh is pending",
+                        View.GONE, findTag(activity.window.decorView, "streak_summary_view")!!.visibility)
+                }
+                returnGate.countDown()
                 waitForScenario(scenario, "disabled card stays hidden after returning to overview") { root ->
                     val card = findTag(root, "streak_summary_view")
                     card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeReturn

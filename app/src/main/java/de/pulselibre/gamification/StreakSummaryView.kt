@@ -85,6 +85,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
     override var tabShown: Boolean = true
         set(value) {
             field = value
+            if (!value) cardContentShown = false
             applyTabAwareVisibility()
         }
     private var cardContentShown = false
@@ -95,7 +96,9 @@ internal class StreakSummaryView @JvmOverloads constructor(
     }
 
     private fun setCardContentShown(shown: Boolean) {
-        cardContentShown = shown
+        // Results arriving off-tab must not make the card stale-visible when the tab returns; the overview
+        // refresh renders the current state first.
+        cardContentShown = shown && tabShown
         applyTabAwareVisibility()
     }
 
