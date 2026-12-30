@@ -40,9 +40,12 @@ internal class StreakSummaryView @JvmOverloads constructor(
     private val pending = AtomicBoolean(false)
     private val generation = java.util.concurrent.atomic.AtomicInteger(0)
     private val completedLoads = java.util.concurrent.atomic.AtomicInteger(0)
+    private val finishedLoads = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Deterministic lifecycle/load-completion observation for UI tests (no timing-based sleeps). */
     internal val completedLoadsForTest: Int get() = completedLoads.get()
+    /** Includes stale callbacks discarded after tab/configuration invalidation. */
+    internal val finishedLoadsForTest: Int get() = finishedLoads.get()
     internal val isLoadIdleForTest: Boolean get() = !loading.get() && !pending.get()
 
     private val palette = de.pulselibre.AppPalette.of(context)
@@ -420,7 +423,10 @@ internal class StreakSummaryView @JvmOverloads constructor(
             target.execute {
                 val result = runCatching { controller.loadHomeStreak() }
                 mainHandler.post {
-                    if (gen != generation.get()) return@post
+                    if (gen != generation.get()) {
+                        finishedLoads.incrementAndGet()
+                        return@post
+                    }
                     loading.set(false)
                     result.getOrNull()?.let { outcome ->
                         when (outcome) {
@@ -429,6 +435,7 @@ internal class StreakSummaryView @JvmOverloads constructor(
                         }
                     } ?: renderError(context.getString(R.string.gm_unknown_error))
                     completedLoads.incrementAndGet()
+                    finishedLoads.incrementAndGet()
                     if (pending.getAndSet(false)) refresh()
                 }
             }

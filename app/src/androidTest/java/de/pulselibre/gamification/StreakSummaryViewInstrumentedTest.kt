@@ -705,14 +705,17 @@ class StreakSummaryViewInstrumentedTest {
                     card != null && card.visibility == View.GONE
                 }
                 gate.countDown()
-                waitForScenario(scenario, "late success was rendered") { root ->
-                    (findTag(root, "streak_summary_number") as? TextView)?.text?.toString() == "370"
+                waitForScenario(scenario, "late success load did not finish and discard") { root ->
+                    val card = findTag(root, "streak_summary_view") as? StreakSummaryView
+                    card != null && card.finishedLoadsForTest >= 1
                 }
                 scenario.onActivity { activity ->
                     val root = activity.window.decorView
                     val card = findTag(root, "streak_summary_view")!!
                     assertEquals(View.GONE, card.visibility)
                     assertFalse("late result must not show the card on the device tab", card.isShown)
+                    assertFalse("stale late success must not be rendered after leaving the overview",
+                        (findTag(root, "streak_summary_number") as? TextView)?.text?.toString() == "370")
                     assertNoReservedSpace(root, "device after late success")
                 }
             }
@@ -741,14 +744,17 @@ class StreakSummaryViewInstrumentedTest {
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 gate.countDown()
-                waitForScenario(scenario, "late error was rendered") { root ->
-                    containsText(root, "IllegalStateException")
+                waitForScenario(scenario, "late error load did not finish and discard") { root ->
+                    val card = findTag(root, "streak_summary_view") as? StreakSummaryView
+                    card != null && card.finishedLoadsForTest >= 1
                 }
                 scenario.onActivity { activity ->
                     val root = activity.window.decorView
                     val card = findTag(root, "streak_summary_view")!!
                     assertEquals(View.GONE, card.visibility)
                     assertFalse("late error must not show the card on the device tab", card.isShown)
+                    assertFalse("stale late error must not be rendered after leaving the overview",
+                        containsText(root, "IllegalStateException"))
                     assertNoReservedSpace(root, "device after late error")
                 }
             }
@@ -905,7 +911,12 @@ class StreakSummaryViewInstrumentedTest {
                     }
                     waitForCompleted(scenario, completedBeforeReturn + 1, "$flag=false return load did not complete")
                     assertHidden(scenario, "after tab return")
-                    assertEquals("returning to overview triggers exactly one refresh", initialCalls + 1, scripted.calls.get())
+                    if (portCalled) {
+                        assertEquals("returning to overview triggers exactly one refresh", initialCalls + 1, scripted.calls.get())
+                    } else {
+                        assertEquals("disabled short-circuit must not call the read port on tab return",
+                            initialCalls, scripted.calls.get())
+                    }
 
                     val callsBeforeRestart = scripted.calls.get()
                     val restartGate = if (portCalled) stageGate() else null
