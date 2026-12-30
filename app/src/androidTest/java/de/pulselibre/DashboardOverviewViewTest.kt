@@ -638,7 +638,7 @@ class DashboardOverviewViewTest {
         }
     }
 
-    @Test fun generationInvalidationRebuildsReusedTileWithFreshStatsAndDropsStaleBatch() {
+    @Test fun generationInvalidationRefreshesReusedTileWithFreshStatsAndDeviceSwitchRebuilds() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val ctx = context(1f, 400)
         val dashboardPrefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
@@ -687,13 +687,14 @@ class DashboardOverviewViewTest {
             var firstPulse: View? = null
             instrumentation.runOnMainSync { firstPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz") }
 
-            // FIT/import/retention/restore all bump the data generation; same metric timestamp must still refetch.
+            // FIT/import/retention/restore bump the data generation; the tile view stays reused while its
+            // statistics are recomputed for the new generation (no stale cache key closure).
             DashboardTileStatisticsCache.invalidate()
             instrumentation.runOnMainSync { view.render(listOf(metric)) }
             var secondPulse: View? = null
             instrumentation.runOnMainSync {
                 secondPulse = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")
-                assertNotSame("generation change must rebuild the reused tile", firstPulse, secondPulse)
+                assertSame("generation change must reuse the tile view", firstPulse, secondPulse)
             }
             waitUntilTest("fresh stats after generation invalidation did not render") {
                 val row = view.findViewWithTag<View>("tile_today_today_avg_Herzfrequenz")

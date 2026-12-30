@@ -209,11 +209,11 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun featureKey(config: Set<DashboardTileFeature>): String =
         config.sortedBy { it.ordinal }.joinToString(",") { it.key }
 
-    /** Identity shared by tiles that depend on data-generation/device invalidation. */
+    /** Identity shared by tiles that depend on device/theme invalidation; data generation is refreshed in-place. */
     private fun tileEnvironmentKey(): String {
         val app = context.applicationContext
         val selection = MeasurementDeviceSelectionStore.selectedDeviceId(app) ?: "cirqa"
-        return "$selection|${DashboardTileStatisticsCache.currentGeneration()}|${palette.dark}"
+        return "$selection|${palette.dark}"
     }
 
     private fun metricDataKey(
@@ -1233,18 +1233,21 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         }
         var lastRenderedStats: DashboardTileStatistics? = null
         val receivedAt = metric.receivedAt
-        val cacheKey = dashboardTileCacheKey(
+        fun computeCacheKey(): String = dashboardTileCacheKey(
             context, descriptor.id, java.time.LocalDate.now(), receivedAt, requestedConfig, stepGoal,
         )
-        val item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
-        val pending = PendingTile(
+        var cacheKey = computeCacheKey()
+        var item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
+        fun newPending(): PendingTile = PendingTile(
             cacheKey,
             item,
             { stats -> lastRenderedStats = stats; render(stats) },
             { failed -> lastRenderedStats = null; renderUnavailable(failed) },
         )
-        fun fetchSingleTile() {
+        var pending = newPending()
+        fun fetchSingleTile(entry: PendingTile) {
             // Defensive single-item path if a card is ever built outside render().
+            val entryItem = entry.item
             val token = synchronized(this@DashboardOverviewView) { ++batchGeneration }
             val requestSequence = DashboardTileStatisticsCache.nextRequestSequence()
             val app = context.applicationContext
@@ -1253,25 +1256,32 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 val zone = ZoneId.systemDefault()
                 val now = Instant.now()
                 var failed = false
-                val stats = try { port.read(listOf(item), now, zone, stepGoal) } catch (_: Exception) {
+                val stats = try { port.read(listOf(entryItem), now, zone, stepGoal) } catch (_: Exception) {
                     failed = true
                     emptyList()
-                }.firstOrNull { it.key == item.key }?.stats
+                }.firstOrNull { it.key == entryItem.key }?.stats
                 var accepted = false
                 synchronized(this@DashboardOverviewView) {
                     if (token == batchGeneration) {
-                        if (stats != null) DashboardTileStatisticsCache.put(cacheKey, stats, requestSequence)
+                        if (stats != null) DashboardTileStatisticsCache.put(entry.cacheKey, stats, requestSequence)
                         accepted = true
                     }
                 }
                 if (!accepted) return@Thread
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (token != batchGeneration) return@post
-                    if (stats != null) pending.render(stats) else pending.renderUnavailable(failed)
+                    if (stats != null) entry.render(stats) else entry.renderUnavailable(failed)
                 }
             }.start()
         }
         fun refreshTile() {
+            val freshKey = computeCacheKey()
+            if (freshKey != cacheKey) {
+                cacheKey = freshKey
+                item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
+                pending = newPending()
+                lastRenderedStats = null
+            }
             val cached = DashboardTileStatisticsCache.get(cacheKey)
             if (cached != null) {
                 if (lastRenderedStats !== cached) {
@@ -1281,7 +1291,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 return
             }
             val batch = currentBatch
-            if (batch != null) batch += pending else fetchSingleTile()
+            if (batch != null) batch += pending else fetchSingleTile(pending)
         }
         registerTileRefresh { refreshTile() }
         val cached = DashboardTileStatisticsCache.get(cacheKey)
@@ -1420,7 +1430,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             if (reserved) box.visibility = View.INVISIBLE
         }
         val batch = currentBatch
-        if (batch != null) batch += pending else fetchSingleTile()
+        if (batch != null) batch += pending else fetchSingleTile(pending)
     }
 
     /** B12: exactly one localized source prefix even though stored notes may already start with one. */
