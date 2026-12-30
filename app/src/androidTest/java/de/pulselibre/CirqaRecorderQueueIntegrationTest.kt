@@ -1026,4 +1026,116 @@ class CirqaRecorderQueueIntegrationTest {
         }
     }
 
+
+    @Test
+    fun blockedWriterFullQueueStopKeepsRecoveryGateAndNeedsExplicitFreshStart() {
+        val executor = PausingExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 2)
+        val replacementQueue = BoundedLiveWriteQueue(capacity = 8)
+        val queueFactoryCalls = AtomicInteger(0)
+        val linkCalls = AtomicInteger(0)
+        val linkStarted = CountDownLatch(1)
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        CirqaContinuousRecordingService.writerQueueFactory = {
+            if (queueFactoryCalls.getAndIncrement() == 0) queue else replacementQueue
+        }
+        CirqaContinuousRecordingService.linkFactory = {
+            linkCalls.incrementAndGet()
+            FakeLink(linkStarted, emitReading = true)
+        }
+
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue("blocked writer task starts", executor.firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("synthetic transport starts", linkStarted.await(3, TimeUnit.SECONDS))
+
+            // Queue saturation publishes the storage fault and requests the stop while the writer is still blocked.
+            assertTrue("fault and stop admission closure occur while writer remains blocked",
+                await(3_000) {
+                    val fault = RecorderStorageFaultStore.read(prefs)
+                    fault.active && fault.cause == "queue_capacity_exceeded" &&
+                        RecorderStorageRecoveryGate.isRequired(prefs) && !queue.snapshot().accepting
+                })
+            assertTrue("accepted tasks remain pending behind the blocked writer", queue.snapshot().inFlight > 0)
+            assertFalse("stop cleared the running flag before drain", prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
+            assertTrue("session safety marker stays open until physical close",
+                prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
+            assertFalse("writer lease remains held while drain is blocked", RestoreQuiescenceGate.awaitWritersIdle(50L))
+            assertEquals("no automatic replacement writer while blocked", 1, queueFactoryCalls.get())
+            assertEquals("no automatic replacement link while blocked", 1, linkCalls.get())
+
+            // Release the blocked writer: accepted tasks drain, helper closes, lease is released.
+            executor.releaseFirst.countDown()
+            assertTrue("blocked queue drains and closes its session",
+                await(5_000) {
+                    queue.snapshot().inFlight == 0 && RestoreQuiescenceGate.awaitWritersIdle(20L) &&
+                        !prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, true)
+                })
+            assertTrue("storage fault survives drain", RecorderStorageFaultStore.read(prefs).active)
+            assertTrue("recovery gate remains fail-closed after drain", RecorderStorageRecoveryGate.isRequired(prefs))
+            assertTrue("accepted events were persisted before close", queue.snapshot().persisted >= 1L)
+            assertTrue("service stops after drain", await(3_000) { !AutoStartRecording.isServiceAlive(context) })
+            assertEquals("drain did not create an automatic replacement queue", 1, queueFactoryCalls.get())
+            assertEquals("drain did not create an automatic replacement link", 1, linkCalls.get())
+
+            val generationBefore = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            // Repeated automatic starts/visibility changes and history-resume markers must not create a generation.
+            prefs.edit()
+                .putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, true)
+                .putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true)
+                .commit()
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_VISIBLE_REALTIME),
+            )
+            assertTrue("automatic start remains rejected while recovery gate is required",
+                await(3_000) {
+                    prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false) &&
+                        !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true)
+                })
+            Thread.sleep(300)
+            assertEquals("rejected automatic starts create no writer", 1, queueFactoryCalls.get())
+            assertEquals("rejected automatic starts create no link", 1, linkCalls.get())
+            assertEquals("recovery gate is not cleared by automatic starts or history markers",
+                true, RecorderStorageRecoveryGate.isRequired(prefs))
+            assertEquals("recording generation is not replaced by rejected automatic starts",
+                generationBefore, prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null))
+
+            // Only a fresh explicit user start clears the gate and creates a new generation.
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START)
+                    .putExtra(CirqaContinuousRecordingService.EXTRA_EXPLICIT_USER_START, true),
+            )
+            assertTrue("explicit start creates a fresh queue and link",
+                await(5_000) { queueFactoryCalls.get() == 2 && linkCalls.get() == 2 && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
+            assertFalse("explicit start clears recovery gate only after fresh session started",
+                RecorderStorageRecoveryGate.isRequired(prefs))
+            val generationAfter = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            assertTrue("fresh generation must differ from failed generation",
+                generationAfter != null && generationAfter != generationBefore)
+            assertEquals("fresh start does not reuse failed queue", 0, queue.snapshot().inFlight)
+        } finally {
+            executor.releaseFirst.countDown()
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            queue.shutdown()
+            replacementQueue.shutdown()
+            executor.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
+            RecorderStorageRecoveryGate.completeCleanClose(prefs)
+        }
+    }
 }
