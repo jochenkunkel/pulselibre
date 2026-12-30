@@ -1061,7 +1061,7 @@ class CirqaRecorderQueueIntegrationTest {
                         RecorderStorageRecoveryGate.isRequired(prefs) && !queue.snapshot().accepting
                 })
             assertTrue("accepted tasks remain pending behind the blocked writer", queue.snapshot().inFlight > 0)
-            assertFalse("stop cleared the running flag before drain", prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
+            assertTrue("running flag is published as stopped only after drain", prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
             assertTrue("session safety marker stays open until physical close",
                 prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
             assertFalse("writer lease remains held while drain is blocked", RestoreQuiescenceGate.awaitWritersIdle(50L))
@@ -1130,6 +1130,7 @@ class CirqaRecorderQueueIntegrationTest {
             executor.releaseFirst.countDown()
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            await(3_000) { !AutoStartRecording.isServiceAlive(context) }
             queue.shutdown()
             replacementQueue.shutdown()
             executor.shutdown()
