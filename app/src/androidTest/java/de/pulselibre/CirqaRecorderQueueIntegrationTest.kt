@@ -1070,11 +1070,15 @@ class CirqaRecorderQueueIntegrationTest {
 
             // Release the blocked writer: accepted tasks drain, helper closes, lease is released.
             executor.releaseFirst.countDown()
-            assertTrue("blocked queue drains and closes its session",
-                await(5_000) {
-                    queue.snapshot().inFlight == 0 && RestoreQuiescenceGate.awaitWritersIdle(20L) &&
-                        !prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, true)
-                })
+            assertTrue("blocked queue drains all accepted tasks: ${queue.snapshot()}",
+                await(5_000) { queue.snapshot().inFlight == 0 })
+            assertTrue("writer lease releases after drain", RestoreQuiescenceGate.awaitWritersIdle(2_000L))
+            assertTrue("session safety marker closes after drain; required=${RecorderStorageRecoveryGate.isRequired(prefs)} " +
+                "running=${prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false)} " +
+                "stopRequested=${prefs.getBoolean(CirqaContinuousRecordingService.KEY_STOP_REQUESTED, false)} " +
+                "diagnostic=${RecorderStorageRecoveryGate.diagnosticCode(prefs)} " +
+                "fault=${RecorderStorageFaultStore.read(prefs).cause}",
+                await(3_000) { !prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, true) })
             assertTrue("storage fault survives drain", RecorderStorageFaultStore.read(prefs).active)
             assertTrue("recovery gate remains fail-closed after drain", RecorderStorageRecoveryGate.isRequired(prefs))
             assertTrue("accepted events were persisted before close", queue.snapshot().persisted >= 1L)
