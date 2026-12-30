@@ -380,6 +380,25 @@ class ActivityDatabaseInstrumentedTest {
     }
 
     @Test
+    fun pointReadsUseLegacyUntilMigrationCompletesThenReturnTheSameRowsFromActivityDatabase() {
+        val context = isolated()
+        try {
+            val start = 1_804_000_000_000L
+            val trackId = addTrack(context, start, start + 60_000L, points = 4)
+            val expected = PositionTrackStore(context).use { it.points(trackId) }
+            ActivityDatabase(context).use { helper ->
+                assertFalse("new activity database starts pending", ActivityMigration.state(helper.readableDatabase).complete)
+            }
+            assertEquals("incomplete migration must keep using the authoritative legacy track", expected,
+                ActivityRepository.points(context, trackId))
+
+            assertTrue("synthetic migration completes", ActivityMigration.migrateAll(context).complete)
+            assertEquals("complete migration returns identical rows from the activity database", expected,
+                ActivityRepository.points(context, trackId))
+        } finally { context.clearPreferences(); context.root.deleteRecursively() }
+    }
+
+    @Test
     fun separateDatabaseListAndDetailReadsStayCorrectAndDoNotRunSlowerOnSyntheticFixture() {
         val context = isolated()
         try {
@@ -393,14 +412,10 @@ class ActivityDatabaseInstrumentedTest {
                 addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
             }
             assertTrue(ActivityMigration.migrateAll(context).complete)
-            // Warm up SQLite and the page cache once.
+            // Warm both implementations before measuring, then alternate their order so one path does not
+            // consistently get the warmer page cache or the first scheduling slot.
             val legacyPort = DatabaseActivitiesReadPort(context, refreshProjection = {})
-            legacyPort.read { false }
-            ActivityRepository.load(context)
-
-            val legacyTimes = ArrayList<Long>()
-            val dbTimes = ArrayList<Long>()
-            repeat(3) {
+            fun readLegacyList(): Long {
                 val t0 = System.nanoTime()
                 val legacy = legacyPort.read { false }
                 PositionTrackStore(context).use { store ->
@@ -408,35 +423,116 @@ class ActivityDatabaseInstrumentedTest {
                     for (entry in entries) entry.track?.let { store.points(it.id) }
                     assertEquals(30, entries.size)
                 }
-                legacyTimes += System.nanoTime() - t0
-                val t1 = System.nanoTime()
+                return System.nanoTime() - t0
+            }
+            fun readDatabaseList(): Long {
+                val t0 = System.nanoTime()
                 val stored = ActivityRepository.load(context)
                 assertTrue(stored.fromDatabase)
                 assertEquals(30, stored.entries.size)
-                dbTimes += System.nanoTime() - t1
+                return System.nanoTime() - t0
             }
-            val legacyMs = legacyTimes.minOrNull()!! / 1_000_000.0
-            val dbMs = dbTimes.minOrNull()!! / 1_000_000.0
-            println("ACTIVITY_DB_PERF listLegacyMs=${"%.3f".format(java.util.Locale.ROOT, legacyMs)} " +
-                "listDatabaseMs=${"%.3f".format(java.util.Locale.ROOT, dbMs)} activities=30")
+            repeat(3) {
+                readLegacyList()
+                readDatabaseList()
+            }
 
             val loaded = ActivityRepository.load(context)
             assertTrue(loaded.fromDatabase)
             val entry = loaded.entries.first()
             val trackId = entry.track!!.id
-            val dbPointsTime = System.nanoTime()
-            val fromDb = ActivityRepository.points(context, trackId)
-            val dbPointMs = (System.nanoTime() - dbPointsTime) / 1_000_000.0
-            val legacyPointsTime = System.nanoTime()
-            val fromLegacy = PositionTrackStore(context).use { it.points(trackId) }
-            val legacyPointMs = (System.nanoTime() - legacyPointsTime) / 1_000_000.0
-            assertEquals(fromLegacy.size, fromDb.size)
-            assertEquals(fromLegacy.first().timeMs, fromDb.first().timeMs)
-            println("ACTIVITY_DB_PERF detailPointsLegacyMs=${"%.3f".format(java.util.Locale.ROOT, legacyPointMs)} " +
-                "detailPointsDatabaseMs=${"%.3f".format(java.util.Locale.ROOT, dbPointMs)} points=${fromDb.size}")
-            assertTrue("activity database list read ($dbMs ms) must not be slower than legacy ($legacyMs ms)", dbMs <= legacyMs)
-            assertTrue("activity database detail points ($dbPointMs ms) must not be slower than legacy ($legacyPointMs ms)",
-                dbPointMs <= maxOf(legacyPointMs, 5.0))
+            fun readDatabasePoints(): Pair<Long, List<PositionPoint>> {
+                val t0 = System.nanoTime()
+                val points = ActivityRepository.points(context, trackId)
+                return (System.nanoTime() - t0) to points
+            }
+            fun readLegacyPoints(): Pair<Long, List<PositionPoint>> {
+                val t0 = System.nanoTime()
+                val points = PositionTrackStore(context).use { it.points(trackId) }
+                return (System.nanoTime() - t0) to points
+            }
+            repeat(3) {
+                readDatabasePoints()
+                readLegacyPoints()
+            }
+
+            val legacyListTimes = ArrayList<Long>()
+            val databaseListTimes = ArrayList<Long>()
+            val legacyPointTimes = ArrayList<Long>()
+            val databasePointTimes = ArrayList<Long>()
+            repeat(21) { sample ->
+                if (sample % 2 == 0) {
+                    legacyListTimes += readLegacyList()
+                    databaseListTimes += readDatabaseList()
+                } else {
+                    databaseListTimes += readDatabaseList()
+                    legacyListTimes += readLegacyList()
+                }
+
+                val points = if (sample % 2 == 0) {
+                    val db = readDatabasePoints()
+                    val legacy = readLegacyPoints()
+                    databasePointTimes += db.first
+                    legacyPointTimes += legacy.first
+                    db.second to legacy.second
+                } else {
+                    val legacy = readLegacyPoints()
+                    val db = readDatabasePoints()
+                    legacyPointTimes += legacy.first
+                    databasePointTimes += db.first
+                    db.second to legacy.second
+                }
+                assertEquals("activity point rows must remain identical", points.second, points.first)
+            }
+
+            fun millis(samples: List<Long>): List<Double> = samples.map { it / 1_000_000.0 }.sorted()
+            fun median(values: List<Double>) = values[values.size / 2]
+            fun p95(values: List<Double>) = values[((values.size * 95 + 99) / 100 - 1).coerceIn(0, values.lastIndex)]
+            fun summary(values: List<Long>): String {
+                val sorted = millis(values)
+                return "median=${"%.3f".format(java.util.Locale.ROOT, median(sorted))}ms " +
+                    "p95=${"%.3f".format(java.util.Locale.ROOT, p95(sorted))}ms " +
+                    "max=${"%.3f".format(java.util.Locale.ROOT, sorted.last())}ms"
+            }
+
+            val legacyListMs = millis(legacyListTimes)
+            val databaseListMs = millis(databaseListTimes)
+            val legacyPointMs = millis(legacyPointTimes)
+            val databasePointMs = millis(databasePointTimes)
+            val legacyPointSample = readLegacyPoints().second
+            assertEquals("synthetic track contains all expected points", 20, legacyPointSample.size)
+            val activityDbPlans = ActivityDatabase(context).use { helper ->
+                val db = helper.readableDatabase
+                fun plan(sql: String, args: Array<String>? = null) = db.rawQuery(
+                    "EXPLAIN QUERY PLAN $sql", args,
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(3)) } }
+                listOf(
+                    "table=${plan("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(ActivityDatabase.STATE)).joinToString(" | ")}",
+                    "state=${plan("SELECT status,phase,migrated_bands,migrated_tracks,last_error FROM ${ActivityDatabase.STATE} WHERE id=1").joinToString(" | ")}",
+                    "points=${plan("SELECT time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg FROM ${ActivityDatabase.POINTS} WHERE track_id=? ORDER BY time_ms,provider", arrayOf(trackId.toString())).joinToString(" | ")}",
+                )
+            }
+            val legacyDbPlan = PositionTrackStore(context).use { store ->
+                store.readableDatabase.rawQuery(
+                    "EXPLAIN QUERY PLAN SELECT time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg " +
+                        "FROM points WHERE session_id=? ORDER BY time_ms",
+                    arrayOf(trackId.toString()),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(3)) } }
+            }
+            println("ACTIVITY_DB_PERF samples=21 alternating=true activities=30 points=${legacyPointSample.size} " +
+                "listLegacy{${summary(legacyListTimes)}} listDatabase{${summary(databaseListTimes)}} " +
+                "detailLegacy{${summary(legacyPointTimes)}} detailDatabase{${summary(databasePointTimes)}}")
+            println("ACTIVITY_DB_QUERY_PLAN activity=${activityDbPlans.joinToString(" ; ")} " +
+                "legacy=${legacyDbPlan.joinToString(" | ")}")
+
+            val legacyListMedian = median(legacyListMs)
+            val databaseListMedian = median(databaseListMs)
+            val legacyPointMedian = median(legacyPointMs)
+            val databasePointMedian = median(databasePointMs)
+            assertTrue("activity database list median ($databaseListMedian ms) must not be slower than legacy median ($legacyListMedian ms)",
+                databaseListMedian <= legacyListMedian)
+            assertTrue("activity database detail points median ($databasePointMedian ms) must not exceed the legacy median or 5 ms ($legacyPointMedian ms)",
+                databasePointMedian <= maxOf(legacyPointMedian, 5.0))
         } finally { context.clearPreferences(); context.root.deleteRecursively() }
     }
 }
