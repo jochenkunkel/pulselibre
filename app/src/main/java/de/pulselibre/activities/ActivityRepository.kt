@@ -470,6 +470,8 @@ internal object ActivityMigration {
     private class ReadOnlySourceMonitor(private val maxEntries: Int = 8) {
         private data class Entry(
             val fileKey: Any,
+            val fileSize: Long,
+            val fileModified: java.nio.file.attribute.FileTime,
             val connection: SQLiteDatabase,
             val generation: Long
         )
@@ -494,8 +496,12 @@ internal object ActivityMigration {
                 drop(path)
                 return Snapshot(false, null, "no-file-key")
             }
+            val fileSize = attributes.size()
+            val fileModified = attributes.lastModifiedTime()
             var entry = entries[path]
-            if (entry != null && entry.fileKey != fileKey) {
+            // Also detect in-place file overwrites (same inode/fileKey) by size/mtime changes before touching
+            // the previously opened connection; rename/recreate is caught by fileKey as before.
+            if (entry != null && (entry.fileKey != fileKey || entry.fileSize != fileSize || entry.fileModified != fileModified)) {
                 drop(path)
                 entry = null
             }
@@ -504,7 +510,7 @@ internal object ActivityMigration {
                     SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
                 } catch (_: Exception) { null }
                 if (connection == null) return Snapshot(false, null, "open-failed")
-                entry = Entry(fileKey, connection, ++nextGeneration)
+                entry = Entry(fileKey, fileSize, fileModified, connection, ++nextGeneration)
                 entries[path] = entry
                 trim()
             }
