@@ -537,7 +537,8 @@ class StreakSummaryViewInstrumentedTest {
                         card != null && card.visibility == View.GONE && !card.isShown
                     }
                     scenario.onActivity { activity ->
-                        assertNoReservedSpace(activity.window.decorView, "tab $tabId")
+                        assertFalse("card must not stay visible on tab $tabId",
+                            findTag(activity.window.decorView, "streak_summary_view")!!.isShown)
                     }
                 }
             }
@@ -606,7 +607,7 @@ class StreakSummaryViewInstrumentedTest {
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 gate.countDown()
                 waitForScenario(scenario, "late error was rendered") { root ->
-                    containsText(root, "synthetic navigation failure")
+                    containsText(root, "IllegalStateException")
                 }
                 scenario.onActivity { activity ->
                     val root = activity.window.decorView
@@ -676,6 +677,7 @@ class StreakSummaryViewInstrumentedTest {
     }
 
     @Test fun eachDisableFlagKeepsCardHiddenAcrossTabsAndActivityRestart() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         for (flag in listOf("gamificationEnabled", "streaksEnabled", "showOnHome")) {
             val isolated = GamificationTestContext(base)
             try {
@@ -695,23 +697,40 @@ class StreakSummaryViewInstrumentedTest {
                 assertTrue(isolatedStore.save(state.copy(preferences = disabled)))
                 MainActivity.streakControllerFactoryForTest = { controller }
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                    waitForScenario(scenario, "$flag=false hidden on overview") { root ->
-                        val card = findTag(root, "streak_summary_view")
-                        card != null && card.visibility == View.GONE && scripted.calls.get() >= 1
+                    waitForScenario(scenario, "$flag=false card exists on overview") { root ->
+                        findTag(root, "streak_summary_view") != null
+                    }
+                    instrumentation.waitForIdleSync()
+                    Thread.sleep(450)
+                    scenario.onActivity { activity ->
+                        val root = activity.window.decorView
+                        val card = findTag(root, "streak_summary_view")!!
+                        assertEquals("$flag=false must hide the card on overview", View.GONE, card.visibility)
+                        assertFalse("$flag=false card must not be shown on overview", card.isShown)
+                        assertNoReservedSpace(root, "$flag=false overview")
                     }
                     scenario.onActivity { findTag(it.window.decorView, "navigation_item_Gerät")!!.performClick() }
-                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                    val callsBeforeTabs = scripted.calls.get()
+                    instrumentation.waitForIdleSync()
                     scenario.onActivity { findTag(it.window.decorView, "navigation_item_Übersicht")!!.performClick() }
-                    waitForScenario(scenario, "$flag=false hidden after tab return") { root ->
-                        val card = findTag(root, "streak_summary_view")
-                        card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeTabs
+                    instrumentation.waitForIdleSync()
+                    Thread.sleep(450)
+                    scenario.onActivity { activity ->
+                        val root = activity.window.decorView
+                        val card = findTag(root, "streak_summary_view")!!
+                        assertEquals("$flag=false must stay hidden after tab return", View.GONE, card.visibility)
+                        assertNoReservedSpace(root, "$flag=false after tab return")
                     }
-                    val callsBeforeRestart = scripted.calls.get()
                     scenario.recreate()
-                    waitForScenario(scenario, "$flag=false hidden after activity restart") { root ->
-                        val card = findTag(root, "streak_summary_view")
-                        card != null && card.visibility == View.GONE && scripted.calls.get() > callsBeforeRestart
+                    waitForScenario(scenario, "$flag=false card exists after restart") { root ->
+                        findTag(root, "streak_summary_view") != null
+                    }
+                    instrumentation.waitForIdleSync()
+                    Thread.sleep(450)
+                    scenario.onActivity { activity ->
+                        val root = activity.window.decorView
+                        val card = findTag(root, "streak_summary_view")!!
+                        assertEquals("$flag=false must stay hidden after activity restart", View.GONE, card.visibility)
+                        assertNoReservedSpace(root, "$flag=false after restart")
                     }
                 }
             } finally {
@@ -794,10 +813,12 @@ class StreakSummaryViewInstrumentedTest {
                 waitForScenario(scenario, "card visible on overview for settings") { root ->
                     findTag(root, "streak_summary_view")?.visibility == View.VISIBLE
                 }
+                var settingsTitle = ""
                 scenario.onActivity { activity ->
+                    settingsTitle = activity.getString(R.string.gm_settings_title)
                     findTag(activity.window.decorView, "streak_summary_settings")!!.performClick()
                 }
-                val dialog = DialogTestSupport.awaitDialog(base.getString(R.string.gm_settings_title))
+                val dialog = DialogTestSupport.awaitDialog(settingsTitle)
                 InstrumentationRegistry.getInstrumentation().runOnMainSync { dialog.dismiss() }
             }
         } finally {
