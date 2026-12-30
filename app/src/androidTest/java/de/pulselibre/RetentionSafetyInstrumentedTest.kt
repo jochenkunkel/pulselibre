@@ -21,6 +21,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** P0 #1441/#1440: late historical imports, bounded backfill and fail-closed raw/aggregate cleanup. */
 @RunWith(AndroidJUnit4::class)
@@ -468,5 +471,65 @@ class RetentionSafetyInstrumentedTest {
         val calendar = RetentionPolicy.calendarCutoffMs(now, 1, berlin)
         assertNotEquals("24h and local calendar day must not be conflated across DST", now - 86_400_000L, calendar)
         assertEquals(LocalDate.of(2026, 3, 29).atStartOfDay(berlin).toInstant().toEpochMilli(), calendar)
+    }
+
+    @Test
+    fun concurrentLiveWritesDuringLateFitRetentionPersistAndRetentionStillCompactsOnlyOldFitRawRows() {
+        val context = isolated()
+        try {
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "a".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+
+            val stop = AtomicBoolean(false)
+            val appended = AtomicInteger(0)
+            val failure = AtomicReference<Throwable?>()
+            val writer = Thread {
+                try {
+                    CirqaDatabase(context).use { db ->
+                        var i = 0
+                        while (!stop.get() && i < 80) {
+                            val ms = nowMs - i * 1_000L
+                            val line = """{"schema":1,"type":"reading","received_at_utc":"${Instant.ofEpochMilli(ms)}","service":6,"bpm":${70 + i % 20}}"""
+                            if (db.insertLine(line)) appended.incrementAndGet()
+                            i++
+                            Thread.sleep(1)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    failure.set(t)
+                }
+            }
+            writer.start()
+            val outcome = AggregationMaintenance.runPostSyncMaintenance(context)
+            Thread.sleep(30)
+            stop.set(true)
+            writer.join(10_000)
+            assertFalse("live writer did not finish", writer.isAlive)
+            assertTrue("live writer failed: ${failure.get()}", failure.get() == null)
+            assertTrue("concurrent live writes must persist", appended.get() > 0)
+            assertFalse("retention must not fail while live writes run", outcome.failed)
+            assertFalse("four-day late import must finish bounded backfill", outcome.pendingBackfill)
+
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("old FIT raw rows must still be compacted after proof",
+                    0L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals("old days must keep certified ledgers", 36L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                assertEquals("all concurrent live events must survive maintenance",
+                    appended.get().toLong(), w.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
+                for (day in listOf(4L, 3L, 2L, 1L)) {
+                    val start = dayStart(day)
+                    val end = dayStart(day - 1)
+                    assertTrue("retained day -$day needs day aggregate",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
+                    assertTrue("retained day -$day needs fine aggregate",
+                        w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                }
+            }
+        } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
     }
 }
