@@ -386,9 +386,7 @@ internal object ActivityMigration {
     private const val PHASE_BANDS = "BANDS"
     private const val PHASE_PREFS = "PREFS"
     private const val PHASE_DONE = "DONE"
-    private const val SIGNATURE_VERSION = "v3"
-    private const val EMPTY_TRACK_SIGNATURE =
-        "s=0:0:0:0.0:0.0:0.0:0,p=0:0.0:0.0:0.0:0.0:0.0:0.0:0.0:0:0:0:0:0"
+    private const val SIGNATURE_VERSION = "v4"
     private const val LEGACY_REASON = "legacy_without_fit_provenance"
     private const val AMBIGUOUS_SUFFIX = "+ambiguous_series"
     private val ATTRIBUTABLE_SERIES_METRICS = listOf(
@@ -451,14 +449,11 @@ internal object ActivityMigration {
         }
     }
 
-    private data class TrackWindow(val start: Long, val end: Long)
-
     private data class CachedSignature(
         val trackToken: String,
-        val trackData: String,
-        val windows: List<TrackWindow>,
+        val trackHash: String,
         val mainToken: String,
-        val mainSignature: String
+        val mainHash: String
     )
 
     /**
@@ -596,85 +591,137 @@ internal object ActivityMigration {
             size > 8
     }
 
-    private fun computeTrack(db: SQLiteDatabase, failOnError: Boolean = false): Pair<String, List<TrackWindow>> {
-        fun q(sql: String): String = try {
-            db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-        } catch (e: Exception) {
-            // Cached monitor computations must never persist a partial "-" signature; the caller falls back.
-            if (failOnError) throw e
-            "-"
-        }
-        val windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
-            FROM sessions ORDER BY start_ms,id""", null).use { c ->
-            buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
-        }
-        val data = "s=" + q("""SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(MIN(start_ms),0)||':'||
-            COALESCE(TOTAL(start_ms),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||
-            COALESCE(TOTAL(COALESCE(end_ms,start_ms)),0)||':'||
-            COALESCE(SUM(length(COALESCE(label,''))),0) FROM sessions""") +
-            ",p=" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||
-            COALESCE(TOTAL(time_ms),0)||':'||COALESCE(TOTAL(accuracy_m),0)||':'||
-            COALESCE(TOTAL(altitude_m),0)||':'||COALESCE(TOTAL(speed_mps),0)||':'||
-            COALESCE(TOTAL(bearing_deg),0)||':'||COALESCE(SUM(length(COALESCE(provider,''))),0)||':'||
-            COALESCE(COUNT(accuracy_m),0)||':'||COALESCE(COUNT(altitude_m),0)||':'||
-            COALESCE(COUNT(speed_mps),0)||':'||COALESCE(COUNT(bearing_deg),0) FROM points""")
-        return data to windows
+    private fun hashInt(md: java.security.MessageDigest, value: Int) {
+        md.update((value ushr 24).toByte()); md.update((value ushr 16).toByte())
+        md.update((value ushr 8).toByte()); md.update(value.toByte())
     }
 
-    private fun computeMain(db: SQLiteDatabase, windows: List<TrackWindow>, failOnError: Boolean = false): String {
-        fun q(sql: String, args: Array<String>? = null): String = try {
-            db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-        } catch (e: Exception) {
-            // Cached monitor computations must never persist a partial "-" signature; the caller falls back.
-            if (failOnError) throw e
-            "-"
-        }
-        val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-            FROM observations WHERE ${attributablePredicate()}""")
-        val hasUnified = try {
-            db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
-                .use { it.moveToFirst() }
-        } catch (e: Exception) {
-            if (failOnError) throw e
-            false
-        }
-        val bandUnified = if (!hasUnified) "0:0:0:0.0:0.0:0.0"
-        else q("""SELECT COUNT(*)||':'||COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-            FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
-        val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)||':'||
-            COALESCE(MIN(o.measured_at_ms),0)||':'||COALESCE(MAX(o.measured_at_ms),0)||':'||
-            COALESCE(TOTAL(o.measured_at_ms),0)
-            FROM observations a JOIN observations o
-              ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-             AND o.measured_at_ms >= a.measured_at_ms
-             AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
-            WHERE a.metric='activity_duration' AND a.value>0""")
-        val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
-            COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-            COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0)||':'||
-            COALESCE(COUNT(DISTINCT source_sha256),0)
-            FROM fit_observation_provenance""")
-        val healthFrom = windows.minOfOrNull { it.start - 60_000L }
-        val healthTo = windows.maxOfOrNull { it.end + 60_000L }
-        val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
-            val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-            val unifiedHealth = if (!hasUnified) "0:0.0:0:0:0.0" else q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
-                COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)
-                FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics)
-                  AND measured_at_ms>=? AND measured_at_ms<?""",
-                arrayOf(healthFrom.toString(), healthTo.toString()))
-            unifiedHealth + "/" + q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||
-                COALESCE(MIN(measured_at_ms),0)||':'||COALESCE(MAX(measured_at_ms),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)
-                FROM observations WHERE metric IN ('heart_rate','spo2')
-                  AND measured_at_ms>=? AND measured_at_ms<?""",
-                arrayOf(healthFrom.toString(), healthTo.toString()))
-        }
-        return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
+    private fun hashLong(md: java.security.MessageDigest, value: Long) {
+        for (shift in 56 downTo 0 step 8) md.update((value ushr shift).toByte())
     }
+
+    private fun hashDouble(md: java.security.MessageDigest, value: Double) =
+        hashLong(md, java.lang.Double.doubleToRawLongBits(value))
+
+    private fun hashString(md: java.security.MessageDigest, value: String?) {
+        if (value == null) { md.update(0xff.toByte()); return }
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        hashInt(md, bytes.size)
+        md.update(bytes)
+    }
+
+    private fun hashTag(md: java.security.MessageDigest, tag: String) {
+        md.update(0x7e)
+        hashString(md, tag)
+    }
+
+    private fun hashNullableDouble(md: java.security.MessageDigest, c: Cursor, index: Int) {
+        if (c.isNull(index)) md.update(0.toByte()) else { md.update(1.toByte()); hashDouble(md, c.getDouble(index)) }
+    }
+
+    private fun hashNullableLong(md: java.security.MessageDigest, c: Cursor, index: Int) {
+        if (c.isNull(index)) md.update(0.toByte()) else { md.update(1.toByte()); hashLong(md, c.getLong(index)) }
+    }
+
+    private fun hex(bytes: ByteArray): String {
+        val out = CharArray(bytes.size * 2)
+        val digits = "0123456789abcdef"
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xff
+            out[i * 2] = digits[v ushr 4]
+            out[i * 2 + 1] = digits[v and 0x0f]
+        }
+        return String(out)
+    }
+
+    /**
+     * Ordered content hash of all main-DB source rows that can affect the Activity archive or its visible
+     * fields. Every column is hashed with length/fixed-width framing in deterministic primary-key order, so
+     * swaps or opposing changes that preserve aggregates still change the hash.
+     */
+    private fun hashMain(db: SQLiteDatabase?): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        hashTag(md, "observations")
+        if (db != null) {
+            db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
+                FROM observations WHERE ${attributablePredicate()}
+                ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
+                while (c.moveToNext()) {
+                    hashString(md, c.getString(0)); hashString(md, c.getString(1))
+                    hashLong(md, c.getLong(2)); hashDouble(md, c.getDouble(3))
+                    hashString(md, c.getString(4)); hashString(md, c.getString(5))
+                }
+            }
+        }
+        hashTag(md, "unified")
+        if (db != null) {
+            val hasUnified = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
+                .use { it.moveToFirst() }
+            if (hasUnified) {
+                db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
+                    FROM unified_measurements
+                    WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}
+                    ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
+                    while (c.moveToNext()) {
+                        hashString(md, c.getString(0)); hashString(md, c.getString(1))
+                        hashLong(md, c.getLong(2)); hashDouble(md, c.getDouble(3))
+                        hashString(md, c.getString(4)); hashString(md, c.getString(5))
+                    }
+                }
+            }
+        }
+        hashTag(md, "provenance")
+        if (db != null) {
+            db.rawQuery("""SELECT sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,
+                    global_message_number,field_number,quality,decoder_version
+                FROM fit_observation_provenance ORDER BY sample_id""", null).use { c ->
+                while (c.moveToNext()) {
+                    hashString(md, c.getString(0)); hashString(md, c.getString(1))
+                    hashString(md, c.getString(2)); hashLong(md, c.getLong(3))
+                    hashString(md, c.getString(4)); hashLong(md, c.getLong(5))
+                    hashLong(md, c.getLong(6)); hashLong(md, c.getLong(7))
+                    hashString(md, c.getString(8)); hashString(md, c.getString(9))
+                }
+            }
+        }
+        return hex(md.digest())
+    }
+
+    /** Ordered content hash of all track sessions and points, including provider and all optional point fields. */
+    private fun hashTrack(db: SQLiteDatabase?): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        hashTag(md, "sessions")
+        if (db != null) {
+            db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions ORDER BY id", null).use { c ->
+                while (c.moveToNext()) {
+                    hashLong(md, c.getLong(0)); hashLong(md, c.getLong(1))
+                    hashNullableLong(md, c, 2); hashString(md, if (c.isNull(3)) null else c.getString(3))
+                }
+            }
+        }
+        hashTag(md, "points")
+        if (db != null) {
+            db.rawQuery("""SELECT session_id,time_ms,provider,lat,lon,accuracy_m,altitude_m,speed_mps,bearing_deg
+                FROM points ORDER BY session_id,time_ms,provider""", null).use { c ->
+                while (c.moveToNext()) {
+                    hashLong(md, c.getLong(0)); hashLong(md, c.getLong(1))
+                    hashString(md, c.getString(2)); hashDouble(md, c.getDouble(3)); hashDouble(md, c.getDouble(4))
+                    hashNullableDouble(md, c, 5); hashNullableDouble(md, c, 6)
+                    hashNullableDouble(md, c, 7); hashNullableDouble(md, c, 8)
+                }
+            }
+        }
+        return hex(md.digest())
+    }
+
+    @android.annotation.TargetApi(35)
+    private fun hashWithSnapshotApi35(connection: SQLiteDatabase, block: () -> String): String {
+        connection.beginTransactionReadOnly()
+        return try { block() } finally { connection.endTransaction() }
+    }
+
+    private fun hashWithSnapshot(connection: SQLiteDatabase, block: () -> String): String =
+        if (android.os.Build.VERSION.SDK_INT >= 35) hashWithSnapshotApi35(connection, block) else block()
 
     @Synchronized
     fun legacySignature(context: Context): String {
@@ -687,67 +734,52 @@ internal object ActivityMigration {
         }
         val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
         val cached = signatureCache[cacheKey]
-        val trackChanged = cached == null || cached.trackToken != trackSnapshot.token
-        val trackData: String
-        val windows: List<TrackWindow>
-        if (!trackChanged) {
-            trackData = cached.trackData
-            windows = cached.windows
-        } else if (trackSnapshot.token == "absent") {
-            trackData = EMPTY_TRACK_SIGNATURE
-            windows = emptyList()
-        } else {
-            val computed = try { computeTrack(checkNotNull(trackSnapshot.connection), failOnError = true) } catch (_: Exception) {
-                sourceMonitor.drop(track)
-                return legacySignatureDirect(context)
-            }
-            trackData = computed.first
-            windows = computed.second
+        val mainHash = if (cached != null && cached.mainToken == mainSnapshot.token) cached.mainHash
+        else if (mainSnapshot.token == "absent") hashMain(null)
+        else try {
+            val connection = checkNotNull(mainSnapshot.connection)
+            hashWithSnapshot(connection) { hashMain(connection) }
+        } catch (_: Exception) {
+            sourceMonitor.drop(main)
+            return legacySignatureDirect(context)
         }
-        val mainChanged = cached == null || cached.mainToken != mainSnapshot.token || trackChanged
-        val mainSignature = if (!mainChanged) cached.mainSignature else if (mainSnapshot.token == "absent") "main:absent" else {
-            try { computeMain(checkNotNull(mainSnapshot.connection), windows, failOnError = true) } catch (_: Exception) {
-                sourceMonitor.drop(main)
-                return legacySignatureDirect(context)
-            }
+        val trackHash = if (cached != null && cached.trackToken == trackSnapshot.token) cached.trackHash
+        else if (trackSnapshot.token == "absent") hashTrack(null)
+        else try {
+            val connection = checkNotNull(trackSnapshot.connection)
+            hashWithSnapshot(connection) { hashTrack(connection) }
+        } catch (_: Exception) {
+            sourceMonitor.drop(track)
+            return legacySignatureDirect(context)
         }
-        val signature = "$SIGNATURE_VERSION:$mainSignature|$trackData"
-        signatureCache[cacheKey] = CachedSignature(trackSnapshot.token, trackData, windows, mainSnapshot.token, mainSignature)
-        return signature
+        signatureCache[cacheKey] = CachedSignature(trackSnapshot.token, trackHash, mainSnapshot.token, mainHash)
+        return "$SIGNATURE_VERSION:$mainHash|$trackHash"
     }
 
     private fun legacySignatureDirect(context: Context): String {
         val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
         val track = context.getDatabasePath(PositionTrackStore.NAME)
-        var windows = emptyList<TrackWindow>()
-        fun computeTrackLegacy(db: SQLiteDatabase): String {
-            val computed = computeTrack(db)
-            windows = computed.second
-            return computed.first
-        }
-        // Absent and empty track stores are the same source state; opening the helper must not change the signature.
-        val trackData = if (!track.isFile) EMPTY_TRACK_SIGNATURE else {
-            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
-            if (raw != null) {
-                try { raw.use { computeTrackLegacy(it) } } catch (_: Exception) {
-                    windows = emptyList()
-                    try { PositionTrackStore(context).use { computeTrackLegacy(it.readableDatabase) } } catch (_: Exception) { "track:error" }
-                }
-            } else {
-                try { PositionTrackStore(context).use { computeTrackLegacy(it.readableDatabase) } } catch (_: Exception) { windows = emptyList(); "track:error" }
-            }
-        }
-        val mainSig = if (!main.isFile) "main:absent" else {
+        val mainHash = if (!main.isFile) hashMain(null) else {
             val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { computeMain(it, windows) } } catch (_: Exception) {
-                    try { CirqaDatabase(context).use { computeMain(it.readableDatabase, windows) } } catch (_: Exception) { "main:error" }
+                try { raw.use { hashMain(it) } } catch (_: Exception) {
+                    try { CirqaDatabase(context).use { hashMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
                 }
             } else {
-                try { CirqaDatabase(context).use { computeMain(it.readableDatabase, windows) } } catch (_: Exception) { "main:error" }
+                try { CirqaDatabase(context).use { hashMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
             }
         }
-        return "$SIGNATURE_VERSION:$mainSig|$trackData"
+        val trackHash = if (!track.isFile) hashTrack(null) else {
+            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+            if (raw != null) {
+                try { raw.use { hashTrack(it) } } catch (_: Exception) {
+                    try { PositionTrackStore(context).use { hashTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
+                }
+            } else {
+                try { PositionTrackStore(context).use { hashTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
+            }
+        }
+        return "$SIGNATURE_VERSION:$mainHash|$trackHash"
     }
 
     fun migrateAll(context: Context, maxBatches: Int = 10000): ActivityMigrationInfo {
