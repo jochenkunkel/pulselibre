@@ -22,11 +22,11 @@ class HistoryMaintenanceReservationTest {
     private val leases = mutableListOf<DashboardWorkerWatch.HistoricalSyncLease>()
 
     @After fun cleanup() {
-        reservations.forEach { runCatching { coordinator.releaseReservation(it) } }
+        reservations.forEach { try { coordinator.releaseReservation(it) } catch (_: Exception) { } }
         reservations.clear()
-        leases.forEach { runCatching { it.release() } }
+        leases.forEach { try { it.release() } catch (_: Exception) { } }
         leases.clear()
-        owners.forEach { runCatching { coordinator.release(it) } }
+        owners.forEach { try { coordinator.release(it) } catch (_: Exception) { } }
         owners.clear()
         DashboardWorkerWatch.awaitMaintenanceIdle(2_000L)
         DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
@@ -141,7 +141,7 @@ class HistoryMaintenanceReservationTest {
         } finally {
             releaseMaintenance.countDown()
             historyLease?.release()
-            historyReservation?.let { runCatching { coordinator.releaseReservation(it) } }
+            historyReservation?.let { try { coordinator.releaseReservation(it) } catch (_: Exception) { } }
             DashboardWorkerWatch.awaitMaintenanceIdle(2_000L)
             DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
         }
