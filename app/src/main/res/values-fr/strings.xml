@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="settings_language_heading">Langue</string>
     <string name="language_system">Langue du système</string>
     <string name="settings_language_hint">Par défaut, la langue du système. L’app recharge ses écrans lors du changement. Certains textes sont encore en cours de traduction et apparaissent provisoirement en allemand.</string>
@@ -2050,13 +2050,13 @@
     <string name="gm_streak_badge_earned">Badge %1$d jours – obtenu le %2$s</string>
     <string name="gm_streak_badge_open">Badge %1$d jours</string>
     <string name="gm_streak_day">jour</string>
-    <plurals name="gm_streak_day_unit">
+    <plurals name="gm_streak_day_unit" tools:ignore="ImpliedQuantity">
         <item quantity="one">jour</item>
         <item quantity="many">jours</item>
         <item quantity="other">jours</item>
     </plurals>
     <string name="gm_streak_subtitle_steps">Pas quotidiens</string>
-    <plurals name="gm_streak_phrase_in_a_row">
+    <plurals name="gm_streak_phrase_in_a_row" tools:ignore="ImpliedQuantity">
         <item quantity="one">d’affilée</item>
         <item quantity="many">d’affilée</item>
         <item quantity="other">d’affilée</item>
@@ -2099,12 +2099,12 @@
     <string name="gm_streak_value_calories">au moins %1$s kcal actives</string>
     <string name="gm_streak_value_minutes">au moins %1$s minutes actives</string>
     <string name="gm_streak_value_energy">Objectif de niveau d’énergie de l’évaluation existante</string>
-    <plurals name="gm_streak_headline_in_follow">
+    <plurals name="gm_streak_headline_in_follow" tools:ignore="ImpliedQuantity">
         <item quantity="one">jour d’affilée</item>
         <item quantity="many">jours d’affilée</item>
         <item quantity="other">jours d’affilée</item>
     </plurals>
-    <plurals name="gm_streak_headline_success">
+    <plurals name="gm_streak_headline_success" tools:ignore="ImpliedQuantity">
         <item quantity="one">Jour réussi</item>
         <item quantity="many">Jours réussis</item>
         <item quantity="other">Jours réussis</item>
