@@ -1706,6 +1706,7 @@ class MainActivity : AppCompatActivity() {
             else de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
         )
         if (acceptedReservation == null) {
+            if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
             onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-job-already-reserved")
             return
         }
@@ -1727,6 +1728,7 @@ class MainActivity : AppCompatActivity() {
                             syncLog("wait: database maintenance timeout step=${DashboardWorkerWatch.maintenanceStep()}")
                             lease.release()
                             releaseHistoryReservation(acceptedReservation)
+                            if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
                             onResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
                         }
                         destroyed -> {
@@ -1786,6 +1788,7 @@ class MainActivity : AppCompatActivity() {
                         maintenanceLease.release()
                         releaseHistoryReservation(acceptedReservation)
                         if (!destroyed) {
+                            if (recordingPaused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
                             onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-transport-busy")
                         }
                     }
@@ -1794,6 +1797,7 @@ class MainActivity : AppCompatActivity() {
             if (readiness == de.pulselibre.wearable.core.WearableSessionCoordinator.ReservationReadiness.STALE) {
                 maintenanceLease.release()
                 releaseHistoryReservation(acceptedReservation)
+                if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
                 onResult("CIRQA historical sync: terminal=failed,reason=history-reservation-stale")
             }
             return

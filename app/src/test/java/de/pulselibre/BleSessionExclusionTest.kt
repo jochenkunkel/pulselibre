@@ -95,6 +95,22 @@ class BleSessionExclusionTest {
                 .contains("historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)"))
     }
 
+    @Test fun historyAdmissionTimeoutNeverStealsForeignOwnerAndResumesPausedRecording() {
+        val main = File(src, "MainActivity.kt").readText()
+        val maintenanceTimeout = main.substringAfter("!idle ->").substringBefore("destroyed ->")
+        assertTrue("maintenance timeout during a paused retry must resume live recording",
+            maintenanceTimeout.contains("resumeRecordingAfterHistoryTransport(recordingWasPaused = true)"))
+        val transportTimeout = main.substringAfter("onTimeout = {").substringBefore("if (readiness ==")
+        assertTrue("transport timeout during a paused retry must resume live recording",
+            transportTimeout.contains("resumeRecordingAfterHistoryTransport(recordingWasPaused = true)"))
+        assertTrue("history timeout must never release the foreign BLE session",
+            !transportTimeout.contains("CirqaBleSessionGate.release(") &&
+                !transportTimeout.contains("releasePairingTransportOwner("))
+        assertTrue("duplicate manual clicks must stay guarded while a manual run is active",
+            main.contains("if (manualHistoricalSyncActive)") &&
+                main.contains("HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)"))
+    }
+
     @Test fun maintenanceWaitIsLabelledSeparatelyFromBluetoothTransportWait() {
         val main = File(src, "MainActivity.kt").readText()
         val maintenanceBranch = main.substringAfter("if (maintenanceLease == null)")

@@ -141,6 +141,125 @@ class HistoryTransportOwnerWaiterTest {
         assertEquals(0, timeouts.get())
     }
 
+    @Test fun timeoutNeverForceReleasesForeignOwnerAndAllowsARetry() {
+        val foreignOwner = Any()
+        acquire(foreignOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS)
+        val first = reserve()
+        val scheduler = FakeTimeoutScheduler()
+        val firstReleases = AtomicInteger()
+        val firstTimeouts = AtomicInteger()
+        val firstWaiter = HistoryTransportOwnerWaiter(120_000L, scheduler.schedule)
+        firstWaiter.awaitOwnerRelease(first, { firstReleases.incrementAndGet() }, { firstTimeouts.incrementAndGet() })
+        scheduler.fire()
+        assertEquals(1, firstTimeouts.get())
+        assertEquals(WearableSessionCoordinator.JobKind.DEVICE_STATUS, coordinator.snapshot().ownerKind)
+        assertTrue("timeout must not release the foreign BLE owner", coordinator.holder() != null)
+
+        // Caller cleanup releases only its own reservation; a fresh attempt can then reserve and wait again.
+        coordinator.releaseReservation(first)
+        val second = reserve()
+        val secondScheduler = FakeTimeoutScheduler()
+        val secondReleases = AtomicInteger()
+        val secondTimeouts = AtomicInteger()
+        HistoryTransportOwnerWaiter(120_000L, secondScheduler.schedule).awaitOwnerRelease(
+            second,
+            { secondReleases.incrementAndGet() },
+            { secondTimeouts.incrementAndGet() },
+        )
+        assertEquals(0, secondReleases.get())
+        assertTrue(secondScheduler.scheduledDelayMs == 120_000L)
+        coordinator.release(foreignOwner)
+        owners.remove(foreignOwner)
+        assertEquals(1, secondReleases.get())
+        assertEquals(0, secondTimeouts.get())
+        assertEquals(0, firstReleases.get())
+        assertEquals(1, firstTimeouts.get())
+    }
+
+    @Test fun cancellingReservationDuringWaitWakesOnceAndCancelsTimeout() {
+        val owner = Any()
+        acquire(owner, WearableSessionCoordinator.JobKind.DEVICE_STATUS)
+        val history = reserve()
+        val scheduler = FakeTimeoutScheduler()
+        val releases = AtomicInteger()
+        val timeouts = AtomicInteger()
+        val waiter = HistoryTransportOwnerWaiter(120_000L, scheduler.schedule)
+        assertEquals(
+            WearableSessionCoordinator.ReservationReadiness.WAITING,
+            waiter.awaitOwnerRelease(history, { releases.incrementAndGet() }, { timeouts.incrementAndGet() }),
+        )
+
+        // Abort/Activity teardown releases the pending reservation; the blocked waiter must wake once.
+        coordinator.releaseReservation(history)
+        assertEquals(1, releases.get())
+        assertEquals(0, timeouts.get())
+        assertTrue("aborted waiter must cancel its timeout", scheduler.cancelled)
+        scheduler.fire()
+        coordinator.release(owner)
+        owners.remove(owner)
+        assertEquals(1, releases.get())
+        assertEquals(0, timeouts.get())
+    }
+
+    @Test fun competingForeignOwnerCannotStealTransportWhileHistoryReservationWaits() {
+        val firstOwner = Any()
+        acquire(firstOwner, WearableSessionCoordinator.JobKind.DEVICE_STATUS)
+        val history = reserve()
+        val scheduler = FakeTimeoutScheduler()
+        val releases = AtomicInteger()
+        val waiter = HistoryTransportOwnerWaiter(120_000L, scheduler.schedule)
+        assertEquals(
+            WearableSessionCoordinator.ReservationReadiness.WAITING,
+            waiter.awaitOwnerRelease(history, { releases.incrementAndGet() }, { }),
+        )
+        coordinator.release(firstOwner)
+        owners.remove(firstOwner)
+        assertEquals(1, releases.get())
+
+        val competingOwner = Any()
+        assertTrue("foreign owner must be rejected while accepted history is pending",
+            !coordinator.acquire(competingOwner, kind = WearableSessionCoordinator.JobKind.PAIRING))
+        val historyGattOwner = Any()
+        assertTrue(coordinator.withReservation(history) { coordinator.acquire(historyGattOwner) })
+        owners += historyGattOwner
+        assertEquals(WearableSessionCoordinator.JobKind.HISTORY, coordinator.snapshot().ownerKind)
+    }
+
+    @Test fun concurrentOwnerReleaseAndTimeoutProduceExactlyOneOutcome() {
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            repeat(25) {
+                val owner = Any()
+                acquire(owner, WearableSessionCoordinator.JobKind.DEVICE_STATUS)
+                val history = reserve()
+                val scheduler = FakeTimeoutScheduler()
+                val releases = AtomicInteger()
+                val timeouts = AtomicInteger()
+                HistoryTransportOwnerWaiter(120_000L, scheduler.schedule)
+                    .awaitOwnerRelease(history, { releases.incrementAndGet() }, { timeouts.incrementAndGet() })
+                val start = CountDownLatch(1)
+                val done = CountDownLatch(2)
+                executor.execute {
+                    start.await()
+                    scheduler.fire()
+                    done.countDown()
+                }
+                executor.execute {
+                    start.await()
+                    coordinator.release(owner)
+                    done.countDown()
+                }
+                owners.remove(owner)
+                start.countDown()
+                assertTrue("race participants did not finish", done.await(2, TimeUnit.SECONDS))
+                assertEquals("exactly one of release/timeout must win", 1, releases.get() + timeouts.get())
+                coordinator.releaseReservation(history)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun releaseRacingWithTimerSetupCancelsLateTimeoutHandle() {
         val owner = Any()
         acquire(owner, WearableSessionCoordinator.JobKind.DEVICE_STATUS)
