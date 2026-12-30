@@ -52,7 +52,7 @@ internal class CirqaWearableSession(
         }
         current.onReading = { service, reading ->
             listener.onEvent(WearableEvent.Measurement(
-                reading.toWearableObservation(service, System.currentTimeMillis()),
+                reading.toWearableObservation(service, System.currentTimeMillis(), identity.id),
             ))
         }
         val callback: (String) -> Unit = { message ->

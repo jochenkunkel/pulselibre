@@ -96,35 +96,169 @@ internal object ActivityBackup {
         }
     }
 
+    private val COMPLETENESS = setOf("COMPLETE", "PARTIAL")
+    private val MIGRATION_STATUS = setOf("PENDING", "RUNNING", "COMPLETE", "FAILED")
+    private val MIGRATION_PHASE = setOf("TRACKS", "BANDS", "PREFS", "DONE")
+
+    private fun JSONObject.requirePresent(key: String) {
+        require(has(key)) { "Pflichtfeld fehlt im Aktivitätsbackup: $key" }
+    }
+
+    private fun JSONObject.requireString(key: String): String {
+        requirePresent(key)
+        val value = get(key)
+        require(value is String) { "Ungültiges Textfeld im Aktivitätsbackup: $key" }
+        return value
+    }
+
+    private fun JSONObject.requireNullableString(key: String): String? {
+        requirePresent(key)
+        if (isNull(key)) return null
+        val value = get(key)
+        require(value is String) { "Ungültiges Textfeld im Aktivitätsbackup: $key" }
+        return value
+    }
+
+    private fun JSONObject.requireNumber(key: String): Number {
+        requirePresent(key)
+        val value = get(key)
+        require(value is Number) { "Ungültiges Zahlenfeld im Aktivitätsbackup: $key" }
+        return value
+    }
+
+    private fun JSONObject.requireLong(key: String): Long {
+        val number = requireNumber(key)
+        require(number is Byte || number is Short || number is Int || number is Long) {
+            "Ungültiges Ganzzahlfeld im Aktivitätsbackup: $key"
+        }
+        return number.toLong()
+    }
+
+    private fun JSONObject.requireNullableLong(key: String): Long? {
+        requirePresent(key)
+        return if (isNull(key)) null else requireLong(key)
+    }
+
+    private fun JSONObject.requireInt(key: String): Int {
+        val number = requireNumber(key)
+        require(number is Byte || number is Short || number is Int || number is Long) {
+            "Ungültiges Ganzzahlfeld im Aktivitätsbackup: $key"
+        }
+        val value = number.toLong()
+        require(value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+            "Ungültiges Ganzzahlfeld im Aktivitätsbackup: $key"
+        }
+        return value.toInt()
+    }
+
+    private fun JSONObject.requireNullableInt(key: String): Int? {
+        requirePresent(key)
+        return if (isNull(key)) null else requireInt(key)
+    }
+
+    private fun JSONObject.requireDouble(key: String): Double {
+        val value = requireNumber(key).toDouble()
+        require(value.isFinite()) { "Ungültiges Zahlenfeld im Aktivitätsbackup: $key" }
+        return value
+    }
+
+    private fun JSONObject.requireNullableDouble(key: String): Double? {
+        requirePresent(key)
+        return if (isNull(key)) null else requireDouble(key)
+    }
+
+    private fun JSONObject.requireBoolean(key: String): Boolean {
+        requirePresent(key)
+        val value = get(key)
+        require(value is Boolean) { "Ungültiges Wahrheitswertfeld im Aktivitätsbackup: $key" }
+        return value
+    }
+
+    private fun JSONObject.requireSha256OrNull(key: String): String? = requireNullableString(key)
+
     fun parse(line: String): JSONObject {
         val o = JSONObject(line)
         when (val kind = o.getString("kind")) {
             "band" -> {
-                val key = o.getString("activity_key")
+                val key = o.requireString("activity_key")
                 require(BAND_KEY.matches(key)) { "Ungültige Aktivitätskennung im Backup" }
-                require(o.getLong("start_ms") >= 0 && o.getDouble("duration_s").let { it.isFinite() && it > 0.0 } &&
-                    o.getLong("end_ms") >= o.getLong("start_ms")) { "Ungültige Bandaktivität im Backup" }
-                require(o.getString("extras_json").let { runCatching { JSONObject(it) }.isSuccess }) { "Ungültige Aktivitätsmetadaten" }
-                require(o.optString("completeness") in setOf("COMPLETE", "PARTIAL")) { "Ungültiger Vollständigkeitsstatus" }
+                o.requireNullableString("legacy_key")
+                val start = o.requireLong("start_ms"); require(start >= 0) { "Ungültige Bandaktivität im Backup" }
+                val duration = o.requireDouble("duration_s"); require(duration > 0.0) { "Ungültige Bandaktivität im Backup" }
+                val end = o.requireLong("end_ms"); require(end >= start) { "Ungültige Bandaktivität im Backup" }
+                o.requireNullableDouble("avg_hr")
+                o.requireNullableDouble("max_hr")
+                o.requireNullableDouble("calories")
+                o.requireNullableInt("sport")
+                o.requireNullableDouble("distance_m")
+                o.requireNullableDouble("timer_s")
+                o.requireNullableDouble("avg_speed_mps")
+                o.requireNullableDouble("training_effect")
+                o.requireNullableDouble("moving_s")
+                require(runCatching { JSONObject(o.requireString("extras_json")) }.isSuccess) { "Ungültige Aktivitätsmetadaten" }
+                o.requireString("source_device")
+                o.requireString("source_record")
+                o.requireSha256OrNull("source_sha256")
+                val completeness = o.requireString("completeness")
+                require(completeness in COMPLETENESS) { "Ungültiger Vollständigkeitsstatus" }
+                o.requireNullableString("completeness_reason")
+                require(o.requireLong("updated_at_ms") >= 0) { "Ungültiger Aktualisierungszeitpunkt im Backup" }
             }
             "series" -> {
-                require(MAX_KEY.matches(o.getString("activity")) && MAX_KEY.matches(o.getString("metric")) &&
-                    o.getDouble("v").isFinite() && o.getLong("t") >= 0) { "Ungültige Aktivitätszeitreihe im Backup" }
+                require(MAX_KEY.matches(o.requireString("activity")) && MAX_KEY.matches(o.requireString("metric")))
+                o.requireString("unit")
+                require(o.requireLong("t") >= 0) { "Ungültige Aktivitätszeitreihe im Backup" }
+                o.requireDouble("v")
+                o.requireString("source")
+                o.requireNullableString("quality")
+                o.requireString("device")
+                o.requireString("sample")
+                o.requireSha256OrNull("sha")
+                o.requireString("origin")
             }
-            "lap" -> require(MAX_KEY.matches(o.getString("activity")) && MAX_KEY.matches(o.getString("metric")) &&
-                o.getDouble("v").isFinite() && o.getLong("t") >= 0) { "Ungültige Aktivitätsrunde im Backup" }
+            "lap" -> {
+                require(MAX_KEY.matches(o.requireString("activity")) && MAX_KEY.matches(o.requireString("metric")))
+                require(o.requireLong("t") >= 0) { "Ungültige Aktivitätsrunde im Backup" }
+                o.requireDouble("v")
+                o.requireString("device")
+                o.requireSha256OrNull("sha")
+            }
             "track" -> {
-                require(o.getLong("id") > 0 && TRACK_KEY.matches(o.getString("key")) && o.getLong("start") >= 0) { "Ungültige Aktivitätsspur im Backup" }
-                require(o.isNull("end") || o.getLong("end") >= o.getLong("start")) { "Ungültiges Spurende im Backup" }
+                val id = o.requireLong("id"); require(id > 0) { "Ungültige Aktivitätsspur im Backup" }
+                require(TRACK_KEY.matches(o.requireString("key"))) { "Ungültige Aktivitätsspur im Backup" }
+                val start = o.requireLong("start"); require(start >= 0) { "Ungültige Aktivitätsspur im Backup" }
+                val end = o.requireNullableLong("end")
+                require(end == null || end >= start) { "Ungültiges Spurende im Backup" }
+                o.requireNullableString("label")
+                require(o.requireLong("updated") >= 0) { "Ungültiger Aktualisierungszeitpunkt im Backup" }
             }
             "point" -> {
-                val lat = o.getDouble("lat"); val lon = o.getDouble("lon")
-                require(o.getLong("track") > 0 && o.getLong("t") >= 0 && lat.isFinite() && lon.isFinite() &&
-                    lat in -90.0..90.0 && lon in -180.0..180.0) { "Ungültiger Spurpunkt im Backup" }
-                for (k in listOf("acc", "alt", "spd", "brg")) if (!o.isNull(k)) require(o.getDouble(k).isFinite()) { "Ungültiger Spurwert im Backup" }
+                val track = o.requireLong("track"); val t = o.requireLong("t")
+                val lat = o.requireDouble("lat"); val lon = o.requireDouble("lon")
+                require(track > 0 && t >= 0 && lat in -90.0..90.0 && lon in -180.0..180.0) { "Ungültiger Spurpunkt im Backup" }
+                o.requireString("prov")
+                for (k in listOf("acc", "alt", "spd", "brg")) o.requireNullableDouble(k)
             }
-            "pref" -> require(MAX_KEY.matches(o.getString("key"))) { "Ungültige Aktivitätseinstellung im Backup" }
-            "state" -> require(o.getString("status") in setOf("PENDING", "RUNNING", "COMPLETE", "FAILED")) { "Ungültiger Aktivitätsmigrationsstatus" }
+            "pref" -> {
+                require(MAX_KEY.matches(o.requireString("key"))) { "Ungültige Aktivitätseinstellung im Backup" }
+                o.requireNullableInt("sport")
+                o.requireBoolean("hidden")
+                o.requireNullableString("saved")
+                o.requireNullableString("places")
+                o.requireNullableString("multi")
+            }
+            "state" -> {
+                require(o.requireString("status") in MIGRATION_STATUS) { "Ungültiger Aktivitätsmigrationsstatus" }
+                require(o.requireString("phase") in MIGRATION_PHASE) { "Ungültige Aktivitätsmigrationsphase" }
+                o.requireLong("track_start")
+                o.requireLong("track_id")
+                o.requireLong("band_start")
+                o.requireString("band_key")
+                require(o.requireInt("bands") >= 0 && o.requireInt("tracks") >= 0) { "Ungültiger Migrationszähler" }
+                o.requireNullableString("error")
+                o.requireNullableString("signature")
+                require(o.requireLong("updated") >= 0) { "Ungültiger Aktualisierungszeitpunkt im Backup" }
+            }
             else -> throw IllegalArgumentException("Unbekannter Aktivitätsbackupeintrag: $kind")
         }
         return o

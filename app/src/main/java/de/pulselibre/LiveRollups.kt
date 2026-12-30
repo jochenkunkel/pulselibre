@@ -361,14 +361,16 @@ object LiveRollups {
         val cursor = db.rawQuery("SELECT value FROM unified_state WHERE key = 'live_event_id'", null)
             .use { if (it.moveToFirst()) it.getString(0).toLongOrNull() ?: 0L else 0L }
         val from = if (previous > 0) previous else firstLiveDay(db, zone) ?: cutoff
-        val missingDays = daysWithoutRollups(db, zone, from, cutoff)
-        val bad = if (policy == null) verify(db, zone, from, cutoff, nowMs)
+        val hasRange = cutoff > from
+        val missingDays = if (hasRange) daysWithoutRollups(db, zone, from, cutoff) else 0
+        val bad = if (!hasRange) emptyList()
+            else if (policy == null) verify(db, zone, from, cutoff, nowMs)
             else verifyActive(db, zone, from, cutoff, policy, nowMs)
         val permanent = policy?.let { p ->
             p[Resolution.DAY]?.let { it.enabled && it.keepFor == null } == true
         } ?: true
         var fineBad = emptyList<String>()
-        if (policy != null) {
+        if (policy != null && hasRange) {
             for (tier in listOf(Resolution.FIVE_MINUTES, Resolution.FIFTEEN_MINUTES)) {
                 val rule = policy[tier]
                 if (rule?.enabled == true) {

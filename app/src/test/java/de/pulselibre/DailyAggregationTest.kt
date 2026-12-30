@@ -37,6 +37,18 @@ class DailyAggregationTest {
         assertEquals(2, g.size)
     }
 
+
+    @Test fun nonFiniteValuesAreIgnoredAndMissingDaysRemainMissing() {
+        val day = java.time.Instant.parse("2026-12-25T08:00:00Z")
+        val grouped = DailyAggregation.group(
+            listOf(day to 54.0, day.plusSeconds(60) to Double.NaN, day.plusSeconds(120) to 58.0),
+            java.time.ZoneId.of("UTC"), steps = false,
+        )
+        assertEquals(56.0, grouped.getValue(LocalDate.of(2026, 12, 25)), 0.0)
+        assertEquals(1, grouped.size)
+        assertFalse(grouped.containsKey(LocalDate.of(2026, 12, 24)))
+    }
+
     @Test fun dailyValueReaderUsesTypedCompleteLocalDayWindowAndExistingCounterRule() {
         val zone = java.time.ZoneId.of("Europe/Berlin")
         val firstDay = LocalDate.of(2026, 11, 18)

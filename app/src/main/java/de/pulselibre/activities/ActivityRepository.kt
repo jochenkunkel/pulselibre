@@ -375,6 +375,20 @@ internal object ActivityMigration {
     private const val PHASE_BANDS = "BANDS"
     private const val PHASE_PREFS = "PREFS"
     private const val PHASE_DONE = "DONE"
+    private const val SIGNATURE_VERSION = "v2"
+    private const val EMPTY_TRACK_SIGNATURE = "s=0:0:0.0:0.0,p=0:0.0:0.0:0.0"
+    private const val LEGACY_REASON = "legacy_without_fit_provenance"
+    private const val AMBIGUOUS_SUFFIX = "+ambiguous_series"
+    private val ATTRIBUTABLE_SERIES_METRICS = listOf(
+        "bpm", "heart_rate", "spo2", "spo2_percent", "steps", "active_calories", "calories",
+        "total_calories", "speed", "distance", "active_time", "cadence", "power", "altitude",
+        "stress", "respiration", "hrv", "rr_ms"
+    )
+    private val ATTRIBUTABLE_SERIES_SQL = ATTRIBUTABLE_SERIES_METRICS.joinToString(",") { "'$it'" }
+    private fun attributablePredicate(alias: String = ""): String {
+        val p = if (alias.isBlank()) "" else "$alias."
+        return "(${p}metric LIKE 'activity\\_%' ESCAPE '\\' OR ${p}metric LIKE 'lap\\_%' ESCAPE '\\' OR ${p}metric IN ($ATTRIBUTABLE_SERIES_SQL))"
+    }
 
     fun state(db: SQLiteDatabase): ActivityMigrationInfo {
         val has = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(ActivityDatabase.STATE))
@@ -442,7 +456,8 @@ internal object ActivityMigration {
             return "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
                 ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
         }
-        val trackData = if (!track.isFile) "track:absent" else {
+        // Absent and empty track stores are the same source state; opening the helper must not change the signature.
+        val trackData = if (!track.isFile) EMPTY_TRACK_SIGNATURE else {
             val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
                 try { raw.use { computeTrack(it) } } catch (_: Exception) {
@@ -458,14 +473,14 @@ internal object ActivityMigration {
                 db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
             } catch (_: Exception) { "-" }
             val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                FROM observations WHERE metric LIKE 'activity\_%' ESCAPE '\' OR metric LIKE 'lap\_%' ESCAPE '\'""")
-            val bandProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(u.value),0)
-                FROM observations a JOIN unified_measurements u
-                  ON u.origin='band' AND u.device_id=a.device_id AND u.display_duplicate=0
-                 AND u.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                 AND u.measured_at_ms >= a.measured_at_ms
-                 AND u.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
-                WHERE a.metric='activity_duration' AND a.value>0""")
+                FROM observations WHERE ${attributablePredicate()}""")
+            val hasUnified = try {
+                db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
+                    .use { it.moveToFirst() }
+            } catch (_: Exception) { false }
+            val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
+            else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
+                FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
             val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
                 FROM observations a JOIN observations o
                   ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
@@ -481,7 +496,7 @@ internal object ActivityMigration {
                 q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
                     "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
             }
-            return listOf("a=$activityObs", "u=$bandProfile", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
+            return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
         }
         val mainSig = if (!main.isFile) "main:absent" else {
             val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
@@ -493,7 +508,7 @@ internal object ActivityMigration {
                 try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
             }
         }
-        return "$mainSig|$trackData"
+        return "$SIGNATURE_VERSION:$mainSig|$trackData"
     }
 
     fun migrateAll(context: Context, maxBatches: Int = 10000): ActivityMigrationInfo {
@@ -522,7 +537,7 @@ internal object ActivityMigration {
                 markStale(context)
                 state = readState(db)
             }
-            var signature = state.signature ?: legacySignature(context)
+            var signature = state.signature?.takeIf { it.startsWith("$SIGNATURE_VERSION:") } ?: legacySignature(context)
             var phase = if (state.phase == PHASE_DONE) PHASE_TRACKS else state.phase
             var trackStart = state.trackStart
             var trackId = state.trackId
@@ -536,67 +551,81 @@ internal object ActivityMigration {
             while (budget > 0 && phase != PHASE_DONE) {
                 when (phase) {
                     PHASE_TRACKS -> {
-                        val (tracks, more) = PositionTrackStore(context).use { store ->
-                            val remaining = store.sessions()
-                                .sortedWith(compareBy<PositionSession> { it.startMs }.thenBy { it.id })
-                                .filter { it.startMs > trackStart || (it.startMs == trackStart && it.id > trackId) }
-                            val selected = remaining.take(budget)
-                            selected.map { it to store.points(it.id) } to (remaining.size > selected.size)
-                        }
-                        CirqaDatabase(context).use { main ->
-                            val mainDb = main.writableDatabase
-                            db.beginTransaction()
+                        // Do not create an empty position store merely because it did not exist before migration.
+                        if (!context.getDatabasePath(PositionTrackStore.NAME).isFile) {
+                            phase = PHASE_BANDS
+                            updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                        } else {
+                            val (tracks, more) = PositionTrackStore(context).use { store ->
+                                val remaining = store.sessions()
+                                    .sortedWith(compareBy<PositionSession> { it.startMs }.thenBy { it.id })
+                                    .filter { it.startMs > trackStart || (it.startMs == trackStart && it.id > trackId) }
+                                val selected = remaining.take(budget)
+                                selected.map { it to store.points(it.id) } to (remaining.size > selected.size)
+                            }
+                            val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+                            val mainHelper = if (mainPath.isFile) CirqaDatabase(context) else null
                             try {
-                                for ((session, points) in tracks) {
-                                    db.putOrThrow(ActivityDatabase.TRACKS) {
-                                        put("track_id", session.id); put("track_key", ActivityKeys.trackKey(session.startMs))
-                                        put("start_ms", session.startMs); put("end_ms", session.endMs); put("label", session.label)
-                                        put("updated_at_ms", System.currentTimeMillis())
-                                    }
-                                    for (p in points) {
-                                        db.putOrThrow(ActivityDatabase.POINTS) {
-                                            put("track_id", session.id); put("time_ms", p.timeMs); put("provider", p.provider ?: "")
-                                            put("lat", p.latitude); put("lon", p.longitude)
-                                            put("accuracy_m", p.accuracyMeters?.toDouble()); put("altitude_m", p.altitudeMeters)
-                                            put("speed_mps", p.speedMps?.toDouble()); put("bearing_deg", p.bearingDeg?.toDouble())
+                                val mainDb = mainHelper?.writableDatabase
+                                db.beginTransaction()
+                                try {
+                                    for ((session, points) in tracks) {
+                                        db.putOrThrow(ActivityDatabase.TRACKS) {
+                                            put("track_id", session.id); put("track_key", ActivityKeys.trackKey(session.startMs))
+                                            put("start_ms", session.startMs); put("end_ms", session.endMs); put("label", session.label)
+                                            put("updated_at_ms", System.currentTimeMillis())
                                         }
+                                        for (p in points) {
+                                            db.putOrThrow(ActivityDatabase.POINTS) {
+                                                put("track_id", session.id); put("time_ms", p.timeMs); put("provider", p.provider ?: "")
+                                                put("lat", p.latitude); put("lon", p.longitude)
+                                                put("accuracy_m", p.accuracyMeters?.toDouble()); put("altitude_m", p.altitudeMeters)
+                                                put("speed_mps", p.speedMps?.toDouble()); put("bearing_deg", p.bearingDeg?.toDouble())
+                                            }
+                                        }
+                                        if (mainDb != null) migrateTrackHealth(mainDb, db, session, points)
+                                        tracksMigrated++
                                     }
-                                    migrateTrackHealth(mainDb, db, session, points)
-                                    tracksMigrated++
-                                }
-                                if (tracks.isNotEmpty()) {
-                                    trackStart = tracks.last().first.startMs; trackId = tracks.last().first.id
-                                }
-                                if (!more) { phase = PHASE_BANDS }
-                                updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
-                                db.setTransactionSuccessful()
-                            } finally { db.endTransaction() }
+                                    if (tracks.isNotEmpty()) {
+                                        trackStart = tracks.last().first.startMs; trackId = tracks.last().first.id
+                                    }
+                                    if (!more) { phase = PHASE_BANDS }
+                                    updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                                    db.setTransactionSuccessful()
+                                } finally { db.endTransaction() }
+                            } finally { mainHelper?.close() }
+                            budget -= tracks.size
+                            if (tracks.isEmpty() && phase == PHASE_TRACKS) { phase = PHASE_BANDS }
                         }
-                        budget -= tracks.size
-                        if (tracks.isEmpty() && phase == PHASE_TRACKS) { phase = PHASE_BANDS }
                     }
                     PHASE_BANDS -> {
-                        val remaining = legacyBands(context).filter {
+                        val allBands = legacyBandsIfPresent(context)
+                        val remaining = allBands.filter {
                             it.startMs > bandStart || (it.startMs == bandStart && it.sessionKey > bandKey)
                         }
                         val bands = remaining.take(budget)
-                        CirqaDatabase(context).use { main ->
-                            val mainDb = main.writableDatabase
-                            db.beginTransaction()
-                            try {
-                                for (session in bands) migrateSession(mainDb, db, session)
-                                if (bands.isNotEmpty()) {
-                                    bandStart = bands.last().startMs; bandKey = bands.last().sessionKey
-                                }
-                                bandsMigrated += bands.size
-                                val more = remaining.size > bands.size
-                                if (!more) { phase = PHASE_PREFS }
-                                updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
-                                db.setTransactionSuccessful()
-                            } finally { db.endTransaction() }
+                        if (bands.isEmpty() && remaining.isEmpty()) {
+                            phase = PHASE_PREFS
+                            updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                        } else {
+                            CirqaDatabase(context).use { main ->
+                                val mainDb = main.writableDatabase
+                                db.beginTransaction()
+                                try {
+                                    for (session in bands) migrateSession(mainDb, db, session, allBands)
+                                    if (bands.isNotEmpty()) {
+                                        bandStart = bands.last().startMs; bandKey = bands.last().sessionKey
+                                    }
+                                    bandsMigrated += bands.size
+                                    val more = remaining.size > bands.size
+                                    if (!more) { phase = PHASE_PREFS }
+                                    updateState(db, STATUS_RUNNING, phase, trackStart, trackId, bandStart, bandKey, bandsMigrated, tracksMigrated, null, signature)
+                                    db.setTransactionSuccessful()
+                                } finally { db.endTransaction() }
+                            }
+                            budget -= bands.size
+                            if (bands.isEmpty() && phase == PHASE_BANDS) phase = PHASE_PREFS
                         }
-                        budget -= bands.size
-                        if (bands.isEmpty() && phase == PHASE_BANDS) phase = PHASE_PREFS
                     }
                     PHASE_PREFS -> {
                         db.beginTransaction()
@@ -674,10 +703,15 @@ internal object ActivityMigration {
                 .sortedWith(compareBy<BandSession> { it.startMs }.thenBy { it.sessionKey })
         }
 
-    private fun migrateSession(main: SQLiteDatabase, target: SQLiteDatabase, session: BandSession) {
+    private fun legacyBandsIfPresent(context: Context): List<BandSession> =
+        if (!context.getDatabasePath(CirqaDatabase.DATABASE_NAME).isFile) emptyList() else legacyBands(context)
+
+    private fun migrateSession(main: SQLiteDatabase, target: SQLiteDatabase, session: BandSession,
+                               allSessions: List<BandSession>) {
         val extrasJson = JSONObject().apply { session.extras.forEach { (k, v) -> put(k, v) } }.toString()
         val sourceSha = session.sourceSha256
         val complete = sourceSha != null && session.sourceDeviceId.isNotBlank() && session.sourceRecordId.isNotBlank()
+        var ambiguous = false
         target.putOrThrow(ActivityDatabase.BAND) {
             put("activity_key", session.sessionKey); put("legacy_key", session.legacyKey)
             put("start_ms", session.startMs); put("duration_s", session.durationSeconds); put("end_ms", session.endMs)
@@ -688,7 +722,7 @@ internal object ActivityMigration {
             put("source_device", session.sourceDeviceId); put("source_record", session.sourceRecordId)
             put("source_sha256", sourceSha)
             put("completeness", if (complete) "COMPLETE" else "PARTIAL")
-            put("completeness_reason", if (complete) null else "legacy_without_fit_provenance")
+            put("completeness_reason", if (complete) null else LEGACY_REASON)
             put("updated_at_ms", System.currentTimeMillis())
         }
 
@@ -710,6 +744,12 @@ internal object ActivityMigration {
             }
         }
 
+        fun overlappingAt(time: Long): Boolean = allSessions.any { other ->
+            other.sessionKey != session.sessionKey &&
+                other.sourceDeviceId == session.sourceDeviceId &&
+                time >= other.startMs && time <= other.endMs
+        }
+
         if (sourceSha != null) {
             main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
                 FROM observations o JOIN fit_observation_provenance p
@@ -721,28 +761,89 @@ internal object ActivityMigration {
             }
         } else {
             val device = session.sourceDeviceId
+            // Session summary values belong to the exact start/device group of this session.
             main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
                 FROM observations o LEFT JOIN fit_observation_provenance p
                   ON p.device_id=o.device_id AND p.metric=o.metric AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
-                WHERE (?='' OR o.device_id=?) AND o.measured_at_ms>=? AND o.measured_at_ms<=?
-                  AND (o.metric LIKE 'activity\_%' ESCAPE '\' OR o.metric LIKE 'lap\_%' ESCAPE '\'
-                       OR o.metric IN ('bpm','heart_rate','spo2','spo2_percent'))""",
-                arrayOf(device, device, session.startMs.toString(), session.endMs.toString())).use { c ->
+                WHERE o.device_id=? AND o.measured_at_ms=? AND p.sample_id IS NULL
+                  AND o.metric LIKE 'activity\_%' ESCAPE '\' ORDER BY o.metric,o.sample_id""",
+                arrayOf(device, session.startMs.toString())).use { c ->
                 while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
                     c.getLong(3), c.getDouble(4), "OBSERVATION", c.getString(6), c.getString(5) ?: "", null, "observation")
+            }
+            // Laps inside the session window plus a small end slack (BandLaps.END_SLACK_MS).
+            main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
+                FROM observations o LEFT JOIN fit_observation_provenance p
+                  ON p.device_id=o.device_id AND p.metric=o.metric AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
+                WHERE o.device_id=? AND o.measured_at_ms>=? AND o.measured_at_ms<=? AND p.sample_id IS NULL
+                  AND o.metric LIKE 'lap\_%' ESCAPE '\' ORDER BY o.measured_at_ms,o.metric,o.sample_id""",
+                arrayOf(device, session.startMs.toString(), (session.endMs + BandLaps.END_SLACK_MS).toString())).use { c ->
+                while (c.moveToNext()) {
+                    val time = c.getLong(3)
+                    if (overlappingAt(time)) {
+                        ambiguous = true
+                        continue
+                    }
+                    insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                        time, c.getDouble(4), "OBSERVATION", c.getString(6), c.getString(5) ?: "", null, "observation")
+                }
+            }
+            // Attributable observation series without FIT provenance, exact device and activity window only.
+            main.rawQuery("""SELECT o.device_id,o.metric,o.unit,o.measured_at_ms,o.value,o.sample_id,p.quality
+                FROM observations o LEFT JOIN fit_observation_provenance p
+                  ON p.device_id=o.device_id AND p.metric=o.metric AND p.measured_at_ms=o.measured_at_ms AND p.sample_id=o.sample_id
+                WHERE o.device_id=? AND o.measured_at_ms>=? AND o.measured_at_ms<=? AND p.sample_id IS NULL
+                  AND o.metric IN ($ATTRIBUTABLE_SERIES_SQL) ORDER BY o.measured_at_ms,o.metric,o.sample_id""",
+                arrayOf(device, session.startMs.toString(), session.endMs.toString())).use { c ->
+                while (c.moveToNext()) {
+                    val time = c.getLong(3)
+                    if (overlappingAt(time)) {
+                        ambiguous = true
+                        continue
+                    }
+                    insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                        time, c.getDouble(4), "OBSERVATION", c.getString(6), c.getString(5) ?: "", null, "observation")
+                }
             }
         }
         if (session.sourceDeviceId.isNotBlank()) {
             try {
-                main.rawQuery("""SELECT device_id,metric,unit,measured_at_ms,value,sample_id FROM unified_measurements
-                    WHERE origin='band' AND device_id=? AND display_duplicate=0
-                      AND metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                      AND measured_at_ms>=? AND measured_at_ms<=? ORDER BY measured_at_ms""",
+                main.rawQuery("""SELECT u.device_id,u.metric,u.unit,u.measured_at_ms,u.value,u.sample_id,
+                        p.quality,p.source_sha256
+                    FROM unified_measurements u
+                    LEFT JOIN fit_observation_provenance p
+                      ON p.sample_id=u.sample_id AND p.device_id=u.device_id
+                     AND p.metric=u.metric AND p.measured_at_ms=u.measured_at_ms
+                    WHERE u.origin='band' AND u.device_id=? AND u.display_duplicate=0
+                      AND u.measured_at_ms>=? AND u.measured_at_ms<=?
+                      AND u.metric IN ($ATTRIBUTABLE_SERIES_SQL)
+                    ORDER BY u.measured_at_ms,u.metric,u.sample_id""",
                     arrayOf(session.sourceDeviceId, session.startMs.toString(), session.endMs.toString())).use { c ->
-                    while (c.moveToNext()) insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
-                        c.getLong(3), c.getDouble(4), "BAND", null, c.getString(5) ?: "", null, "unified_band")
+                    while (c.moveToNext()) {
+                        val time = c.getLong(3)
+                        val provenanceSha = if (c.isNull(7)) null else c.getString(7)
+                        if (sourceSha != null) {
+                            if (provenanceSha != null && provenanceSha != sourceSha) continue
+                            if (provenanceSha == null && overlappingAt(time)) {
+                                ambiguous = true
+                                continue
+                            }
+                        } else {
+                            if (provenanceSha != null) continue
+                            if (overlappingAt(time)) {
+                                ambiguous = true
+                                continue
+                            }
+                        }
+                        insertSeries(c.getString(0), c.getString(1), c.getString(2) ?: "",
+                            time, c.getDouble(4), "BAND", null, c.getString(5) ?: "", null, "unified_band")
+                    }
                 }
             } catch (_: SQLiteException) { /* restored/legacy store without the projection table */ }
+        }
+        if (ambiguous && !complete) {
+            target.execSQL("UPDATE ${ActivityDatabase.BAND} SET completeness_reason=? WHERE activity_key=?",
+                arrayOf<Any>(LEGACY_REASON + AMBIGUOUS_SUFFIX, session.sessionKey))
         }
     }
 
