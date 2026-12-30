@@ -34,7 +34,7 @@ Runden im Sitzungsfenster inklusive 5 s Endtoleranz. Fremde Geräte, fremde Prov
 außerhalb des Fensters werden nie übernommen. Überlappt eine Legacy-Zeitreihe mehrere Sitzungen desselben
 Geräts, wird sie nicht einer der beiden zugeschlagen; die betroffenen Sitzungen tragen den Zusatz
 `ambiguous_series` im `completeness_reason` und bleiben als `PARTIAL` sichtbar. Die Quelldaten bleiben
-unverändert. Ein wiederholbarer Nachtrag erfolgt über die versionierte Legacysignatur (`v2`): bereits
+unverändert. Ein wiederholbarer Nachtrag erfolgt über die versionierte Legacysignatur (`v4`): bereits
 migrierte Archive mit alter Signatur werden idempotent per Upsert ergänzt, soweit Quelldaten noch
 vorhanden sind; gelöschte Quellen werden weder erfunden noch aus dem Archiv entfernt.
 
@@ -65,9 +65,8 @@ Status und Ehrlichkeit:
 4. Spätere Importe/Korrekturen: Die Legacysignatur umfasst Aktivitäts-/Runden-/Serienwerte in
    `observations` und `unified_measurements` (`band`), FIT-Provenienz, Gesundheitswerte in
    Aktivitätsfenstern und GPS-Spuren (inkl. Gesundheitsfenster). Eine nicht existierende und eine leere
-   `position_tracks.db` sind dieselbe Signatur (`s=0:0:0.0:0.0,p=0:0.0:0.0:0.0`); die Migration legt
-   keine leere Track-Datenbank an, sodass der erste Load nach erfolgreicher Migration keinen unnötigen
-   Neuaufbau auslöst. Echte spätere Track-/Quelldatenänderungen ändern die Signatur weiterhin. Ändert
+   `position_tracks.db` liefern dieselbe leere Track-Signatur; die Migration legt keine leere Track-Datenbank
+   an, sodass der erste Load nach erfolgreicher Migration keinen unnötigen Neuaufbau auslöst. Echte spätere Track-/Quelldatenänderungen ändern die Signatur weiterhin. Ändert
    sie sich, wird begrenzt synchronisiert; währenddessen bleiben bereits gesicherte Einträge sichtbar und
    neue/geänderte Legacy-Einträge werden ergänzt. Nach Hauptdatenbereinigung bleiben archivierte
    Aktivitäten mit allen gesicherten Reihen/Punkten lesbar.
@@ -126,77 +125,55 @@ Archiv-Serien unter `archive-*` mit `heart_rate`, isolierter API-35-Emulator, wa
 
 Die Messung ist synthetisch und keine Aussage über ein reales Gerät oder Produktionsbestände.
 
-### Cache-Korrektheit und Quellensignatur v3
+### Cache-Korrektheit und geordnete Quellensignatur v4
 
 Der Signatur-Cache ist an eigene `OPEN_READONLY`-Verbindungen für Haupt- und Track-DB gebunden und beobachtet
 deren SQLite `PRAGMA data_version`. Diese Verbindungen können nicht schreiben; `data_version` ändert sich für sie
 bei Commits anderer Verbindungen (App-Helper, rohe Writer, Restore/Reset-Transaktionen), nicht durch eigene
-Schreibversuche (die abgelehnt werden). Rollback und uncommittete Transaktionen ändern die Version nicht und
-bleiben bis zum Commit unsichtbar. Dateiersetzung/-neuerstellung wird über `fileKey` und eine neue Generation
-erkannt; fehlende Dateien werden als `absent`, beschädigte/geschlossene Monitore über den direkten Fallback
-(`legacySignatureDirect`) behandelt. LRU-Eviction schließt Monitore fehlertolerant; ein Fehler in einer
-Monitor-Abfrage wird nicht als Teil-Signatur gecacht, sondern wirft in den Fallback.
+Schreibversuche. Rollback und uncommittete Transaktionen ändern die Version nicht. Dateiersetzung/-neuerstellung
+wird über `fileKey` und Generation erkannt; In-Place-Überschreibungen derselben Datei zusätzlich über
+Größe/Änderungszeit und einen Best-Effort-Inhalts-Fingerprint (FNV-1a vollständig ≤1 MB, sonst drei 64-KB-Proben).
+Ein gezielt präpariertes Überschreiben, das Größe/Mtime und die geprüften Bereiche unverändert lässt, bleibt
+außerhalb dieser Best-Effort-Erkennung. LRU-Eviction schließt Monitore fehlertolerant; Fehler in
+Monitor-Abfragen werden nicht als Teil-Signatur gecacht, sondern lösen den direkten Fallback aus.
 
-Die Quellensignatur (`v3`) erfasst zusätzlich zu den bisherigen Aggregaten Zeitstempel-Min/Max/Summe,
-Profil-Zeitfenster, Track-Punktfelder (Genauigkeit, Höhe, Geschwindigkeit, Peilung, Provider-Länge) und
-Provenienz-Quellenzahl. Änderungen an Haupt-, Track- und Unified-Datenquellen (späte Importe, Korrekturen,
-Löschungen), Restore/Reset und Dateiersetzung müssen nach dem Commit beim nächsten Laden sichtbar sein; Tests
-prüfen erwartete Inhalte statt Cache-Zähler. Eine einmalige Abweichung alter `v2`-Stände löst den bestehenden,
-datenerhaltenden Stale-/Resync-Pfad aus (Archive werden nur upserted).
+Die frühere kommutative Aggregatsignatur (`v3`) war gegen Swaps/gegenläufige Änderungen blind (Werte-Tausch,
+Zeitstempel-Tausch, gleich lange Provider-/Label-Texte, Metrik-/Einheitenwechsel, Dateiaustausch mit kollidierender
+Quelle). `v4` ersetzt sie durch einen **geordneten SHA-256-Inhalts-Hash** über alle archivrelevanten Quellzeilen
+und -felder in fester Table-Scan-Reihenfolge (length-framed: Observation-Felder, Unified-Band-Felder,
+FIT-Provenienz, Track-Sessions und alle Track-Punktfelder inkl. Provider). Kein Schema-/Trigger-/Durability-Eingriff;
+die Signatur steht weiterhin in der bestehenden State-Spalte. Alte `v3`-Stände lösen den bestehenden
+datenerhaltenden Resync aus (Archive werden per Upsert ergänzt).
 
-Zusätzlich zum SQLite-`fileKey`/Generationswechsel erkennt der Monitor In-Place-Überschreibungen derselben
-Datei (gleicher Pfad/Inode, z. B. Copy-Over) über Größe/Änderungszeit und einen schnellen Inhalts-Fingerprint
-(vollständiger FNV-1a-Hash für Dateien ≤ 1 MB, sonst drei 64-KB-Proben Anfang/Mitte/Ende). Das schließt die
-reproduzierte Lücke „gleicher Pfad/Inode, andere DB-Datei“; ein gezielt präpariertes Überschreiben, das Größe,
-Zeitstempel und die geprüften Bereiche unverändert lässt, bleibt außerhalb dieser Best-Effort-Erkennung.
+Archiv-Abgleich: Track-Punkte werden für Zeitstempel, die in der Quelle weiterhin vorkommen, vor dem Einfügen
+ersetzt (Provider-/Koordinatenkorrektur), während Punkte an in der Quelle fehlenden Zeitstempeln als gesichertes
+Archiv erhalten bleiben. BAND-Zusammenfassungen werden beim Resync aktualisiert; `activity_series`/`laps` bleiben
+wie dokumentiert upsert-only, sodass eine Metrik-/Einheitenänderung die BAND-Felder und die neue Serie aktualisiert,
+die alte Serie aber als gesichertes Archiv erhalten bleibt.
 
-#### Bekannte Grenze der Aggregatsignatur (Entscheidung erforderlich)
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 20 Tests) prüfen Anzeige, Archiv und
+Backup/Export nach Werte-/Zeitstempel-Tausch, gleich langen Provider-/Label-Änderungen, Metrik-/Einheitenwechsel
+sowie Dateiaustausch/Copy-Over. Die fünf Kollisionstests schlagen auf dem `v3`-Ausgangsstand fehl
+(Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4` (Lauf `52771479976`, XML
+20/0/0/0, Artefakt `18249819331`).
 
-Die v3-Signatur ist bewusst eine kommutative Aggregat-/Prüfsumme, kein kryptographischer Vollhash. Auf
-synthetischen Fixtures reproduziert (Probe-Lauf `52735008606`, XML 14/0/0/0, Artefakt `18235590092`):
-
-- **Werte-Tausch in einer Transaktion** (z. B. `activity_calories` 120 ↔ 240 zwischen zwei Aktivitäten):
-  `data_version`/Cache erkennen den Commit, die v3-Signatur bleibt gleich; `ActivityRepository.load` liefert
-  weiter die alten Archivwerte 120/240 statt der Quelle 240/120. Kein anderer Invalidierer greift; sichtbar in
-  Aktivitätsliste, `ActivityBackup` und Backup-Export.
-- **Zeitstempel-Tausch in einer Transaktion** zwischen zwei Aktivitäten: Signatur gleich; Archivstartzeiten
-  bleiben alt (Quelle bereits getauscht); sichtbar in Sortierung/Zeitfenstern/Export.
-- **Gleich lange Provider-Texte oder Track-Label** (`gps-aa` ↔ `gps-bb`, `Alpha` → `Bravo`): Signatur gleich;
-  archivierte/exportierte Provider bzw. Track-Label bleiben alt.
-- **Metrik-/Einheitenfeldänderung** (`activity_calories`/`kcal` → `activity_distance`/`m`) ohne
-  Aggregatänderung: Signatur gleich; Archiv zeigt weiter `calories=120`, obwohl die Quelle keine
-  Kalorienzeile mehr hat.
-- **Haupt-DB-Austausch am selben Pfad** (atomarer Dateirename, gleiche Dateipfade) mit einer Quelle, deren
-  aggregierte Signatur gleich ist: Dateiwechsel wird erkannt, Signatur bleibt gleich; das alte Aktivitätsarchiv
-  bleibt erhalten und passt nicht mehr zur neuen Quelle.
-- **In-Place-Copy-Over am selben Pfad/Inode**: Vor dem Inhalts-Fingerprint wurde die Dateiänderung gar nicht
-  erkannt (alte Inhalte blieben); mit dem Fingerprint wird sie erkannt, bei kollidierender Quelle bleibt aber
-  dasselbe Signaturproblem.
-- **Restore (v23)**: `DatabaseBackup.restore` schreibt das Aktivitätsarchiv über `ActivityBackup.restore`
-  unabhängig von der Signatur neu (bzw. leert es bei Altbackups für die Migration); der wiederhergestellte
-  Archivinhalt passt zur wiederhergestellten Quelle (Probe: 120/240 nach Restore korrekt). Dieser Mechanismus
-  ist wirksam, deckt aber keine normalen Quellkorrekturen ab.
-
-Vollständige Änderungserkennung ist mit einer festen Menge kommutativer SQL-Aggregate nicht erreichbar
-(Swaps/gegenläufige Änderungen erhalten Summen, Summenquadrate, Min/Max und Längen). Optionen zur Entscheidung:
-(A) dokumentierte Aggregatgrenze akzeptieren (nur vertrauenswürdige Schreibpfade, die entweder die Signatur
-mitändern oder ein Resync erzwingen), (B) geordneter Zeilen-Content-Hash (Kotlin-Streaming oder SQLite-Hash)
-mit höheren Kaltkosten und häufigerer Neuberechnung bei Live-Commits, oder (C) persistenter Änderungszähler/
-Trigger auf den Quelldaten (Schema-/Durability-Änderung, gesonderte Freigabe nötig).
-
-Die gebundene Profilabfrage (`activity_key IN (...)`, Chunks zu 400) ist für 0, 1, 400, 401 und viele Bänder sowie
-fremde, fehlende und mehrdeutige Quellen (mehrere Geräte am selben Start, `unified_band`-Vorrang vor Observation)
-getestet. `ActivitySourceSignatureCacheInstrumentedTest` deckt außerdem Commit/Rollback/ungespeicherte Transaktionen,
-parallele Writer/Loads, Haupt-/Track-DB-Neuerstellung, Backup/Restore/Reset, späte Importe, Korrekturen, Löschungen,
-LRU-Eviction, geschlossene Monitor-Verbindungen mit Fallback sowie die Skalenstufen 0/20k/100k/300k ab.
-
-Synthetische Skalenmessung (`ACTIVITY_SCALE`, 30 Aktivitäten/30 Tracks/600 Punkte, API-35, 3 Warmups + 11
-alternierende Stichproben; 0/20k/100k/300k zusätzliche Haupt-DB-Beobachtungen + Provenienz, mit Inhalts-
-Fingerprint): Kalt-Signatur `6,983/21,106/57,386/160,336 ms`, warme Signatur `1,525/1,199/1,187/1,162 ms`,
-Activity-Liste+Punkte `10,603/10,128/9,140/8,773 ms` Median gegenüber Legacy-Liste+Punkte
-`40,564/37,547/64,487/141,508 ms` Median; Streuung (SD) der DB-Messung `1,284/1,958/0,558/0,551 ms` (Max
-`14,348/15,733/10,410/9,873 ms`). Lauf `52739859110` (Artefakt `18236964045`, XML 14/0/0/0, Head `9b106d06`).
-Die Werte sind synthetisch und keine Aussage über reale Geräte oder die ~2,9-GB-Produktionsdatenbank.
+Kostenvergleich (API-35, synthetisch, 30 Aktivitäten/30 Tracks/600 Punkte; Kalt-/Warm-Signatur und
+Activity-Liste+Punkte, 3 Warmups + 11 alternierende Samples):
+- **Option A (data_version → Zwangs-Resync, nicht implementiert):** der gemessene Resync-Pfad kostet als
+  Proxy `67,9 ms / 666,4 ms / 5,1 s / 45,6 s` bei 0/20k/100k/300k Zusatzbeobachtungen (Lauf `52765599743` bzw.
+  `52771479976`) und würde bei jedem Live-Commit sowie beim Prozessstart anfallen; wegen dieser Kosten verworfen.
+- **Option B (`v4`-Content-Hash, implementiert):** Kalt-Signatur `6,4 ms / 157,9 ms / 1.014,3 ms / 4.487,5 ms`
+  bei 0/20k/100k/300k Zusatzbeobachtungen (gleiche Fixture), warme Signatur `1,013 / 0,727 / 0,699 / 0,714 ms`;
+  Activity-Liste+Punkte Median `7,613 / 6,426 / 5,809 / 6,433 ms` (SD `0,448 / 2,163 / 1,597 / 1,607`) gegenüber
+  Legacy `26,324 / 26,003 / 49,050 / 114,363 ms` (p95 `30,120 / 33,100 / 65,220 / 128,310`). Lauf `52771479976`.
+- **Live-Last (20k Zusatzbeobachtungen + Provenienz, paralleler `CirqaLocalLog`-Writer):** warme Signatur
+  `0,673 ms`; Rehash nach Live-Commit `159,4 ms`; drei Activity-Loads `[11,1; 166,4; 207,1] ms`; 22 Live-Appends
+  persistiert, Median `4,2 ms`, Max `8,7 ms` – Live-Writes werden durch den Read-Snapshot-Hash nicht blockiert.
+- Grenze: Kalt-Hash und Rehash sind linear in der Zeilenzahl und damit bei großen Beständen teuer (300k-Zusatz-
+  fixture ~4,5 s kalt); die ~2,9-GB-Produktionsdatenbank und S25-Hardware wurden nicht gemessen. Wenn sub-sekündige
+  Kalt-/Live-Kosten bei 2,9 GB gefordert sind, wäre Option C (persistenter Änderungszähler/Trigger, Schema-/
+  Durability-Änderung) eine gesonderte Owner-Entscheidung; Option B ist die kleinste korrekte Lösung ohne Schema-
+  oder Trigger-Änderung.
 
 ## Grenzen
 
