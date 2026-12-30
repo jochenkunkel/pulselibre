@@ -456,6 +456,27 @@ internal object ActivityMigration {
         val mainHash: String
     )
 
+    internal data class VerificationEvent(
+        val trigger: String,
+        val mainHashed: Boolean,
+        val trackHashed: Boolean,
+        val mainHashMs: Long,
+        val trackHashMs: Long,
+        val eventsMaxId: Long,
+        val obsMaxRowId: Long,
+        val provMaxRowId: Long,
+        val schemaVersion: Long,
+        val pending: Boolean,
+        val timestampMs: Long = System.currentTimeMillis(),
+    )
+
+    internal object VerificationProbe {
+        @Volatile internal var listener: ((VerificationEvent) -> Unit)? = null
+        internal fun emit(event: VerificationEvent) {
+            try { listener?.invoke(event) } catch (_: Exception) { }
+        }
+    }
+
     /**
      * Read-only source connections used only to observe SQLite's per-connection data_version. The version changes
      * whenever another connection commits to that database, so repeated Activity list/signature checks become cheap
@@ -567,6 +588,11 @@ internal object ActivityMigration {
         }
 
         fun drop(file: File) = drop(file.absolutePath)
+
+        fun clear() {
+            entries.values.forEach { closeQuietly(it.connection) }
+            entries.clear()
+        }
 
         private fun drop(path: String) {
             entries.remove(path)?.connection?.let(::closeQuietly)
@@ -757,10 +783,19 @@ internal object ActivityMigration {
         val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
         val cached = signatureCache[cacheKey]
         val mainHash = if (cached != null && cached.mainToken == mainSnapshot.token) cached.mainHash
-        else if (mainSnapshot.token == "absent") hashMain(null)
-        else try {
+        else if (mainSnapshot.token == "absent") {
+            val t0 = System.nanoTime()
+            val h = hashMain(null)
+            VerificationProbe.emit(VerificationEvent("legacy_rehash", true, false,
+                (System.nanoTime() - t0) / 1_000_000L, 0L, -1L, -1L, -1L, -1L, false))
+            h
+        } else try {
             val connection = checkNotNull(mainSnapshot.connection)
-            hashWithSnapshot(connection) { hashMain(connection) }
+            val t0 = System.nanoTime()
+            val h = hashWithSnapshot(connection) { hashMain(connection) }
+            VerificationProbe.emit(VerificationEvent("legacy_rehash", true, false,
+                (System.nanoTime() - t0) / 1_000_000L, 0L, -1L, -1L, -1L, -1L, false))
+            h
         } catch (_: Exception) {
             sourceMonitor.drop(main)
             return legacySignatureDirect(context)
@@ -769,7 +804,11 @@ internal object ActivityMigration {
         else if (trackSnapshot.token == "absent") hashTrack(null)
         else try {
             val connection = checkNotNull(trackSnapshot.connection)
-            hashWithSnapshot(connection) { hashTrack(connection) }
+            val t0 = System.nanoTime()
+            val h = hashWithSnapshot(connection) { hashTrack(connection) }
+            VerificationProbe.emit(VerificationEvent("legacy_track", false, true, 0L,
+                (System.nanoTime() - t0) / 1_000_000L, -1L, -1L, -1L, -1L, false))
+            h
         } catch (_: Exception) {
             sourceMonitor.drop(track)
             return legacySignatureDirect(context)
@@ -778,9 +817,17 @@ internal object ActivityMigration {
         return "$SIGNATURE_VERSION:$mainHash|$trackHash"
     }
 
+    internal fun resetCachesForTest() {
+        synchronized(this) {
+            sourceMonitor.clear()
+            signatureCache.clear()
+        }
+    }
+
     private fun legacySignatureDirect(context: Context): String {
         val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
         val track = context.getDatabasePath(PositionTrackStore.NAME)
+        val mainStart = System.nanoTime()
         val mainHash = if (!main.isFile) hashMain(null) else {
             val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
@@ -791,6 +838,8 @@ internal object ActivityMigration {
                 try { CirqaDatabase(context).use { hashMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
             }
         }
+        val mainMs = (System.nanoTime() - mainStart) / 1_000_000L
+        VerificationProbe.emit(VerificationEvent("legacy_direct", true, false, mainMs, 0L, -1L, -1L, -1L, -1L, false))
         val trackHash = if (!track.isFile) hashTrack(null) else {
             val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
             if (raw != null) {
