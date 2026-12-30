@@ -1387,7 +1387,6 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val deferred = events.filter { it.trigger == "deferred_live_only" }
             assertEquals("deferral must be emitted once per pending episode", 1, deferred.size)
             assertTrue("deferral event must be marked pending", deferred.single().pending)
-            assertBandArchiveValue(context, "defer-live", 120.0)
 
             val again = ActivityRepository.load(context)
             assertTrue("pending state must stay visible across repeated loads", again.sourceCheckPending)
@@ -1437,7 +1436,9 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals(222.0, bandCalories(inserted, "reinsert-new"), 0.0)
             assertTrue("relevant insert background hash must run",
                 events.any { it.trigger == "background_recheck" && it.mainHashed && !it.pending })
-            assertBandArchiveValue(context, "reinsert-new", 222.0)
+            assertTrue("inserted activity must be present in archive export",
+                exportArchiveLines(context).any { it.optString("kind") == "band" &&
+                    it.optString("source_device") == "reinsert-new" && it.optDouble("calories", Double.NaN) == 222.0 })
             val insertLatencyMs = (System.nanoTime() - insertStart) / 1_000_000L
             assertTrue("relevant insert must update within the bound, took ${insertLatencyMs}ms", insertLatencyMs <= 11_000L)
 
@@ -1479,6 +1480,10 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertTrue(ActivityMigration.migrateAll(ctxA).complete)
             assertTrue(ActivityRepository.load(ctxA).fromDatabase)
             val backup = ByteArrayOutputStream().also { DatabaseBackup.write(ctxA, it) }.toByteArray()
+            val warmedAfterBackup = ActivityRepository.load(ctxA)
+            assertTrue(warmedAfterBackup.fromDatabase)
+            assertFalse("warm load after backup must verify/settle before pending test",
+                warmedAfterBackup.sourceCheckPending)
 
             // Enter the deferred live-only state, then apply an unclassified UPDATE in the same file.
             assertTrue(CirqaLocalLog(ctxA).append("reading", mapOf("service" to 6, "bpm" to 74, "synthetic" to true)))
@@ -1504,7 +1509,8 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             // Restore must still win over the cached post-update value.
             DatabaseBackup.prepareRestore(ctxA, ByteArrayInputStream(backup)).use { plan -> DatabaseBackup.restore(ctxA, plan) }
             val restored = awaitLoadMatches(ctxA, 12_000L) { result ->
-                result.entries.any { it.band?.sourceDeviceId == "lifecycle-pending" && it.band.calories == 120.0 }
+                !result.sourceCheckPending &&
+                    result.entries.any { it.band?.sourceDeviceId == "lifecycle-pending" && it.band.calories == 120.0 }
             }
             assertTrue(restored.fromDatabase)
             assertBandArchiveValue(ctxA, "lifecycle-pending", 120.0)

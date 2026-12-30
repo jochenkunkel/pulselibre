@@ -447,16 +447,23 @@ internal object ActivityMigration {
     }
 
     fun markStale(context: Context) {
+        activityStaleWrite(context, legacySignature(context))
+    }
+
+    private fun activityStaleWrite(context: Context, signature: String) {
         ActivityDatabase(context).use { helper ->
             val db = helper.writableDatabase
             db.beginTransaction()
             try {
-                val signature = legacySignature(context)
-                db.execSQL("INSERT OR REPLACE INTO ${ActivityDatabase.STATE}(id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms) VALUES(1,'PENDING','TRACKS',-1,-1,-1,'',0,0,NULL,?,?)",
-                    arrayOf<Any>(signature, System.currentTimeMillis()))
+                markStaleWithSignature(db, signature)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
+    }
+
+    private fun markStaleWithSignature(db: SQLiteDatabase, signature: String) {
+        db.execSQL("INSERT OR REPLACE INTO ${ActivityDatabase.STATE}(id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms) VALUES(1,'PENDING','TRACKS',-1,-1,-1,'',0,0,NULL,?,?)",
+            arrayOf<Any>(signature, System.currentTimeMillis()))
     }
 
     internal enum class SourceFreshness { FRESH, PENDING, STALE }
@@ -844,12 +851,15 @@ internal object ActivityMigration {
     private fun tokenGeneration(token: String): Long? = token.substringBefore(':').toLongOrNull()
     private fun tokenVersion(token: String): Long? = token.substringAfter(':').toLongOrNull()
 
-    private fun hashMainSnapshot(connection: SQLiteDatabase, token: String, trigger: String): MainHashResult {
+    private fun hashMainSnapshot(connection: SQLiteDatabase, generation: Long, trigger: String): MainHashResult {
         val start = System.nanoTime()
-        val generation = tokenGeneration(token) ?: 0L
-        val version = tokenVersion(token) ?: -1L
+        var token = "$generation:-1"
         var probe: MainProbe? = null
         val hash = withReadSnapshot(connection) {
+            // Read the version inside the same read snapshot as the hash and row markers so a concurrent
+            // commit can never pair a newer snapshot with an older token (or vice versa).
+            val version = pragmaLong(connection, "data_version")
+            token = "$generation:$version"
             probe = readMainProbe(connection, generation, version)
             hashMain(connection)
         }
@@ -913,7 +923,8 @@ internal object ActivityMigration {
             ))
         } else try {
             val connection = checkNotNull(mainSnapshot.connection)
-            val result = hashMainSnapshot(connection, mainToken, trigger)
+            val generation = tokenGeneration(mainToken) ?: 0L
+            val result = hashMainSnapshot(connection, generation, trigger)
             mainHash = result.hash
             mainProbe = result.probe
             mainDuration = result.durationMs
@@ -990,11 +1001,10 @@ internal object ActivityMigration {
             val probe = try {
                 withReadSnapshot(mainSnapshot.connection) {
                     val version = pragmaLong(mainSnapshot.connection, "data_version")
-                    if ("$generation:$version" != mainSnapshot.token) null
-                    else readMainProbe(mainSnapshot.connection, generation, version)
+                    readMainProbe(mainSnapshot.connection, generation, version)
                 }
             } catch (_: Exception) { null }
-            if (probe != null && probe.token == mainSnapshot.token &&
+            if (probe != null && probe.token != cached.mainToken &&
                 cached.mainEventsMaxId >= 0L &&
                 probe.eventsMaxId > cached.mainEventsMaxId &&
                 probe.schemaVersion == cached.mainSchemaVersion) {
@@ -1082,7 +1092,7 @@ internal object ActivityMigration {
                     mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
                     provMaxRowId = -1L, schemaVersion = -1L, pending = false,
                 ))
-                migrateAll(context)
+                migrateAllWithSignature(context, signature)
             }
             succeeded = true
         } catch (_: Throwable) {
@@ -1168,18 +1178,38 @@ internal object ActivityMigration {
     fun migrateBatch(context: Context, maxItems: Int = 64): ActivityMigrationInfo =
         synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems) }
 
-    private fun migrateBatchLocked(context: Context, maxItems: Int): ActivityMigrationInfo {
+    private fun migrateBatchWithSignature(context: Context, maxItems: Int, signature: String?): ActivityMigrationInfo =
+        synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems, signature) }
+
+    private fun migrateAllWithSignature(context: Context, signature: String): ActivityMigrationInfo {
+        var info = status(context)
+        var n = 0
+        while (n < 10000) {
+            info = migrateBatchWithSignature(context, 64, if (n == 0) signature else null)
+            if (info.complete || info.failed) return info
+            n++
+        }
+        return info
+    }
+
+    private fun migrateBatchLocked(context: Context, maxItems: Int, trustedSignature: String? = null): ActivityMigrationInfo {
         require(maxItems > 0)
         val helper = ActivityDatabase(context)
         val db = helper.writableDatabase
         try {
             var state = readState(db)
             if (state.status == STATUS_COMPLETE) {
-                if (!isStale(context)) return status(context)
-                markStale(context)
+                if (trustedSignature == null) {
+                    if (!isStale(context)) return status(context)
+                    markStale(context)
+                } else {
+                    markStaleWithSignature(db, trustedSignature)
+                }
                 state = readState(db)
             }
-            var signature = state.signature?.takeIf { it.startsWith("$SIGNATURE_VERSION:") } ?: legacySignature(context)
+            var signature = trustedSignature
+                ?: state.signature?.takeIf { it.startsWith("$SIGNATURE_VERSION:") }
+                ?: legacySignature(context)
             var phase = if (state.phase == PHASE_DONE) PHASE_TRACKS else state.phase
             var trackStart = state.trackStart
             var trackId = state.trackId
