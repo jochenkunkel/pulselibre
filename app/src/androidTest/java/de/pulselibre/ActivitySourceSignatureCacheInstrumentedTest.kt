@@ -25,6 +25,7 @@ import java.util.zip.ZipInputStream
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1229,6 +1230,108 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertBandArchiveValue(ctxC, "copy-swap-b", 500.0)
         } finally {
             ctxA.cleanup(); ctxB.cleanup(); ctxC.cleanup(); ctxD.cleanup()
+        }
+    }
+
+    @Test
+    fun liveCommitsInvalidateCacheAndMeasureRehashCostWithoutBlockingLiveWrites() {
+        val context = isolated()
+        try {
+            val base = 1_832_000_000_000L
+            repeat(30) { i ->
+                val start = base + i * 3_600_000L
+                addBand(context, "live-scale-$i", start, 100.0 + i)
+                addTrack(context, start + 10_000L, start + 1_000_000L, points = 20)
+            }
+            val bulk = 20_000
+            val bulkSha = "d".repeat(64)
+            CirqaDatabase(context).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                val w = helper.writableDatabase
+                w.beginTransaction()
+                try {
+                    w.execSQL(
+                        "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                        arrayOf<Any>(bulkSha, 4096, "verified_fit/$bulkSha.fit", base, "test-decoder", "test-profile")
+                    )
+                    var offset = 0
+                    while (offset < bulk) {
+                        val count = minOf(5_000, bulk - offset)
+                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                            INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                            SELECT 'live-bulk','heart_rate', 1000000 + (i * 1000) + $offset, 70.0, 'bpm', 'live-bulk-' || ($offset + i) FROM seq""")
+                        w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $count)
+                            INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                            SELECT 'live-bulk-' || ($offset + i),'live-bulk','heart_rate', 1000000 + (i * 1000) + $offset, '$bulkSha', i, 20, 3, 'PROFILE_VALID', 'test' FROM seq""")
+                        offset += count
+                    }
+                    w.setTransactionSuccessful()
+                } finally {
+                    w.endTransaction()
+                }
+            }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+
+            val log = CirqaLocalLog(context)
+            val warmTimes = ArrayList<Long>()
+            repeat(3) {
+                val t0 = System.nanoTime(); assertTrue(ActivityMigration.legacySignature(context).startsWith("v4:")); warmTimes += System.nanoTime() - t0
+            }
+            assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 71, "synthetic" to true)))
+            val rehashStart = System.nanoTime()
+            val rehashed = ActivityMigration.legacySignature(context)
+            val rehashNs = System.nanoTime() - rehashStart
+            assertTrue(rehashed.startsWith("v4:"))
+
+            val stop = AtomicBoolean(false)
+            val failure = AtomicReference<Throwable?>()
+            val appended = AtomicInteger(0)
+            val appendNs = ArrayList<Long>()
+            val writer = Thread {
+                try {
+                    val liveLog = CirqaLocalLog(context)
+                    var i = 0
+                    while (!stop.get() && i < 30) {
+                        val t0 = System.nanoTime()
+                        if (liveLog.append("reading", mapOf("service" to 6, "bpm" to 70 + i % 20, "synthetic" to true, "live" to i))) {
+                            appendNs += System.nanoTime() - t0
+                            appended.incrementAndGet()
+                        }
+                        i++
+                        Thread.sleep(15)
+                    }
+                } catch (t: Throwable) {
+                    failure.set(t)
+                }
+            }
+            writer.start()
+            val loadTimes = ArrayList<Long>()
+            repeat(3) {
+                val t0 = System.nanoTime()
+                val loaded = ActivityRepository.load(context)
+                loadTimes += System.nanoTime() - t0
+                assertTrue(loaded.fromDatabase)
+                Thread.sleep(20)
+            }
+            stop.set(true)
+            writer.join(10_000)
+            assertFalse("live writer must finish", writer.isAlive)
+            assertTrue("live writer failed: ${failure.get()}", failure.get() == null)
+            assertTrue("live writes must persist during Activity rehash", appended.get() > 0)
+            CirqaDatabase(context).use { db ->
+                assertTrue("all live rows must persist",
+                    db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE kind='reading'") >= appended.get().toLong())
+            }
+            fun ms(ns: Long) = "%.3f".format(java.util.Locale.ROOT, ns / 1_000_000.0)
+            println(
+                "ACTIVITY_HASH_LIVE extraObservations=$bulk extraProvenance=$bulk warmSignatureMedianMs=${ms(warmTimes.sorted()[warmTimes.size / 2])} " +
+                    "rehashAfterLiveCommitMs=${ms(rehashNs)} loadTimesMs=${loadTimes.map { ms(it) }} " +
+                    "liveAppends=${appended.get()} liveAppendMedianMs=${ms(appendNs.sorted().let { if (it.isEmpty()) 0L else it[it.size / 2] })} " +
+                    "liveAppendMaxMs=${ms(appendNs.maxOrNull() ?: 0L)} scope=synthetic_no_hardware"
+            )
+        } finally {
+            context.cleanup()
         }
     }
 }
