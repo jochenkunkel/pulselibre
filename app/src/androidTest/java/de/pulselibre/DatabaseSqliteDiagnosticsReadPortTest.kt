@@ -33,7 +33,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-missing-").toFile()
         try {
-            val data = DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, root)).read()
+            val data = DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, root)).read(null)
             assertEquals("Datenbank nicht lesbar", data.integrity)
             assertTrue(data.tableCounts.isEmpty())
             assertEquals(0L, data.databaseBytes)
@@ -65,7 +65,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 ))
             }
 
-            val data = DatabaseSqliteDiagnosticsReadPort(context).read()
+            val data = DatabaseSqliteDiagnosticsReadPort(context).read(null)
 
             assertEquals("ok", data.integrity)
             assertEquals(1L, data.tableCounts["events"])
@@ -112,7 +112,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             }
             val before = dbFile.readBytes()
 
-            val data = DatabaseSqliteDiagnosticsReadPort(context).read()
+            val data = DatabaseSqliteDiagnosticsReadPort(context).read(null)
 
             assertEquals("ok", data.integrity)
             assertEquals(1L, data.tableCounts["fit_sources"])
@@ -141,7 +141,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT)")
             }
 
-            val data = DatabaseSqliteDiagnosticsReadPort(context).read()
+            val data = DatabaseSqliteDiagnosticsReadPort(context).read(null)
 
             assertEquals("ok", data.integrity)
             assertEquals(0L, data.tableCounts["fit_sources"])
@@ -168,7 +168,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 context,
                 nowMs = 1_800_000_000_000L,
                 databaseReadTimeoutMs = 150L,
-                databaseRead = {
+                databaseRead = { _ ->
                     calls.set(calls.get() + 1)
                     entered.countDown()
                     release.await(10, TimeUnit.SECONDS)
@@ -190,7 +190,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 context,
                 nowMs = 1_800_000_000_001L,
                 databaseReadTimeoutMs = 150L,
-                databaseRead = { DatabaseDiagnosticsData(integrity = "ok") },
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
             )
             val secondMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - secondStarted)
             assertTrue("second export must not queue behind stuck database read, took ${secondMs}ms", secondMs < 1_000L)
@@ -209,7 +209,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                     context,
                     nowMs = 1_800_000_000_002L,
                     databaseReadTimeoutMs = 150L,
-                    databaseRead = { DatabaseDiagnosticsData(integrity = "ok") },
+                    databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
                 )
                 idle = probe.dbIntegrity == "ok"
                 if (!idle) Thread.sleep(10)
@@ -320,7 +320,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                     }
                     Log.i(PROBE_TAG, "cursor_iteration afterCancelMs=${SystemClock.elapsedRealtime() - t0} $outcome")
                 } finally {
-                    runCatching { cursor.close() }
+                    try { cursor.close() } catch (_: Exception) { }
                 }
             } finally {
                 db.close()
@@ -369,6 +369,247 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test fun readPortCancellationBeforeStartAfterOpenAndAfterCompletionReturnsHonestStates() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-states-").toFile()
+        val missingRoot = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-missing-").toFile()
+        try {
+            val context = IsolatedContext(base, root)
+            createSmallDiagnosticDatabase(root)
+
+            val cancelledBefore = CancellationSignal()
+            cancelledBefore.cancel()
+            cancelledBefore.cancel() // idempotent double cancel
+            assertCancelled(DatabaseSqliteDiagnosticsReadPort(context).read(cancelledBefore))
+
+            // Cancellation wins before a missing file is opened or classified as unreadable.
+            val missingSignal = CancellationSignal()
+            missingSignal.cancel()
+            assertCancelled(DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, missingRoot)).read(missingSignal))
+
+            // A signal cancelled while the native connection path is being resolved must be observed
+            // immediately after open, before any query starts; open itself is not cancellable.
+            val afterOpenSignal = CancellationSignal()
+            val cancellingPathContext = object : ContextWrapper(base) {
+                override fun getFilesDir(): File = root
+                override fun getDatabasePath(name: String): File {
+                    afterOpenSignal.cancel()
+                    return File(root, name)
+                }
+            }
+            assertCancelled(DatabaseSqliteDiagnosticsReadPort(cancellingPathContext).read(afterOpenSignal))
+
+            val normalSignal = CancellationSignal()
+            val normal = DatabaseSqliteDiagnosticsReadPort(context).read(normalSignal)
+            assertEquals("ok", normal.integrity)
+            assertEquals(1L, normal.tableCounts["observations"])
+            assertTrue(normal.databaseAvailable)
+            // Cancelling after normal completion cannot mutate the already returned complete result.
+            normalSignal.cancel()
+            assertEquals("ok", normal.integrity)
+            assertEquals(1L, normal.tableCounts["observations"])
+        } finally {
+            root.deleteRecursively()
+            missingRoot.deleteRecursively()
+        }
+    }
+
+    @Test fun collectorTimeoutCancelsSignalKeepsBusyUntilTaskEndsAndRecovers() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-timeout-").toFile()
+        val context = IsolatedContext(base, root)
+        val prefs = base.getSharedPreferences(RecorderLiveQueueDiagnosticsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val release = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val taskReturned = CountDownLatch(1)
+        val cancelObserved = CountDownLatch(1)
+        val signalSeen = AtomicReference<CancellationSignal?>(null)
+        val workerInterrupted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val generation = "cancellation-snapshot-generation"
+        try {
+            prefs.edit().clear().commit()
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, generation, BoundedLiveWriteQueue(capacity = 4).snapshot(), null)
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, generation, BoundedLiveWriteQueue(capacity = 4).snapshot(), clean = true, storePhases = null,
+            )
+
+            val started = SystemClock.elapsedRealtime()
+            val timedOut = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_000L,
+                databaseReadTimeoutMs = 120L,
+                databaseRead = { signal ->
+                    calls.incrementAndGet()
+                    signalSeen.set(signal)
+                    signal.setOnCancelListener { cancelObserved.countDown() }
+                    entered.countDown()
+                    try {
+                        release.await(10, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        workerInterrupted.set(true)
+                    } finally {
+                        taskReturned.countDown()
+                    }
+                    DatabaseDiagnosticsData(integrity = "ok")
+                },
+            )
+            val elapsed = SystemClock.elapsedRealtime() - started
+            assertTrue("entered slow read", entered.await(1, TimeUnit.SECONDS))
+            assertTrue("timeout export must stay bounded, took ${elapsed}ms", elapsed < 1_000L)
+            assertTrue("timeout is visible and not classified as corruption: ${timedOut.dbIntegrity}",
+                timedOut.dbIntegrity.contains("Zeitbudget") && !timedOut.dbIntegrity.contains("nicht lesbar"))
+            assertTrue("signal must be cancelled on timeout", cancelObserved.await(1, TimeUnit.SECONDS))
+            assertTrue("per-request signal is canceled", signalSeen.get()?.isCanceled == true)
+            assertFalse("worker thread must not be interrupted", workerInterrupted.get())
+            assertNotNull("recorder snapshot must survive database timeout", timedOut.recorderQueue)
+            assertTrue("completed recorder generation stays visible",
+                timedOut.recorderQueue!!.contains("id=${RecorderLiveQueueDiagnosticsStore.fingerprint(generation)}"))
+
+            // While the canceled task is still blocked in the real worker, repeated exports must not queue another read.
+            repeat(3) { attempt ->
+                val startedRepeat = SystemClock.elapsedRealtime()
+                val repeated = DiagnosticsCollector.collect(
+                    context,
+                    nowMs = 1_800_000_000_001L + attempt,
+                    databaseReadTimeoutMs = 80L,
+                    databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "must-not-run") },
+                )
+                assertTrue("repeat export must stay bounded", SystemClock.elapsedRealtime() - startedRepeat < 1_000L)
+                assertTrue("repeat ${attempt + 1} must report busy/previous check: ${repeated.dbIntegrity}",
+                    repeated.dbIntegrity.contains("vorherige Prüfung") || repeated.dbIntegrity.contains("Zeitbudget"))
+                assertEquals("no second database task may start during cancellation", 1, calls.get())
+            }
+
+            release.countDown()
+            assertTrue("task must end after barrier release", taskReturned.await(2, TimeUnit.SECONDS))
+            awaitDiagnosticWorkerIdle(context)
+            val recovered = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_010L,
+                databaseReadTimeoutMs = 500L,
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
+            )
+            assertEquals("worker accepts a new request only after the real task ended", "ok", recovered.dbIntegrity)
+            assertEquals(2, calls.get())
+        } finally {
+            release.countDown()
+            taskReturned.await(2, TimeUnit.SECONDS)
+            awaitDiagnosticWorkerIdle(context)
+            prefs.edit().clear().commit()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun readPortReleasesConnectionAndWalSnapshotAfterCancelAndNormalRead() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-wal-").toFile()
+        val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+        val writer = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            val mode = writer.rawQuery("PRAGMA journal_mode=WAL", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else "unknown"
+            }
+            assertEquals("wal", mode.lowercase())
+            writer.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)")
+            writer.execSQL("CREATE TABLE fit_sources(source_sha256 TEXT)")
+            writer.execSQL(
+                "CREATE TABLE fit_observation_provenance(sample_id TEXT, device_id TEXT, metric TEXT, " +
+                    "measured_at_ms INTEGER, source_sha256 TEXT)"
+            )
+            writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',1000,'s1')")
+            writer.execSQL("INSERT INTO fit_sources VALUES('${"a".repeat(64)}')")
+            val baselineFds = openDatabaseDescriptors(dbFile)
+
+            val pathRoot = root
+            val signal = CancellationSignal()
+            val cancellingContext = object : ContextWrapper(base) {
+                override fun getFilesDir(): File = pathRoot
+                override fun getDatabasePath(name: String): File {
+                    signal.cancel()
+                    return File(pathRoot, name)
+                }
+            }
+            assertCancelled(DatabaseSqliteDiagnosticsReadPort(cancellingContext).read(signal))
+            assertEquals("read-only connection must be closed after cancel", baselineFds, openDatabaseDescriptors(dbFile))
+            assertCheckpointSucceeds(writer)
+
+            writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',2000,'s2')")
+            val normal = DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, root)).read(CancellationSignal())
+            assertEquals("ok", normal.integrity)
+            assertEquals(2L, normal.tableCounts["observations"])
+            assertEquals("read-only connection must be closed after completion", baselineFds, openDatabaseDescriptors(dbFile))
+            assertCheckpointSucceeds(writer)
+        } finally {
+            writer.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun createSmallDiagnosticDatabase(root: File) {
+        val context = IsolatedContext(ApplicationProvider.getApplicationContext(), root)
+        CirqaDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) " +
+                "VALUES('d','heart_rate',1000,70,'bpm','sample-1')")
+            db.execSQL("INSERT INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) " +
+                "VALUES('${"a".repeat(64)}','1','fit/a.fit','1000','1','1')")
+            assertTrue(helper.insertLine(
+                """{"schema":1,"type":"reading","received_at_utc":"2026-12-22T12:00:00Z","service":6,"bpm":70}"""
+            ))
+        }
+    }
+
+    private fun assertCancelled(data: DatabaseDiagnosticsData) {
+        assertEquals(DATABASE_DIAGNOSTICS_CANCELLED, data.integrity)
+        assertTrue(data.tableCounts.isEmpty())
+        assertEquals(0L, data.databaseBytes)
+        assertTrue(data.sampleIds.isEmpty())
+        assertTrue(data.sourceHashes.isEmpty())
+        assertFalse(data.databaseAvailable)
+        assertFalse(data.sourceHashesAvailable)
+        assertNull(data.fitReferenceAnomalies)
+    }
+
+    private fun openDatabaseDescriptors(dbFile: File): Int {
+        val fdDir = File("/proc/self/fd")
+        val descriptors = fdDir.listFiles() ?: return -1
+        val targets = setOf(
+            dbFile.canonicalPath,
+            File(dbFile.path + "-wal").canonicalPath,
+            File(dbFile.path + "-shm").canonicalPath,
+        )
+        return descriptors.count { fd ->
+            try { fd.canonicalPath in targets } catch (_: Exception) { false }
+        }
+    }
+
+    private fun assertCheckpointSucceeds(writer: SQLiteDatabase) {
+        writer.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+            assertTrue("wal_checkpoint returned a row", cursor.moveToFirst())
+            val busy = cursor.getInt(0)
+            val logFrames = cursor.getInt(1)
+            val checkpointed = cursor.getInt(2)
+            assertEquals("no read-only snapshot may keep WAL checkpoint busy", 0, busy)
+            assertEquals("all WAL frames must be checkpointed after the read connection closed", logFrames, checkpointed)
+        }
+    }
+
+    private fun awaitDiagnosticWorkerIdle(context: Context) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline) {
+            val probe = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_020L,
+                databaseReadTimeoutMs = 150L,
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
+            )
+            if (probe.dbIntegrity == "ok") return
+            Thread.sleep(10)
+        }
+        throw AssertionError("diagnostic database worker did not return to idle")
     }
 
     private companion object {
