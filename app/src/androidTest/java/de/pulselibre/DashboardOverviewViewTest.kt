@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -725,6 +726,232 @@ class DashboardOverviewViewTest {
                 if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
                 if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
             }.commit()
+        }
+    }
+
+    @Test fun reusedSleepTileRefreshesAssessmentAndNightStatsWhenNightsStayEqual() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        var view: DashboardOverviewView? = null
+        try {
+            SleepCardCache.invalidate()
+            val t0 = System.currentTimeMillis() - 8L * 3_600_000L
+            val night = SleepStages.Night(listOf(
+                SleepStages.Event(t0, 1, ProjectionOrigin.BAND_FIT),
+                SleepStages.Event(t0 + 1_800_000L, 2, ProjectionOrigin.BAND_FIT),
+                SleepStages.Event(t0 + 3_600_000L, 3, ProjectionOrigin.BAND_FIT),
+            ))
+            val nights = listOf(night)
+            val assessment80 = BandSleepAssessment.Night(
+                startMs = t0, endMs = t0 + 3_600_000L, score = 80, quality = 75,
+                durationScore = 80, deepScore = 70, lightScore = 80, remScore = 75, awakeScore = 80,
+                awakenings = 6, avgStress = 20.0, restlessMoments = 3,
+            )
+            val assessment95 = assessment80.copy(score = 95, quality = 90)
+            val stats50 = NightStatsCore.Stats(50.0, null, null, null, null, null, null)
+            val stats60 = stats50.copy(avgHeartRate = 60.0)
+            val version = SleepCardCache.snapshot().version
+            assertEquals(true, SleepCardCache.publish(
+                version, nights to System.currentTimeMillis(), listOf(assessment80), mapOf(t0 to stats50),
+            ))
+            val rendered = DashboardOverviewView(ctx, SleepStageReadPort { emptyList() })
+            view = rendered
+            instrumentation.runOnMainSync { rendered.render(emptyList()) }
+            val scoreBefore = rendered.findViewWithTag<TextView>("sleep_score")?.text?.toString().orEmpty()
+            val hrBefore = rendered.findViewWithTag<TextView>("night_hr")?.text?.toString().orEmpty()
+            assertTrue("initial assessment score missing: $scoreBefore", scoreBefore.contains("80"))
+            assertTrue("initial night stats HR missing: $hrBefore", hrBefore.contains("50"))
+
+            // Same nights list, only assessment/nightStats changed: the reused sleep tile must re-render.
+            val nextVersion = SleepCardCache.snapshot().version
+            assertEquals(true, SleepCardCache.publish(
+                nextVersion, nights to System.currentTimeMillis(), listOf(assessment95), mapOf(t0 to stats60),
+            ))
+            instrumentation.runOnMainSync { rendered.render(emptyList()) }
+            val scoreAfter = rendered.findViewWithTag<TextView>("sleep_score")?.text?.toString().orEmpty()
+            val hrAfter = rendered.findViewWithTag<TextView>("night_hr")?.text?.toString().orEmpty()
+            assertTrue("reused sleep tile kept stale assessment: $scoreAfter", scoreAfter.contains("95"))
+            assertTrue("reused sleep tile kept stale night stats: $hrAfter", hrAfter.contains("60"))
+        } finally {
+            view?.clearNightCacheForTest()
+            SleepCardCache.invalidate()
+            DashboardTileStatisticsCache.clearForTest()
+        }
+    }
+
+    @Test fun nightReasonClearsWhenSummaryReturnsOk() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        val view = DashboardOverviewView(ctx)
+        try {
+            view.clearNightCacheForTest()
+            view.seedNightCacheForTest(NocturnalOxygen.Summary(false, "Zu wenige gültige Messwerte.", 0, null, null, null, null))
+            instrumentation.runOnMainSync { view.render(emptyList()) }
+            val reasonBefore = view.findViewWithTag<TextView>("night_reason")?.text?.toString().orEmpty()
+            assertTrue("non-ok night reason must be visible: '$reasonBefore'", reasonBefore.isNotBlank())
+
+            view.seedNightCacheForTest(NocturnalOxygen.Summary(true, "ok", 120, 95.0, 1.0, 0.0, 0.0))
+            instrumentation.runOnMainSync { view.render(emptyList()) }
+            val reasonAfter = view.findViewWithTag<TextView>("night_reason")?.text?.toString().orEmpty()
+            assertEquals("ok summary must clear the stale night error", "", reasonAfter)
+        } finally {
+            view.clearNightCacheForTest()
+            DashboardTileStatisticsCache.clearForTest()
+        }
+    }
+
+    @Test fun widthAndFontConfigurationChangeRebuildsReusedSpecialTiles() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        try {
+            SleepCardCache.invalidate()
+            lateinit var view: DashboardOverviewView
+            var nightBefore: View? = null
+            var hrvBefore: View? = null
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.render(emptyList())
+                nightBefore = view.findViewWithTag("dashboard_night_oxygen_insights")
+                hrvBefore = view.findViewWithTag("dashboard_hrv")
+            }
+            assertNotNull("night tile missing", nightBefore)
+            assertNotNull("HRV tile missing", hrvBefore)
+
+            val changed = Configuration(ctx.resources.configuration).apply {
+                screenWidthDp = 320
+                screenHeightDp = 640
+                fontScale = 2f
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+            }
+            @Suppress("DEPRECATION")
+            ctx.resources.updateConfiguration(changed, ctx.resources.displayMetrics)
+            instrumentation.runOnMainSync { view.render(emptyList()) }
+            val nightAfter = view.findViewWithTag<View>("dashboard_night_oxygen_insights")
+            val hrvAfter = view.findViewWithTag<View>("dashboard_hrv")
+            assertNotSame("width/font change must rebuild reused night tile", nightBefore, nightAfter)
+            assertNotSame("width/font change must rebuild reused HRV tile", hrvBefore, hrvAfter)
+        } finally {
+            SleepCardCache.invalidate()
+            DashboardTileStatisticsCache.clearForTest()
+        }
+    }
+
+    @Test fun reusedCardFollowsOpenDayChangesAndReportsFailingRefreshHooks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        try {
+            DashboardTileStatisticsCache.clearForTest()
+            DashboardTileBatchDiagnostics.reset()
+            val port = DashboardTileBatchReadPort { items, _, _, _ ->
+                items.map { item ->
+                    DashboardTileBatchResult(
+                        item.key,
+                        DashboardTileStatistics(item.descriptor.id, item.descriptor.kind),
+                    )
+                }
+            }
+            val t0 = java.time.Instant.now()
+            val metrics = listOf(
+                DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test", t0),
+                DashboardMetric("Atemfrequenz", "15 /min", "Quelle: Test", t0),
+            )
+            lateinit var view: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.tileBatchReadPort = port
+                view.render(metrics)
+            }
+            val firstCard = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")!!
+            var clicks = 0
+            var clickedTitle: String? = null
+            view.openDay = { title -> clicks++; clickedTitle = title }
+            instrumentation.runOnMainSync {
+                view.render(metrics)
+                view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")!!.performClick()
+            }
+            val reused = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")!!
+            assertSame("openDay change must reuse the card", firstCard, reused)
+            assertEquals("reused card must bind the current openDay handler", 1, clicks)
+            assertEquals("Herzfrequenz", clickedTitle)
+
+            view.openDay = null
+            instrumentation.runOnMainSync {
+                view.render(metrics)
+                view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")!!.performClick()
+            }
+            assertEquals("cleared openDay must not keep the old click handler", 1, clicks)
+
+            var thrown = false
+            instrumentation.runOnMainSync {
+                view.refreshHookFailureForTest = { key ->
+                    if (key == "metric:${DashboardTileCatalog.HEART}" && !thrown) {
+                        thrown = true
+                        throw IllegalStateException("synthetic hook failure")
+                    }
+                }
+                view.render(metrics)
+            }
+            val rebuilt = view.findViewWithTag<View>("dashboard_metric_Herzfrequenz")!!
+            assertNotSame("failing refresh hook must rebuild instead of silently keeping stale content", reused, rebuilt)
+            assertEquals(1L, DashboardTileBatchDiagnostics.hookFailureCount())
+            assertTrue("hook failure must be recorded, was: ${DashboardTileBatchDiagnostics.lastHookFailure}",
+                DashboardTileBatchDiagnostics.lastHookFailure.orEmpty().contains("synthetic hook failure"))
+            instrumentation.runOnMainSync {
+                view.refreshHookFailureForTest = null
+                view.render(metrics)
+            }
+            assertSame("healthy hook run reuses the rebuilt card",
+                rebuilt, view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+        } finally {
+            DashboardTileBatchDiagnostics.reset()
+            DashboardTileStatisticsCache.clearForTest()
+        }
+    }
+
+    @Test fun detachedTileTargetIgnoresLateBatchResult() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        try {
+            DashboardTileStatisticsCache.clearForTest()
+            val started = CountDownLatch(1)
+            val gate = CountDownLatch(1)
+            val returned = CountDownLatch(1)
+            val port = DashboardTileBatchReadPort { items, _, _, _ ->
+                started.countDown()
+                gate.await(8, TimeUnit.SECONDS)
+                val results = items.map { item ->
+                    DashboardTileBatchResult(
+                        item.key,
+                        DashboardTileStatistics(
+                            item.descriptor.id, item.descriptor.kind,
+                            todayAverage = DashboardStatValue.of(77.0),
+                        ),
+                    )
+                }
+                returned.countDown()
+                results
+            }
+            lateinit var view: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.tileBatchReadPort = port
+                view.render(listOf(DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test", java.time.Instant.now())))
+            }
+            assertTrue("batch read did not start", started.await(5, TimeUnit.SECONDS))
+            val box = view.findViewWithTag<View>("tile_insights_Herzfrequenz") as ViewGroup
+            val visibilityBefore = box.visibility
+            val childCountBefore = box.childCount
+            instrumentation.runOnMainSync { view.removeAllViews() }
+            gate.countDown()
+            assertTrue("batch read did not return", returned.await(5, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            Thread.sleep(200)
+            instrumentation.runOnMainSync {
+                assertEquals("detached tile must not become visible after late batch", visibilityBefore, box.visibility)
+                assertEquals("detached tile children must not be rewritten", childCountBefore, box.childCount)
+            }
+        } finally {
+            DashboardTileStatisticsCache.clearForTest()
         }
     }
 
