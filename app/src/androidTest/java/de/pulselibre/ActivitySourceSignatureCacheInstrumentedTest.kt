@@ -136,7 +136,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         context: Context,
         count: Int,
         base: Long = 1_705_000_000_000L,
-        missingEvery: Int = 0
+        missingIndex: Int = -1
     ): List<String> {
         val keys = ArrayList<String>()
         ActivityDatabase(context).use { helper ->
@@ -161,7 +161,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     bandInsert.bindString(6, "{}"); bandInsert.bindString(7, device); bandInsert.bindString(8, record)
                     bandInsert.bindString(9, "COMPLETE"); bandInsert.bindLong(10, System.currentTimeMillis())
                     bandInsert.executeInsert()
-                    if (missingEvery <= 0 || i % missingEvery != 0) {
+                    if (i != missingIndex) {
                         val metric = if (i % 2 == 0) "heart_rate" else "spo2_percent"
                         val unit = if (metric == "heart_rate") "bpm" else "percent"
                         val first = if (metric == "heart_rate") 110.0 + (i % 20) else 95.0
@@ -589,7 +589,8 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals(120.0, bandCalories(ActivityRepository.load(context), "band-tx"), 0.0)
 
             val mainPath = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
-            SQLiteDatabase.openDatabase(mainPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
+            CirqaDatabase(context).use { helper ->
+                val writer = helper.writableDatabase
                 writer.beginTransaction()
                 try {
                     writer.execSQL("UPDATE observations SET value=333.0 WHERE device_id='band-tx' AND metric='activity_calories'")
@@ -599,8 +600,10 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                 } finally {
                     writer.endTransaction() // rollback
                 }
-                val afterRollback = ActivityRepository.load(context)
-                assertEquals("rolled-back write must stay invisible", 120.0, bandCalories(afterRollback, "band-tx"), 0.0)
+            }
+            val afterRollback = ActivityRepository.load(context)
+            assertEquals("rolled-back write must stay invisible", 120.0, bandCalories(afterRollback, "band-tx"), 0.0)
+            SQLiteDatabase.openDatabase(mainPath, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
                 writer.execSQL("UPDATE observations SET value=245.0 WHERE device_id='band-tx' AND metric='activity_calories'")
             }
             val afterRawCommit = ActivityRepository.load(context)
@@ -829,7 +832,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         try {
             assertTrue(ActivityMigration.migrateAll(context).complete)
             val base = 1_706_000_000_000L
-            val keys = insertProfileBands(context, 4, base, missingEvery = 4) // index 3 has no series
+            val keys = insertProfileBands(context, 4, base, missingIndex = 3) // index 3 has no series
             val missingKey = keys[3]
             val withProfiles = keys.take(3).toSet()
 
