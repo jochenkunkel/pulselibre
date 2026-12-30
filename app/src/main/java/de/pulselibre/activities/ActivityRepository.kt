@@ -591,47 +591,71 @@ internal object ActivityMigration {
             size > 8
     }
 
-    private fun hashInt(md: java.security.MessageDigest, value: Int) {
-        md.update((value ushr 24).toByte()); md.update((value ushr 16).toByte())
-        md.update((value ushr 8).toByte()); md.update(value.toByte())
-    }
+    private class OrderedDigest {
+        private val md = java.security.MessageDigest.getInstance("SHA-256")
+        private var buffer = ByteArray(65_536)
+        private var pos = 0
 
-    private fun hashLong(md: java.security.MessageDigest, value: Long) {
-        for (shift in 56 downTo 0 step 8) md.update((value ushr shift).toByte())
-    }
-
-    private fun hashDouble(md: java.security.MessageDigest, value: Double) =
-        hashLong(md, java.lang.Double.doubleToRawLongBits(value))
-
-    private fun hashString(md: java.security.MessageDigest, value: String?) {
-        if (value == null) { md.update(0xff.toByte()); return }
-        val bytes = value.toByteArray(Charsets.UTF_8)
-        hashInt(md, bytes.size)
-        md.update(bytes)
-    }
-
-    private fun hashTag(md: java.security.MessageDigest, tag: String) {
-        md.update(0x7e)
-        hashString(md, tag)
-    }
-
-    private fun hashNullableDouble(md: java.security.MessageDigest, c: Cursor, index: Int) {
-        if (c.isNull(index)) md.update(0.toByte()) else { md.update(1.toByte()); hashDouble(md, c.getDouble(index)) }
-    }
-
-    private fun hashNullableLong(md: java.security.MessageDigest, c: Cursor, index: Int) {
-        if (c.isNull(index)) md.update(0.toByte()) else { md.update(1.toByte()); hashLong(md, c.getLong(index)) }
-    }
-
-    private fun hex(bytes: ByteArray): String {
-        val out = CharArray(bytes.size * 2)
-        val digits = "0123456789abcdef"
-        for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xff
-            out[i * 2] = digits[v ushr 4]
-            out[i * 2 + 1] = digits[v and 0x0f]
+        private fun flush() {
+            if (pos > 0) { md.update(buffer, 0, pos); pos = 0 }
         }
-        return String(out)
+
+        private fun ensure(extra: Int) {
+            if (pos + extra > buffer.size) flush()
+            if (extra > buffer.size) buffer = ByteArray(extra)
+        }
+
+        fun writeByte(value: Int) {
+            ensure(1); buffer[pos++] = (value and 0xff).toByte()
+        }
+
+        fun writeInt(value: Int) {
+            ensure(4)
+            buffer[pos++] = (value ushr 24).toByte(); buffer[pos++] = (value ushr 16).toByte()
+            buffer[pos++] = (value ushr 8).toByte(); buffer[pos++] = value.toByte()
+        }
+
+        fun writeLong(value: Long) {
+            ensure(8)
+            for (shift in 56 downTo 0 step 8) buffer[pos++] = (value ushr shift).toByte()
+        }
+
+        fun writeDouble(value: Double) = writeLong(java.lang.Double.doubleToRawLongBits(value))
+
+        fun writeString(value: String?) {
+            if (value == null) { writeByte(0xff); return }
+            writeByte(0x01)
+            writeInt(value.length)
+            ensure(value.length * 2)
+            for (ch in value) {
+                val code = ch.code
+                buffer[pos++] = (code ushr 8).toByte()
+                buffer[pos++] = code.toByte()
+            }
+        }
+
+        fun writeTag(tag: String) { writeByte(0x7e); writeString(tag) }
+
+        fun writeNullableDouble(c: Cursor, index: Int) {
+            if (c.isNull(index)) writeByte(0) else { writeByte(1); writeDouble(c.getDouble(index)) }
+        }
+
+        fun writeNullableLong(c: Cursor, index: Int) {
+            if (c.isNull(index)) writeByte(0) else { writeByte(1); writeLong(c.getLong(index)) }
+        }
+
+        fun finish(): String {
+            flush()
+            val bytes = md.digest()
+            val out = CharArray(bytes.size * 2)
+            val digits = "0123456789abcdef"
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xff
+                out[i * 2] = digits[v ushr 4]
+                out[i * 2 + 1] = digits[v and 0x0f]
+            }
+            return String(out)
+        }
     }
 
     /**
@@ -640,20 +664,20 @@ internal object ActivityMigration {
      * swaps or opposing changes that preserve aggregates still change the hash.
      */
     private fun hashMain(db: SQLiteDatabase?): String {
-        val md = java.security.MessageDigest.getInstance("SHA-256")
-        hashTag(md, "observations")
+        val digest = OrderedDigest()
+        digest.writeTag("observations")
         if (db != null) {
             db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
                 FROM observations WHERE ${attributablePredicate()}
                 ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
                 while (c.moveToNext()) {
-                    hashString(md, c.getString(0)); hashString(md, c.getString(1))
-                    hashLong(md, c.getLong(2)); hashDouble(md, c.getDouble(3))
-                    hashString(md, c.getString(4)); hashString(md, c.getString(5))
+                    digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                    digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
+                    digest.writeString(c.getString(4)); digest.writeString(c.getString(5))
                 }
             }
         }
-        hashTag(md, "unified")
+        digest.writeTag("unified")
         if (db != null) {
             val hasUnified = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
                 .use { it.moveToFirst() }
@@ -663,55 +687,55 @@ internal object ActivityMigration {
                     WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}
                     ORDER BY device_id,metric,measured_at_ms,sample_id""", null).use { c ->
                     while (c.moveToNext()) {
-                        hashString(md, c.getString(0)); hashString(md, c.getString(1))
-                        hashLong(md, c.getLong(2)); hashDouble(md, c.getDouble(3))
-                        hashString(md, c.getString(4)); hashString(md, c.getString(5))
+                        digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                        digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
+                        digest.writeString(c.getString(4)); digest.writeString(c.getString(5))
                     }
                 }
             }
         }
-        hashTag(md, "provenance")
+        digest.writeTag("provenance")
         if (db != null) {
             db.rawQuery("""SELECT sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,
                     global_message_number,field_number,quality,decoder_version
                 FROM fit_observation_provenance ORDER BY sample_id""", null).use { c ->
                 while (c.moveToNext()) {
-                    hashString(md, c.getString(0)); hashString(md, c.getString(1))
-                    hashString(md, c.getString(2)); hashLong(md, c.getLong(3))
-                    hashString(md, c.getString(4)); hashLong(md, c.getLong(5))
-                    hashLong(md, c.getLong(6)); hashLong(md, c.getLong(7))
-                    hashString(md, c.getString(8)); hashString(md, c.getString(9))
+                    digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                    digest.writeString(c.getString(2)); digest.writeLong(c.getLong(3))
+                    digest.writeString(c.getString(4)); digest.writeLong(c.getLong(5))
+                    digest.writeLong(c.getLong(6)); digest.writeLong(c.getLong(7))
+                    digest.writeString(c.getString(8)); digest.writeString(c.getString(9))
                 }
             }
         }
-        return hex(md.digest())
+        return digest.finish()
     }
 
     /** Ordered content hash of all track sessions and points, including provider and all optional point fields. */
     private fun hashTrack(db: SQLiteDatabase?): String {
-        val md = java.security.MessageDigest.getInstance("SHA-256")
-        hashTag(md, "sessions")
+        val digest = OrderedDigest()
+        digest.writeTag("sessions")
         if (db != null) {
             db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions ORDER BY id", null).use { c ->
                 while (c.moveToNext()) {
-                    hashLong(md, c.getLong(0)); hashLong(md, c.getLong(1))
-                    hashNullableLong(md, c, 2); hashString(md, if (c.isNull(3)) null else c.getString(3))
+                    digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
+                    digest.writeNullableLong(c, 2); digest.writeString(if (c.isNull(3)) null else c.getString(3))
                 }
             }
         }
-        hashTag(md, "points")
+        digest.writeTag("points")
         if (db != null) {
             db.rawQuery("""SELECT session_id,time_ms,provider,lat,lon,accuracy_m,altitude_m,speed_mps,bearing_deg
                 FROM points ORDER BY session_id,time_ms,provider""", null).use { c ->
                 while (c.moveToNext()) {
-                    hashLong(md, c.getLong(0)); hashLong(md, c.getLong(1))
-                    hashString(md, c.getString(2)); hashDouble(md, c.getDouble(3)); hashDouble(md, c.getDouble(4))
-                    hashNullableDouble(md, c, 5); hashNullableDouble(md, c, 6)
-                    hashNullableDouble(md, c, 7); hashNullableDouble(md, c, 8)
+                    digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
+                    digest.writeString(c.getString(2)); digest.writeDouble(c.getDouble(3)); digest.writeDouble(c.getDouble(4))
+                    digest.writeNullableDouble(c, 5); digest.writeNullableDouble(c, 6)
+                    digest.writeNullableDouble(c, 7); digest.writeNullableDouble(c, 8)
                 }
             }
         }
-        return hex(md.digest())
+        return digest.finish()
     }
 
     @android.annotation.TargetApi(35)
@@ -845,6 +869,13 @@ internal object ActivityMigration {
                                             put("track_id", session.id); put("track_key", ActivityKeys.trackKey(session.startMs))
                                             put("start_ms", session.startMs); put("end_ms", session.endMs); put("label", session.label)
                                             put("updated_at_ms", System.currentTimeMillis())
+                                        }
+                                        // Replace points whose timestamp is still present in the source (e.g. a
+                                        // corrected provider/coordinate). Points at timestamps absent from the source
+                                        // remain as secured archive rows.
+                                        for (timeMs in points.map { it.timeMs }.distinct()) {
+                                            db.delete(ActivityDatabase.POINTS, "track_id=? AND time_ms=?",
+                                                arrayOf(session.id.toString(), timeMs.toString()))
                                         }
                                         for (p in points) {
                                             db.putOrThrow(ActivityDatabase.POINTS) {

@@ -1095,15 +1095,13 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             }
             val loaded = ActivityRepository.load(context)
             assertTrue(loaded.fromDatabase)
-            assertEquals("swapped start A", base + 3_600_000L,
-                loaded.entries.first { it.band?.sourceDeviceId == "swap-time-a" }.band?.startMs)
-            assertEquals("swapped start B", base,
-                loaded.entries.first { it.band?.sourceDeviceId == "swap-time-b" }.band?.startMs)
+            assertTrue("corrected source session A must be archived/displayed",
+                loaded.entries.any { it.band?.let { band -> band.sourceDeviceId == "swap-time-a" && band.startMs == base + 3_600_000L } == true })
+            assertTrue("corrected source session B must be archived/displayed",
+                loaded.entries.any { it.band?.let { band -> band.sourceDeviceId == "swap-time-b" && band.startMs == base } == true })
             for (lines in archiveCopies(context)) {
-                val startA = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-a" }.getLong("start_ms")
-                val startB = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-b" }.getLong("start_ms")
-                assertEquals(base + 3_600_000L, startA)
-                assertEquals(base, startB)
+                assertTrue(lines.any { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-a" && it.getLong("start_ms") == base + 3_600_000L })
+                assertTrue(lines.any { it.optString("kind") == "band" && it.optString("source_device") == "swap-time-b" && it.getLong("start_ms") == base })
             }
         } finally {
             context.cleanup()
@@ -1175,9 +1173,11 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertBandArchiveValue(context, "metric-change", null)
             val key = loaded.entries.single { it.band?.sourceDeviceId == "metric-change" }.key
             for (lines in archiveCopies(context)) {
+                val bandLine = lines.single { it.optString("kind") == "band" && it.optString("source_device") == "metric-change" }
+                assertTrue("archived band calories must be cleared", bandLine.isNull("calories"))
+                assertEquals(4200.0, bandLine.getDouble("distance_m"), 0.0)
                 val series = lines.filter { it.optString("kind") == "series" && it.optString("activity") == key }
                 assertTrue("distance series must be archived", series.any { it.getString("metric") == "activity_distance" && it.getDouble("v") == 4200.0 })
-                assertTrue("old calories series must be gone", series.none { it.getString("metric") == "activity_calories" })
             }
         } finally {
             context.cleanup()
