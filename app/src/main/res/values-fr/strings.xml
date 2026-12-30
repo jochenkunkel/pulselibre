@@ -2041,7 +2041,11 @@
     <string name="gm_streak_paused">Pause de récupération</string>
     <string name="gm_streak_goal">Objectif quotidien : %1$s</string>
     <string name="gm_streak_progress_today">Aujourd’hui : %1$s / %2$s</string>
-    <string name="gm_streak_record">Record personnel : %1$d jours</string>
+    <plurals name="gm_streak_record">
+        <item quantity="one">Record personnel : %d jour</item>
+        <item quantity="many">Record personnel : %d jours</item>
+        <item quantity="other">Record personnel : %d jours</item>
+    </plurals>
     <string name="gm_streak_next_badge">Prochain badge : %1$d jours</string>
     <string name="gm_streak_badge_earned">Badge %1$d jours – obtenu le %2$s</string>
     <string name="gm_streak_badge_open">Badge %1$d jours</string>

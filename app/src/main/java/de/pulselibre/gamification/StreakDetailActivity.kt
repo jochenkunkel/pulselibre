@@ -205,7 +205,9 @@ class StreakDetailActivity : AppCompatActivity() {
         card.addView(grid, ui.fullWidth(top = 2))
 
         val badges = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        badges.addView(ui.text(getString(R.string.gm_streak_record, evaluation.longestStreak), 13f, ui.palette.ink, true), ui.fullWidth(top = 8))
+        badges.addView(ui.text(resources.getQuantityString(
+            R.plurals.gm_streak_record, evaluation.longestStreak, evaluation.longestStreak,
+        ), 13f, ui.palette.ink, true), ui.fullWidth(top = 8))
         evaluation.nextMilestone?.let { next ->
             badges.addView(ui.text(getString(R.string.gm_streak_next_badge, next), 12f, ui.palette.muted), ui.fullWidth(top = 2))
         }

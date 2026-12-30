@@ -533,7 +533,9 @@ internal class StreakSummaryView @JvmOverloads constructor(
             daysRow.addView(tile, LayoutParams(0, -2, 1f).apply { if (offset > 0) marginEnd = dp(2) })
         }
 
-        recordText.text = context.getString(R.string.gm_streak_record, evaluation.longestStreak)
+        recordText.text = context.resources.getQuantityString(
+            R.plurals.gm_streak_record, evaluation.longestStreak, evaluation.longestStreak,
+        )
         badgeText.text = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) }
             ?: evaluation.milestones.lastOrNull { it.achieved }?.let { milestone ->
                 val date = milestone.firstAchievedOn?.let { day -> GamificationFormatting.formatDate(context, day) } ?: "–"

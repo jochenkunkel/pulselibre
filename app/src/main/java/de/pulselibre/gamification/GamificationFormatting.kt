@@ -465,7 +465,9 @@ internal object GamificationFormatting {
             headline = headline,
             metricText = metricText,
             periodText = period,
-            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            recordText = if (plan.record > 0) {
+                context.resources.getQuantityString(R.plurals.gm_streak_record, plan.record, plan.record)
+            } else null,
             badgeText = badge,
             qualifierText = qualifier,
             nextMilestoneText = next,
@@ -505,7 +507,9 @@ internal object GamificationFormatting {
                 formatDate(context, plan.runStart),
                 formatDate(context, plan.achievedOn),
             ),
-            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            recordText = if (plan.record > 0) {
+                context.resources.getQuantityString(R.plurals.gm_streak_record, plan.record, plan.record)
+            } else null,
             badgeText = badgeText,
             qualifierText = qualifiers.takeIf { it.isNotEmpty() }?.joinToString(" "),
             nextMilestoneText = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) },

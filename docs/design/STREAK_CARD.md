@@ -24,6 +24,8 @@ Stand: 2026-12-29. Designfreigabe siehe Ticket #1438.
   zutreffend, kompakte Details-Navigation). Sie liest weiterhin ausschließlich den bereits geladenen
   `GamificationDashboard` aus `GamificationController.loadHomeStreak()`; es gibt keine zusätzlichen DB-Abfragen,
   keine neue Serienberechnung und keine Änderung an Share-, Settings-, Persistenz- oder Backup-Verträgen.
+- Rekordzeile/Abzeichen: Die Rekordzeile nutzt die Android-Pluralressource `plurals/gm_streak_record`
+  (0/1/mehrere Tage in DE/EN/ES/FR korrekt); Detail- und Share-Pfade verwenden dieselbe Ressource.
 - `MainActivity.kt`/`BodyProfileCardBuilder.kt`: die Karte liegt jetzt als eigenständiger Übersichtsblock direkt unter
   der Körper-/Stress-/Energie-Karte (nicht mehr in deren Innenfläche). Zielarten (Schritte, aktive kcal,
   Bewegungsminuten) verwenden dieselbe Karte, denselben Ring und dieselben Tageskacheln.

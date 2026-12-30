@@ -1,6 +1,7 @@
 package de.pulselibre.gamification
 
 import android.content.Context
+import android.content.res.Configuration
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -428,6 +430,8 @@ class StreakSummaryViewInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             assertEquals(base.getString(R.string.gm_streak_day),
                 view.get().findViewWithTag<TextView>("streak_summary_unit").text.toString())
+            assertEquals(base.resources.getQuantityString(R.plurals.gm_streak_record, 1, 1),
+                view.get().findViewWithTag<TextView>("streak_summary_record").text.toString())
         }
 
         port.data = data((0 until 2).associate { offset -> today.minusDays(offset.toLong()) to 13_000.0 })
@@ -442,6 +446,8 @@ class StreakSummaryViewInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             assertEquals(base.getString(R.string.gm_streak_days),
                 view.get().findViewWithTag<TextView>("streak_summary_unit").text.toString())
+            assertEquals(base.resources.getQuantityString(R.plurals.gm_streak_record, 2, 2),
+                view.get().findViewWithTag<TextView>("streak_summary_record").text.toString())
         }
 
         port.data = data(mapOf(today to 0.0))
@@ -458,7 +464,28 @@ class StreakSummaryViewInstrumentedTest {
             assertEquals("0", v.findViewWithTag<TextView>("streak_summary_number").text.toString())
             assertEquals(base.getString(R.string.gm_streak_days),
                 v.findViewWithTag<TextView>("streak_summary_unit").text.toString())
+            assertEquals(base.resources.getQuantityString(R.plurals.gm_streak_record, 0, 0),
+                v.findViewWithTag<TextView>("streak_summary_record").text.toString())
             assertEquals("", v.findViewWithTag<TextView>("streak_summary_phrase").text.toString())
+        }
+    }
+
+    @Test fun recordLinePluralizesZeroOneAndManyDaysInAllFourLocales() {
+        val expectedByTag = mapOf(
+            "de" to Triple("Persönlicher Rekord: 0 Tage", "Persönlicher Rekord: 1 Tag", "Persönlicher Rekord: 3 Tage"),
+            "en" to Triple("Personal record: 0 days", "Personal record: 1 day", "Personal record: 3 days"),
+            "es" to Triple("Récord personal: 0 días", "Récord personal: 1 día", "Récord personal: 3 días"),
+            "fr" to Triple("Record personnel : 0 jours", "Record personnel : 1 jour", "Record personnel : 3 jours"),
+        )
+        for ((language, expected) in expectedByTag) {
+            val configuration = Configuration(base.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(language))
+            }
+            val localized = base.createConfigurationContext(configuration)
+            listOf(0 to expected.first, 1 to expected.second, 3 to expected.third).forEach { (count, text) ->
+                assertEquals("$language count=$count", text,
+                    localized.resources.getQuantityString(R.plurals.gm_streak_record, count, count))
+            }
         }
     }
 }
