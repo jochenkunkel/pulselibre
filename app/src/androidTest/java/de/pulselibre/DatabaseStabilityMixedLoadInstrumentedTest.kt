@@ -29,6 +29,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -183,7 +185,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
     fun mixedLiveFitAggregationRetentionBackupAndActivityWorkStaysConsistent() {
         val context = isolated()
         val liveExecutor = Executors.newSingleThreadExecutor()
-        val maintenance = Executors.newFixedThreadPool(4)
+        val maintenance = Executors.newFixedThreadPool(5)
         val liveStore = CirqaDatabaseEventLineStore(context)
         val liveLog = CirqaLocalLog(liveStore)
         val queue = BoundedLiveWriteQueue(executor = liveExecutor, capacity = 64)
@@ -260,6 +262,20 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                     Triple(0L, 0, 0L)
                 }
             }
+            val unifiedFuture = maintenance.submit<Long> {
+                start.await(10, TimeUnit.SECONDS)
+                Thread.sleep(240)
+                val t0 = System.nanoTime()
+                try {
+                    CirqaDatabase(context).use { db ->
+                        UnifiedMeasurements(db.writableDatabase).refresh()
+                    }
+                    (System.nanoTime() - t0) / 1_000_000L
+                } catch (e: Exception) {
+                    maintenanceErrors += "unified:${e.javaClass.simpleName}:${e.message}"
+                    0L
+                }
+            }
             val activityFuture = maintenance.submit<Int> {
                 start.await(10, TimeUnit.SECONDS)
                 Thread.sleep(150)
@@ -321,6 +337,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             val fitMs = try { fitFuture.get(60, TimeUnit.SECONDS) } catch (e: Exception) { maintenanceErrors += "fitFuture:${e.javaClass.simpleName}"; 0L }
             val retention = try { retentionFuture.get(60, TimeUnit.SECONDS) } catch (e: Exception) { maintenanceErrors += "retentionFuture:${e.javaClass.simpleName}"; AggregationMaintenance.PostSyncOutcome(true, true) to 0L }
             val backup = try { backupFuture.get(60, TimeUnit.SECONDS) } catch (e: Exception) { maintenanceErrors += "backupFuture:${e.javaClass.simpleName}"; Triple(0L, 0, 0L) }
+            val unifiedMs = try { unifiedFuture.get(60, TimeUnit.SECONDS) } catch (e: Exception) { maintenanceErrors += "unifiedFuture:${e.javaClass.simpleName}"; 0L }
             val activityEntries = try { activityFuture.get(60, TimeUnit.SECONDS) } catch (e: Exception) { maintenanceErrors += "activityFuture:${e.javaClass.simpleName}"; 0 }
             val snapshot = queue.snapshot()
             liveStore.close()
@@ -335,6 +352,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             assertFalse("retention/aggregation pass must not fail", retention.first.failed)
             assertFalse("bounded backfill should finish on this fixture", retention.first.pendingBackfill)
             assertTrue("FIT commit must complete", fitMs >= 0L)
+            assertTrue("concurrent unified refresh must complete", unifiedMs >= 0L)
             assertTrue("concurrent backup must produce bytes", backup.second > 0 && backup.third > 0L)
             assertTrue("activity reads must load entries", activityEntries >= 2)
 
@@ -385,7 +403,7 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
                     "${"%.2f".format(java.util.Locale.ROOT, endToEnd.maxOrNull()?.div(1_000_000.0) ?: 0.0)}] " +
                     "storeCallMaxMs=${snapshot.maxStoreCallMs} busyRetries=${snapshot.busyRetries} " +
                     "busyWaitMs=${snapshot.totalBusyRetryWaitMs} fitCommitMs=$fitMs retentionMs=${retention.second} " +
-                    "backupMs=${backup.first} backupBytes=${backup.second} activityLoadMs[p50,max]=[" +
+                    "backupMs=${backup.first} backupBytes=${backup.second} unifiedRefreshMs=$unifiedMs activityLoadMs[p50,max]=[" +
                     "${"%.2f".format(java.util.Locale.ROOT, percentileMs(loads, 0.50))}," +
                     "${"%.2f".format(java.util.Locale.ROOT, loads.maxOrNull()?.div(1_000_000.0) ?: 0.0)}] " +
                     "mainDbWalBefore=$initialSize mainDbWalAfter=${fileBytes(context, CirqaDatabase.DATABASE_NAME)} " +
@@ -551,6 +569,107 @@ class DatabaseStabilityMixedLoadInstrumentedTest {
             release.countDown()
             holder.shutdownNow()
             writer.shutdownNow()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun writeGateHoldAndWaitingLiveAppendAreSeparatedAndPreserveExactlyOneRow() {
+        val context = isolated()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val holdStart = AtomicLong()
+            val holdEnd = AtomicLong()
+            val holderFailure = AtomicReference<Throwable?>()
+            val holder = Thread {
+                try {
+                    CirqaDatabase(context).use { db ->
+                        CirqaSqliteWriteGate.withWrite {
+                            holdStart.set(System.nanoTime())
+                            entered.countDown()
+                            check(release.await(10, TimeUnit.SECONDS)) { "test did not release gate holder" }
+                            val w = db.writableDatabase
+                            w.beginTransaction()
+                            try {
+                                w.execSQL(
+                                    """INSERT INTO events(line_sha256,received_at_utc,dashboard_time,kind,service,payload_json)
+                                       VALUES('gate-holder-row','2026-01-01T00:00:00Z','2026-01-01T00:00','diagnostic',NULL,'{}')"""
+                                )
+                                w.setTransactionSuccessful()
+                            } finally {
+                                w.endTransaction()
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    holderFailure.set(t)
+                } finally {
+                    holdEnd.set(System.nanoTime())
+                }
+            }
+            holder.start()
+            assertTrue("holder must enter write gate", entered.await(5, TimeUnit.SECONDS))
+            val appendStart = System.nanoTime()
+            val appendFuture = executor.submit<Boolean> {
+                CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 71, "synthetic" to true))
+            }
+            Thread.sleep(150)
+            assertFalse("live append must wait for the write gate holder", appendFuture.isDone)
+            release.countDown()
+            holder.join(10_000)
+            assertFalse("holder must finish", holder.isAlive)
+            assertTrue("holder failure: ${holderFailure.get()}", holderFailure.get() == null)
+            assertTrue("live append must persist after gate release", appendFuture.get(15, TimeUnit.SECONDS))
+            val appendElapsedMs = (System.nanoTime() - appendStart) / 1_000_000L
+            val holdMs = (holdEnd.get() - holdStart.get()) / 1_000_000L
+            assertTrue("live append waited for the held gate", appendElapsedMs >= 140L)
+            CirqaDatabase(context).use { db ->
+                db.readableDatabase.assertQuickCheckOk()
+                assertEquals("gate holder row persisted once", 1L,
+                    db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE line_sha256='gate-holder-row'"))
+                assertEquals("waiting live row persisted exactly once", 1L,
+                    db.readableDatabase.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
+            }
+            println("DB_STABILITY_WRITE_GATE holdApproxMs=$holdMs appendElapsedMs=$appendElapsedMs heldBeforeReleaseMs=150 persistedLive=1")
+        } finally {
+            executor.shutdownNow()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun vacuumOnSmallSyntheticDatabaseMeasuresDurationAndPreservesRowsAndLiveWrites() {
+        val context = isolated()
+        try {
+            val events = 250
+            CirqaDatabase(context).use { db ->
+                db.ensureHistoricalStoreCopied()
+                val log = CirqaLocalLog(context)
+                for (i in 0 until events) {
+                    assertTrue(log.append("reading", mapOf("service" to 6, "bpm" to 60 + i % 30, "sequence" to i, "synthetic" to true)))
+                }
+                val w = db.writableDatabase
+                val beforeCount = w.count("SELECT COUNT(*) FROM events WHERE kind='reading'")
+                assertEquals(events.toLong(), beforeCount)
+                val files = DatabaseFiles.sizes(context)
+                assertTrue("synthetic vacuum fixture must be below automatic budget",
+                    StorageCompaction.mayRunAutomaticVacuum(files.databaseBytes, files.walBytes))
+                val t0 = System.nanoTime()
+                db.compact()
+                val vacuumMs = (System.nanoTime() - t0) / 1_000_000L
+                val afterCount = w.count("SELECT COUNT(*) FROM events WHERE kind='reading'")
+                assertEquals("VACUUM must preserve all rows", beforeCount, afterCount)
+                w.assertQuickCheckOk()
+                val walAfter = File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path + "-wal").length()
+                val dbBytesAfter = File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length()
+                assertTrue("live append after VACUUM must persist",
+                    log.append("reading", mapOf("service" to 6, "bpm" to 77, "synthetic" to true, "afterVacuum" to true)))
+                assertEquals(events.toLong() + 1L, w.count("SELECT COUNT(*) FROM events WHERE kind='reading'"))
+                println("DB_STABILITY_VACUUM rows=$events vacuumMs=$vacuumMs dbBytesAfter=$dbBytesAfter walBytesAfter=$walAfter postVacuumLive=1 scope=synthetic_sqlite_no_hardware")
+            }
+        } finally {
             context.cleanup()
         }
     }
