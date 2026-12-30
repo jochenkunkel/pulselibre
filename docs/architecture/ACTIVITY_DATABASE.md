@@ -126,6 +126,39 @@ Archiv-Serien unter `archive-*` mit `heart_rate`, isolierter API-35-Emulator, wa
 
 Die Messung ist synthetisch und keine Aussage über ein reales Gerät oder Produktionsbestände.
 
+### Cache-Korrektheit und Quellensignatur v3
+
+Der Signatur-Cache ist an eigene `OPEN_READONLY`-Verbindungen für Haupt- und Track-DB gebunden und beobachtet
+deren SQLite `PRAGMA data_version`. Diese Verbindungen können nicht schreiben; `data_version` ändert sich für sie
+bei Commits anderer Verbindungen (App-Helper, rohe Writer, Restore/Reset-Transaktionen), nicht durch eigene
+Schreibversuche (die abgelehnt werden). Rollback und uncommittete Transaktionen ändern die Version nicht und
+bleiben bis zum Commit unsichtbar. Dateiersetzung/-neuerstellung wird über `fileKey` und eine neue Generation
+erkannt; fehlende Dateien werden als `absent`, beschädigte/geschlossene Monitore über den direkten Fallback
+(`legacySignatureDirect`) behandelt. LRU-Eviction schließt Monitore fehlertolerant; ein Fehler in einer
+Monitor-Abfrage wird nicht als Teil-Signatur gecacht, sondern wirft in den Fallback.
+
+Die Quellensignatur (`v3`) erfasst zusätzlich zu den bisherigen Aggregaten Zeitstempel-Min/Max/Summe,
+Profil-Zeitfenster, Track-Punktfelder (Genauigkeit, Höhe, Geschwindigkeit, Peilung, Provider-Länge) und
+Provenienz-Quellenzahl. Änderungen an Haupt-, Track- und Unified-Datenquellen (späte Importe, Korrekturen,
+Löschungen), Restore/Reset und Dateiersetzung müssen nach dem Commit beim nächsten Laden sichtbar sein; Tests
+prüfen erwartete Inhalte statt Cache-Zähler. Die Signatur bleibt eine Aggregat-/Prüfsumme, kein kryptographischer
+Vollhash; gezielte kollidierende Manipulationen liegen außerhalb des Zusageumfangs. Eine einmalige Abweichung
+alter `v2`-Stände löst den bestehenden, datenerhaltenden Stale-/Resync-Pfad aus (Archive werden nur upserted).
+
+Die gebundene Profilabfrage (`activity_key IN (...)`, Chunks zu 400) ist für 0, 1, 400, 401 und viele Bänder sowie
+fremde, fehlende und mehrdeutige Quellen (mehrere Geräte am selben Start, `unified_band`-Vorrang vor Observation)
+getestet. `ActivitySourceSignatureCacheInstrumentedTest` deckt außerdem Commit/Rollback/ungespeicherte Transaktionen,
+parallele Writer/Loads, Haupt-/Track-DB-Neuerstellung, Backup/Restore/Reset, späte Importe, Korrekturen, Löschungen,
+LRU-Eviction, geschlossene Monitor-Verbindungen mit Fallback sowie die Skalenstufen 0/20k/100k/300k ab.
+
+Synthetische Skalenmessung (`ACTIVITY_SCALE`, 30 Aktivitäten/30 Tracks/600 Punkte, API-35, 3 Warmups + 11
+alternierende Stichproben; 0/20k/100k/300k zusätzliche Haupt-DB-Beobachtungen + Provenienz): Kalt-Signatur
+`2,886/11,196/43,108/123,109 ms`, warme Signatur `0,218/0,225/0,205/0,242 ms`, Activity-Liste+Punkte
+`6,447/6,528/5,651/6,297 ms` Median gegenüber Legacy-Liste+Punkte `19,302/23,658/46,855/112,630 ms` Median;
+Streuung (SD) der DB-Messung `1,321/1,853/0,096/2,195 ms` (Max `9,551/12,110/5,886/13,752 ms`). Lauf
+`52726052183` (Artefakt `18231615691`, XML 13/0/0/0, Head `41fdb62c`). Die Werte sind synthetisch und keine
+Aussage über reale Geräte oder die ~2,9-GB-Produktionsdatenbank.
+
 ## Grenzen
 
 - Ein grafischer Aktivitätseditor mit manueller Änderung von Anfang/Ende existiert im Produkt noch nicht;
