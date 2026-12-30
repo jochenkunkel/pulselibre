@@ -3,12 +3,16 @@ package de.pulselibre
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
+import android.os.CancellationSignal
+import android.os.SystemClock
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -229,5 +233,145 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    /**
+     * AP2.3 test-only probe: characterize Android SQLite CancellationSignal behavior for the actual
+     * diagnostic query shapes on a synthetic database. It intentionally logs outcomes instead of
+     * asserting a timing window for operations that may finish before the cancel delay; the product
+     * read port is not changed by this probe.
+     */
+    @Test fun cancellationSignalProbeAcrossActualDiagnosticQueries() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-cancel-queries-").toFile()
+        val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+        try {
+            val buildStarted = SystemClock.elapsedRealtime()
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.beginTransaction()
+                try {
+                    db.execSQL("CREATE TABLE observations(id INTEGER PRIMARY KEY, device_id TEXT, metric TEXT, " +
+                        "measured_at_ms INTEGER, value REAL, unit TEXT, sample_id TEXT)")
+                    db.execSQL("CREATE TABLE fit_sources(id INTEGER PRIMARY KEY, source_sha256 TEXT)")
+                    db.execSQL("CREATE TABLE fit_observation_provenance(id INTEGER PRIMARY KEY, sample_id TEXT, " +
+                        "device_id TEXT, metric TEXT, measured_at_ms INTEGER, source_sha256 TEXT)")
+                    db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY)")
+                    db.execSQL("CREATE TABLE fit_device_metadata(id INTEGER PRIMARY KEY)")
+                    db.execSQL("CREATE TABLE raw_device_metadata(id INTEGER PRIMARY KEY)")
+                    db.execSQL("CREATE TABLE fit_unmapped_fields(id INTEGER PRIMARY KEY)")
+                    db.execSQL(
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) " +
+                            "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) " +
+                            "SELECT 'd','heart_rate', a.x + (b.x-1)*1000, 70, 'bpm', " +
+                            "'sample-' || printf('%064d', a.x + (b.x-1)*1000) " +
+                            "FROM n a CROSS JOIN n b WHERE a.x + (b.x-1)*1000 <= 200000"
+                    )
+                    db.execSQL(
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) " +
+                            "INSERT INTO fit_sources(source_sha256) SELECT 'sha-' || printf('%060d', a.x + (b.x-1)*1000) " +
+                            "FROM n a CROSS JOIN n b WHERE a.x + (b.x-1)*1000 <= 10000"
+                    )
+                    db.execSQL(
+                        "INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256) " +
+                            "SELECT sample_id,'d','heart_rate',measured_at_ms, " +
+                            "'sha-' || printf('%060d', ((id - 1) % 10000) + 1) FROM observations"
+                    )
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            Log.i(PROBE_TAG, "syntheticDb built in ${SystemClock.elapsedRealtime() - buildStarted}ms, size=${dbFile.length()}B")
+
+            val queries = linkedMapOf(
+                "quick_check" to "PRAGMA quick_check",
+                "count_observations" to "SELECT COUNT(*) FROM observations",
+                "table_list" to "SELECT name FROM sqlite_master WHERE type='table'",
+                "sample_id_scan" to "SELECT sample_id FROM observations WHERE sample_id != ''",
+                "source_sha_scan" to "SELECT source_sha256 FROM fit_sources",
+                "orphan_observations" to
+                    "SELECT COUNT(*) FROM fit_observation_provenance p " +
+                        "LEFT JOIN observations o ON o.device_id = p.device_id AND o.metric = p.metric " +
+                        "AND o.measured_at_ms = p.measured_at_ms AND o.sample_id = p.sample_id " +
+                        "WHERE o.sample_id IS NULL",
+                "orphan_sources" to
+                    "SELECT COUNT(*) FROM fit_observation_provenance p " +
+                        "LEFT JOIN fit_sources s ON s.source_sha256 = p.source_sha256 " +
+                        "WHERE s.source_sha256 IS NULL",
+            )
+            for ((label, sql) in queries) {
+                probeReadOnlyQuery(dbFile, label, sql, cancelDelayMs = 20L)
+            }
+            // Cancel during Java cursor iteration across multiple cursor windows.
+            val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                val signal = CancellationSignal()
+                val cursor = db.rawQuery("SELECT sample_id FROM observations WHERE sample_id != ''", null, signal)
+                try {
+                    assertTrue("cursor has first row", cursor.moveToFirst())
+                    signal.cancel()
+                    val t0 = SystemClock.elapsedRealtime()
+                    var rows = 1
+                    val outcome = try {
+                        while (cursor.moveToNext()) rows++
+                        "completed rows=$rows"
+                    } catch (e: Exception) {
+                        "threw ${e.javaClass.simpleName}: ${e.message?.take(80)} afterRows=$rows"
+                    }
+                    Log.i(PROBE_TAG, "cursor_iteration afterCancelMs=${SystemClock.elapsedRealtime() - t0} $outcome")
+                } finally {
+                    runCatching { cursor.close() }
+                }
+            } finally {
+                db.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun probeReadOnlyQuery(dbFile: File, label: String, sql: String, cancelDelayMs: Long) {
+        val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val signal = CancellationSignal()
+            val started = CountDownLatch(1)
+            val done = CountDownLatch(1)
+            val elapsedMs = AtomicLong(-1L)
+            val outcome = AtomicReference("not-started")
+            val thread = Thread({
+                val t0 = SystemClock.elapsedRealtime()
+                started.countDown()
+                try {
+                    db.rawQuery(sql, null, signal).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val value = if (cursor.columnCount > 0) cursor.getString(0) else "row"
+                            outcome.set("completed value=${value?.take(24)}")
+                        } else {
+                            outcome.set("completed empty")
+                        }
+                    }
+                } catch (e: Exception) {
+                    outcome.set("threw ${e.javaClass.simpleName}: ${e.message?.take(80)}")
+                } finally {
+                    elapsedMs.set(SystemClock.elapsedRealtime() - t0)
+                    done.countDown()
+                }
+            }, "probe-$label")
+            thread.start()
+            assertTrue("probe $label did not start", started.await(2, TimeUnit.SECONDS))
+            Thread.sleep(cancelDelayMs)
+            val cancelStarted = SystemClock.elapsedRealtime()
+            signal.cancel()
+            val cancelCallMs = SystemClock.elapsedRealtime() - cancelStarted
+            assertTrue("probe $label did not finish", done.await(20, TimeUnit.SECONDS))
+            Log.i(PROBE_TAG,
+                "$label cancelDelayMs=$cancelDelayMs cancelCallMs=$cancelCallMs elapsedMs=${elapsedMs.get()} outcome=${outcome.get()}")
+        } finally {
+            db.close()
+        }
+    }
+
+    private companion object {
+        const val PROBE_TAG = "DIAG_CANCEL_QUERIES"
     }
 }
