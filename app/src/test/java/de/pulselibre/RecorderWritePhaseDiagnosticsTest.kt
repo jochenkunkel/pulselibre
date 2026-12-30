@@ -1,5 +1,9 @@
 package de.pulselibre
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,5 +69,88 @@ class RecorderWritePhaseDiagnosticsTest {
         assertEquals(RecorderWritePhase.WRITE_GATE_WAIT, sampled.current)
         assertNull("phase advanced during sampling, so owner is unknown rather than stale", sampled.gateOwner)
         assertEquals(RecorderWritePhase.DATABASE_CONNECTION, tracker.snapshot().current)
+    }
+
+    @Test fun concurrentTransitionsAndSnapshotsRemainConsistentWithoutNegativeDurations() {
+        val tracker = RecorderWritePhaseTracker()
+        val started = CountDownLatch(1)
+        val stop = AtomicBoolean(false)
+        val failure = AtomicReference<Throwable?>(null)
+        val reader = Thread({
+            try {
+                started.await(5, TimeUnit.SECONDS)
+                while (!stop.get()) {
+                    val snapshot = tracker.snapshot()
+                    snapshot.activeMs?.let { require(it >= 0L) { "negative active time" } }
+                    snapshot.durations.values.forEach { duration ->
+                        require(duration.count >= 0L && duration.totalMs >= 0L && duration.maxMs >= 0L)
+                    }
+                }
+            } catch (t: Throwable) {
+                failure.set(t)
+            }
+        }, "phase-snapshot-reader")
+        reader.start()
+        started.countDown()
+        try {
+            repeat(20_000) {
+                tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+                tracker.finishPhase()
+            }
+        } finally {
+            stop.set(true)
+            reader.join(5_000)
+        }
+        assertNull("reader failed: ${failure.get()}", failure.get())
+        val snapshot = tracker.snapshot()
+        assertEquals(RecorderWritePhase.IDLE, snapshot.current)
+        assertEquals(20_000L, snapshot.durations.getValue(RecorderWritePhase.WRITE_GATE_WAIT).count)
+        assertTrue(snapshot.durations.values.all { it.totalMs >= it.maxMs })
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun phaseTransitionsDoNotAllocateUnboundedArraysPerTransition() {
+        val bean = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        val tracker = RecorderWritePhaseTracker()
+        repeat(2_000) {
+            tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+            tracker.finishPhase()
+        }
+        val threadId = Thread.currentThread().id
+        val before = bean.getThreadAllocatedBytes(threadId)
+        repeat(100_000) {
+            tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+            tracker.finishPhase()
+        }
+        val allocated = bean.getThreadAllocatedBytes(threadId) - before
+        println("RECORDER_PHASE_TRACKER_ALLOC per_100k_transition_pairs=${allocated}B")
+        assertTrue("phase transitions must stay allocation-bounded (was ~90 MB per 100k pairs), got $allocated B",
+            allocated < 1_000_000L)
+        assertEquals(100_000L, tracker.snapshot().durations.getValue(RecorderWritePhase.WRITE_GATE_WAIT).count)
+    }
+
+    @Test fun snapshotDoesNotWaitForStoreOrGateWorkOutsideTracker() {
+        val tracker = RecorderWritePhaseTracker()
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val writer = Thread({
+            tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+            holding.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            tracker.finishPhase()
+        }, "phase-writer-blocked-outside-tracker")
+        writer.start()
+        try {
+            assertTrue(holding.await(5, TimeUnit.SECONDS))
+            val started = System.nanoTime()
+            val snapshot = tracker.snapshot()
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertEquals(RecorderWritePhase.WRITE_GATE_WAIT, snapshot.current)
+            assertTrue("snapshot must not wait for store/gate work, took ${elapsedMs}ms", elapsedMs < 500L)
+        } finally {
+            release.countDown()
+            writer.join(5_000)
+        }
+        assertEquals(RecorderWritePhase.IDLE, tracker.snapshot().current)
     }
 }

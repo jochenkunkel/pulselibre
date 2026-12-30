@@ -1,6 +1,5 @@
 package de.pulselibre
 
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 
 /** Fixed, payload-free phases in the live recorder's synchronous SQLite append path. */
@@ -42,94 +41,104 @@ internal data class RecorderWritePhaseSnapshot(
 )
 
 /**
- * One lock-free, bounded phase recorder per recorder service. Transitions use a CAS over a fixed-size
- * enum-indexed array; sampling reads one immutable state and never waits on the writer thread.
+ * One bounded phase recorder per recorder service. The recorder path updates fixed-size enum-indexed arrays under
+ * one tiny monitor without allocating per phase transition; sampling copies only the bounded arrays under that
+ * monitor and formats outside it. The monitor is never held across store, gate, SQLite or callback work.
  */
 internal class RecorderWritePhaseTracker(
-    private val nanoTime: () -> Long = System::nanoTime,
+    private val nanoTime: java.util.function.LongSupplier = java.util.function.LongSupplier { System.nanoTime() },
     private val gateOwner: () -> CoordinatedWriteKind? = CirqaSqliteWriteGate::activeOwner,
 ) {
-    private data class State(
-        val current: RecorderWritePhase,
-        val startedAtNs: Long?,
-        val counts: LongArray,
-        val totalsNs: LongArray,
-        val maximaNs: LongArray,
-    )
-
-    private val state = AtomicReference(
-        State(RecorderWritePhase.IDLE, null, LongArray(RecorderWritePhase.entries.size),
-            LongArray(RecorderWritePhase.entries.size), LongArray(RecorderWritePhase.entries.size))
-    )
+    private val lock = Any()
+    private val counts = LongArray(RecorderWritePhase.entries.size)
+    private val totalsNs = LongArray(RecorderWritePhase.entries.size)
+    private val maximaNs = LongArray(RecorderWritePhase.entries.size)
+    private var current = RecorderWritePhase.IDLE
+    private var startedAtNs: Long = 0L
+    /** Incremented under [lock] on every state change so stale gate-owner samples can be rejected. */
+    @Volatile private var version = 0L
 
     fun enter(next: RecorderWritePhase) {
         if (next == RecorderWritePhase.IDLE) {
             finishPhase()
             return
         }
-        while (true) {
-            val old = state.get()
-            val now = nanoTime()
-            val counts = old.counts.copyOf()
-            val totals = old.totalsNs.copyOf()
-            val maxima = old.maximaNs.copyOf()
-            accrue(old, now, counts, totals, maxima)
-            val nextState = State(next, now, counts, totals, maxima)
-            if (state.compareAndSet(old, nextState)) return
+        synchronized(lock) {
+            val now = nanoTime.getAsLong()
+            accrueLocked(now)
+            current = next
+            startedAtNs = now
+            version++
         }
     }
 
     fun finishPhase() {
-        while (true) {
-            val old = state.get()
-            if (old.current == RecorderWritePhase.IDLE) return
-            val now = nanoTime()
-            val counts = old.counts.copyOf()
-            val totals = old.totalsNs.copyOf()
-            val maxima = old.maximaNs.copyOf()
-            accrue(old, now, counts, totals, maxima)
-            if (state.compareAndSet(old, State(RecorderWritePhase.IDLE, null, counts, totals, maxima))) return
+        synchronized(lock) {
+            if (current == RecorderWritePhase.IDLE) return
+            accrueLocked(nanoTime.getAsLong())
+            current = RecorderWritePhase.IDLE
+            startedAtNs = 0L
+            version++
         }
     }
 
     fun reset() {
-        state.set(State(RecorderWritePhase.IDLE, null, LongArray(RecorderWritePhase.entries.size),
-            LongArray(RecorderWritePhase.entries.size), LongArray(RecorderWritePhase.entries.size)))
+        synchronized(lock) {
+            counts.fill(0L)
+            totalsNs.fill(0L)
+            maximaNs.fill(0L)
+            current = RecorderWritePhase.IDLE
+            startedAtNs = 0L
+            version++
+        }
     }
 
     fun snapshot(): RecorderWritePhaseSnapshot {
-        val current = state.get()
-        val now = nanoTime()
-        val ownerCandidate = if (current.current == RecorderWritePhase.WRITE_GATE_WAIT) gateOwner() else null
+        val observedVersion: Long
+        val observedCurrent: RecorderWritePhase
+        val observedStartedAtNs: Long?
+        val countsCopy: LongArray
+        val totalsCopy: LongArray
+        val maximaCopy: LongArray
+        synchronized(lock) {
+            observedVersion = version
+            observedCurrent = current
+            observedStartedAtNs = if (observedCurrent == RecorderWritePhase.IDLE) null else startedAtNs
+            countsCopy = counts.copyOf()
+            totalsCopy = totalsNs.copyOf()
+            maximaCopy = maximaNs.copyOf()
+        }
+        val now = nanoTime.getAsLong()
+        val ownerCandidate = if (observedCurrent == RecorderWritePhase.WRITE_GATE_WAIT) gateOwner() else null
         // A gate waiter can acquire (or time out) while the sampler reads the owner. Never attach a
         // later holder's label to an older WAIT snapshot.
-        val coherentOwner = if (state.get() === current) ownerCandidate else null
+        val coherentOwner = if (version == observedVersion) ownerCandidate else null
         val durations = RecorderWritePhase.entries.asSequence()
             .filter { it != RecorderWritePhase.IDLE }
             .mapNotNull { phase ->
                 val index = phase.ordinal
-                if (current.counts[index] == 0L) null else phase to RecorderPhaseDuration(
-                    count = current.counts[index],
-                    totalMs = TimeUnit.NANOSECONDS.toMillis(current.totalsNs[index]),
-                    maxMs = TimeUnit.NANOSECONDS.toMillis(current.maximaNs[index]),
+                if (countsCopy[index] == 0L) null else phase to RecorderPhaseDuration(
+                    count = countsCopy[index],
+                    totalMs = TimeUnit.NANOSECONDS.toMillis(totalsCopy[index]),
+                    maxMs = TimeUnit.NANOSECONDS.toMillis(maximaCopy[index]),
                 )
             }.toMap()
         return RecorderWritePhaseSnapshot(
-            current = current.current,
-            activeMs = current.startedAtNs?.let { TimeUnit.NANOSECONDS.toMillis((now - it).coerceAtLeast(0L)) },
+            current = observedCurrent,
+            activeMs = observedStartedAtNs?.let { TimeUnit.NANOSECONDS.toMillis((now - it).coerceAtLeast(0L)) },
             durations = durations,
             gateOwner = coherentOwner,
         )
     }
 
-    private fun accrue(old: State, now: Long, counts: LongArray, totals: LongArray, maxima: LongArray) {
-        val phase = old.current
-        val started = old.startedAtNs
-        if (phase == RecorderWritePhase.IDLE || started == null) return
-        val elapsed = (now - started).coerceAtLeast(0L)
+    /** Caller holds [lock]. */
+    private fun accrueLocked(now: Long) {
+        val phase = current
+        if (phase == RecorderWritePhase.IDLE) return
+        val elapsed = (now - startedAtNs).coerceAtLeast(0L)
         val index = phase.ordinal
-        counts[index] = if (counts[index] == Long.MAX_VALUE) Long.MAX_VALUE else counts[index] + 1L
-        totals[index] = (totals[index] + elapsed).coerceAtLeast(totals[index])
-        maxima[index] = maxOf(maxima[index], elapsed)
+        if (counts[index] != Long.MAX_VALUE) counts[index]++
+        totalsNs[index] = if (Long.MAX_VALUE - totalsNs[index] < elapsed) Long.MAX_VALUE else totalsNs[index] + elapsed
+        if (elapsed > maximaNs[index]) maximaNs[index] = elapsed
     }
 }
