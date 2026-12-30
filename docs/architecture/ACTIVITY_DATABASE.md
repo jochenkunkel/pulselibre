@@ -125,55 +125,116 @@ Archiv-Serien unter `archive-*` mit `heart_rate`, isolierter API-35-Emulator, wa
 
 Die Messung ist synthetisch und keine Aussage über ein reales Gerät oder Produktionsbestände.
 
-### Cache-Korrektheit und geordnete Quellensignatur v4
+### Cache-Korrektheit, geordnete Quellensignatur v4 und begrenzte Live-Nachprüfung
 
 Der Signatur-Cache ist an eigene `OPEN_READONLY`-Verbindungen für Haupt- und Track-DB gebunden und beobachtet
 deren SQLite `PRAGMA data_version`. Diese Verbindungen können nicht schreiben; `data_version` ändert sich für sie
 bei Commits anderer Verbindungen (App-Helper, rohe Writer, Restore/Reset-Transaktionen), nicht durch eigene
 Schreibversuche. Rollback und uncommittete Transaktionen ändern die Version nicht. Dateiersetzung/-neuerstellung
-wird über `fileKey` und Generation erkannt; In-Place-Überschreibungen derselben Datei zusätzlich über
-Größe/Änderungszeit und einen Best-Effort-Inhalts-Fingerprint (FNV-1a vollständig ≤1 MB, sonst drei 64-KB-Proben).
-Ein gezielt präpariertes Überschreiben, das Größe/Mtime und die geprüften Bereiche unverändert lässt, bleibt
-außerhalb dieser Best-Effort-Erkennung. LRU-Eviction schließt Monitore fehlertolerant; Fehler in
-Monitor-Abfragen werden nicht als Teil-Signatur gecacht, sondern lösen den direkten Fallback aus.
+wird über `fileKey`/Generation erkannt; In-Place-Überschreibungen derselben Datei über Größe/Änderungszeit und
+einen Best-Effort-Inhalts-Fingerprint (FNV-1a vollständig ≤1 MB, sonst drei 64-KB-Proben). SQLite-eigene
+WAL-Checkpoints/Commits auf derselben Datei ändern die Dateimetadaten, aber nicht die Generation, solange die
+bestehende Read-only-Verbindung auf demselben Inode/Datei bleibt; dadurch invalidiert ein Checkpoint nicht den
+gesamten Signatur-Cache. Ein gezielt präpariertes Überschreiben, das Größe/Mtime, den geprüften Inhalt und die
+Verbindungsversion unverändert lässt, bleibt außerhalb dieser Best-Effort-Erkennung. LRU-Eviction schließt Monitore
+fehlertolerant; Fehler in Monitor-/Marker-Abfragen werden nicht als Teil-Signatur gecacht, sondern lösen den
+direkten Fallback aus.
 
 Die frühere kommutative Aggregatsignatur (`v3`) war gegen Swaps/gegenläufige Änderungen blind (Werte-Tausch,
 Zeitstempel-Tausch, gleich lange Provider-/Label-Texte, Metrik-/Einheitenwechsel, Dateiaustausch mit kollidierender
 Quelle). `v4` ersetzt sie durch einen **geordneten SHA-256-Inhalts-Hash** über alle archivrelevanten Quellzeilen
 und -felder in fester Table-Scan-Reihenfolge (length-framed: Observation-Felder, Unified-Band-Felder,
-FIT-Provenienz, Track-Sessions und alle Track-Punktfelder inkl. Provider). Kein Schema-/Trigger-/Durability-Eingriff;
-die Signatur steht weiterhin in der bestehenden State-Spalte. Alte `v3`-Stände lösen den bestehenden
-datenerhaltenden Resync aus (Archive werden per Upsert ergänzt).
+FIT-Provenienz, Track-Sessions und alle Track-Punktfelder inkl. Provider). Version und Zeilenmarker werden in
+derselben Read-only-Transaktion wie der Hash gelesen, damit ein paralleler Commit nicht Version und Snapshot
+mischt. Kein Schema-/Trigger-/Durability-Eingriff; die Signatur steht weiterhin in der bestehenden State-Spalte.
+Alte `v3`-Stände lösen den bestehenden datenerhaltenden Resync aus.
 
-Archiv-Abgleich: Track-Punkte werden für Zeitstempel, die in der Quelle weiterhin vorkommen, vor dem Einfügen
-ersetzt (Provider-/Koordinatenkorrektur), während Punkte an in der Quelle fehlenden Zeitstempeln als gesichertes
-Archiv erhalten bleiben. BAND-Zusammenfassungen werden beim Resync aktualisiert; `activity_series`/`laps` bleiben
-wie dokumentiert upsert-only, sodass eine Metrik-/Einheitenänderung die BAND-Felder und die neue Serie aktualisiert,
-die alte Serie aber als gesichertes Archiv erhalten bleibt.
+#### Begrenzte Live-Nachprüfung statt synchronem Voll-Hash bei jedem Live-Commit
 
-Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 20 Tests) prüfen Anzeige, Archiv und
-Backup/Export nach Werte-/Zeitstempel-Tausch, gleich langen Provider-/Label-Änderungen, Metrik-/Einheitenwechsel
-sowie Dateiaustausch/Copy-Over. Die fünf Kollisionstests schlagen auf dem `v3`-Ausgangsstand fehl
-(Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4` (Lauf `52771479976`, XML
-20/0/0/0, Artefakt `18249819331`).
+`ActivityMigration.legacySignature`/`isStale` bleiben der exakte, synchrone Vertrag (Worker, explizite Aufrufe,
+Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Load eine begrenzte Prüfung:
 
-Kostenvergleich (API-35, synthetisch, 30 Aktivitäten/30 Tracks/600 Punkte; Kalt-/Warm-Signatur und
-Activity-Liste+Punkte, 3 Warmups + 11 alternierende Samples):
-- **Option A (data_version → Zwangs-Resync, nicht implementiert):** der gemessene Resync-Pfad kostet als
-  Proxy `67,9 ms / 666,4 ms / 5,1 s / 45,6 s` bei 0/20k/100k/300k Zusatzbeobachtungen (Lauf `52765599743` bzw.
-  `52771479976`) und würde bei jedem Live-Commit sowie beim Prozessstart anfallen; wegen dieser Kosten verworfen.
-- **Option B (`v4`-Content-Hash, implementiert):** Kalt-Signatur `6,4 ms / 157,9 ms / 1.014,3 ms / 4.487,5 ms`
-  bei 0/20k/100k/300k Zusatzbeobachtungen (gleiche Fixture), warme Signatur `1,013 / 0,727 / 0,699 / 0,714 ms`;
-  Activity-Liste+Punkte Median `7,613 / 6,426 / 5,809 / 6,433 ms` (SD `0,448 / 2,163 / 1,597 / 1,607`) gegenüber
-  Legacy `26,324 / 26,003 / 49,050 / 114,363 ms` (p95 `30,120 / 33,100 / 65,220 / 128,310`). Lauf `52771479976`.
-- **Live-Last (20k Zusatzbeobachtungen + Provenienz, paralleler `CirqaLocalLog`-Writer):** warme Signatur
-  `0,673 ms`; Rehash nach Live-Commit `159,4 ms`; drei Activity-Loads `[11,1; 166,4; 207,1] ms`; 22 Live-Appends
-  persistiert, Median `4,2 ms`, Max `8,7 ms` – Live-Writes werden durch den Read-Snapshot-Hash nicht blockiert.
-- Grenze: Kalt-Hash und Rehash sind linear in der Zeilenzahl und damit bei großen Beständen teuer (300k-Zusatz-
-  fixture ~4,5 s kalt); die ~2,9-GB-Produktionsdatenbank und S25-Hardware wurden nicht gemessen. Wenn sub-sekündige
-  Kalt-/Live-Kosten bei 2,9 GB gefordert sind, wäre Option C (persistenter Änderungszähler/Trigger, Schema-/
-  Durability-Änderung) eine gesonderte Owner-Entscheidung; Option B ist die kleinste korrekte Lösung ohne Schema-
-  oder Trigger-Änderung.
+- Ändert sich nur `data_version` derselben Monitor-Generation und zeigt der Snapshot einen Live-Commit
+  (`MAX(events.id)` gestiegen) ohne neue `observations`/`fit_observation_provenance`-Zeilen, bleibt der
+  vollständige, gesicherte Archivstand sichtbar; der Load meldet `sourceCheckPending=true` und einen
+  nicht-abgeschlossenen Migrationsstatus (`PENDING`, UI-Status „wird aktualisiert“). Ein einzelner Hintergrund-
+  Prüfer (Daemon, ein Thread, pro Pfad koalesziert) führt die exakte Prüfung nach einem adaptiven Intervall
+  `clamp(8 × letzte Hashdauer, 2 s, 30 s)` aus. Scheitert oder verzögert sich der Hintergrundprüfer, bleibt der
+  Zustand pending und der nächste Load fällt auf die exakte Prüfung zurück; ein Prozessneustart verliert den
+  Pending-Zustand und hashed kalt.
+- Sobald eine Live-Historie existiert (mindestens ein Live-Event), werden gleichgenerationelle Quelländerungen
+  mit relevanten Zeileninserts (`MAX(rowid)` in Observations/Provenienz gestiegen) sofort im Hintergrund
+  eskaliert; unklassifizierte UPDATE/DELETE-Änderungen während Live-Commits bleiben pending und werden innerhalb
+  der adaptiven Obergrenze sicher nachgeprüft. Dateiersetzung/-overwrite, Track-Änderungen, Schemaänderungen,
+  Monitor-/Markerfehler oder fehlende Live-Historie gehen weiterhin durch die exakte synchrone Prüfung (und
+  bestehende Regressionstests ohne Live-Events bleiben synchron). Eine relevante Änderung wird damit nicht
+  dauerhaft übersehen; die maximale Aktualisierungslatenz für unklassifizierte gleichzeitige Updates ist durch
+  Intervall + Hash + Resync begrenzt und wird gemessen.
+
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 25 Tests) enthalten die fünf unveränderten
+v3-Kollisionsregressionen (Werte-/Zeitstempel-Tausch, gleich lange Provider-/Label-Änderungen, Metrik-/Einheiten-
+wechsel, Dateiaustausch/Copy-Over; Anzeige, ActivityBackup-Export, DatabaseBackup) sowie zusätzliche Tests für
+Pending-Sichtbarkeit, Hintergrund-Nachprüfung, relevante Inserts während Live-Commits, begrenzte unbekannte
+Updates, Restart/Abort, Restore, Reset, Dateiaustausch und gesicherte Alt-Serien. Die fünf Kollisionsfälle schlagen
+auf `v3`-Basis fehl (Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4` (finaler Lauf
+`52812589773`, XML 25/0/0/0, Artefakt `18266727906`, Head `8e2ba19487577077b81ee08ffd587fdc20c57052`).
+
+#### Gesichertes Archiv nach Korrekturen
+
+`activity_bands` folgt der aktuellen Quelle (z. B. calories null / distance 4200 nach Metrikwechsel); Track-Punkte
+werden für Zeitstempel, die in der Quelle vorkommen, vor dem Einfügen ersetzt. `activity_series`/`activity_laps`
+bleiben upsert-only, und Track-Punkte an in der Quelle fehlenden Zeitstempeln bleiben erhalten. Dadurch bleiben
+bewusst im Archiv und in `ActivityBackup.export`/`DatabaseBackup` sichtbar: ersetzte alte Metrik-/Einheitenreihen
+(z. B. alte `activity_calories`-Serie neben neuer `activity_distance`-Serie) und Punkte gelöschter Track-Zeitstempel.
+Die Activity-Karte zeigt die aktuellen BAND-Felder; Profilabfragen lesen die gesicherten Serien der aktiven
+Band-Keys (deshalb kann eine bewusst archivierte alte Serie dort weiter erscheinen). Explizites Löschen einer
+Aktivität/Spur über die UI entfernt sie gemäß Vertrag. Ein eigener Test prüft Anzeige, Export und Backup auf diese
+Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
+
+#### Wiederholte Live-Last: identische Harness vorher/nachher (API-35, synthetisch, keine Hardware)
+
+Harness: 60 s je Größe (0/20k/100k/300k Zusatz-Observations + Provenienz, 30 Aktivitäten/30 Tracks/600 Punkte),
+Live-Angebote alle 250 ms über `BoundedLiveWriteQueue` (Kapazität 64) und `CirqaLocalLog`, Activity-Liste/Details
+alle ~500 ms, FIT-Import mit neuer Aktivität nach 15 s, Roh-Korrektur nach 5 s, paralleler `DatabaseBackup.write`
+nach 25 s; Gate-Haltedauer per 1-ms-Sampling der fairen WriteGate-Sperre, PSS per `Debug.getPss()`. Der
+Fixture deklariert eine aktive FIT-Generation für die Zusatzquelle (der frühere Fixture ohne aktive Generation
+löste beim ersten SQLite-Helfer einen ungewollten historischen Generationen-Kopiervorgang aus, der Migration und
+Backup künstlich verlängerte; frühere 300k-Migrationswerte von ~58 s sind deshalb nicht mit dieser Harness
+vergleichbar). Vorher = `v4`-Baseline `server/agent2-v4-baseline-live-harness` mit gleicher Harness/Probe/Fixture:
+Lauf `52806926711`, Head `6575ce98a8fe790b126441c0579381fd20551a39`, XML 21/0/0/0, Artefakt `18265198830`
+(nur Mess-Probe; Produktverhalten unverändert v4). Nachher = finaler #1460-Lauf `52812589773`, Head
+`8e2ba19487577077b81ee08ffd587fdc20c57052`, XML 25/0/0/0, Artefakt `18266727906`; die Harness-Methode ist
+zwischen beiden Läufen identisch.
+
+| Größe (Zusatz-Obs/Prov) | Version | Rehashes im 60-s-Fenster | Activity-Load p50 / p95 / max | Detail p50 / p95 / max | Live-Update FIT / Korrektur | Live-Appends | Queue-Peak | Live-Write p95 / max | Gate-Hold p50/p95/max | Backup | DB/WAL nachher | PSS Peak |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | Vorher `6575ce98` | 120 (`legacy_rehash`) | 8,89 / 15,49 / 116,06 ms | 1,45 / 2,27 / 5,65 ms | 115 / 109 ms | 241/241 | 1 | 2,20 / 13,59 ms | 1,12 / 3,30 / 13,26 ms | 119 ms | 540 KB / 437 KB | 109 MB |
+| 0 | Nachher `8e2ba194` | 24 (`background_recheck` 23, `sync` 1) | 7,91 / 14,27 / 95,59 ms | 1,12 / 2,98 / 4,22 ms | 96 / 510 ms | 241/241 | 1 | 1,94 / 18,31 ms | 1,11 / 2,25 / 13,63 ms | 111 ms | 541 KB / 445 KB | 105 MB |
+| 20k | Vorher | 122 | 162,82 / 173,57 / 420,99 ms | 1,54 / 1,89 / 5,43 ms | 423 / 409 ms | 241/241 | 1 | 2,16 / 11,48 ms | 1,11 / 3,34 / 6,66 ms | 1,96 s | 8,40 MB / 449 KB | 111 MB |
+| 20k | Nachher | 24 | 7,68 / 169,46 / 256,30 ms | 1,09 / 1,62 / 6,13 ms | 260 / 511 ms | 241/241 | 1 | 2,02 / 13,56 ms | 1,11 / 2,26 / 14,07 ms | 2,02 s | 8,40 MB / 449 KB | 112 MB |
+| 100k | Vorher | 61 | 989,46 / 1.082,13 / 4.069,31 ms | 1,54 / 2,63 / 5,45 ms | 4.925 / 4.419 ms | 242/242 | 5 | 4,37 / 1.138,96 ms | 1,12 / 10,14 / 1.144,26 ms | 10,84 s | 40,91 MB / 1,94 MB | 120 MB |
+| 100k | Nachher | 9 (`bg` 6, `explicit` 1, `sync` 2) | 7,22 / 738,53 / 1.160,10 ms | 1,07 / 3,64 / 4,48 ms | 1.425 / 4.917 ms | 242/242 | 1 | 1,93 / 9,29 ms | 1,10 / 6,47 / 60,52 ms | 10,03 s | 40,96 MB / 515 KB | 118 MB |
+| 300k | Vorher | 15 | 4.738,35 / 19.260,32 / 19.260,32 ms | 1,52 / 2,23 / 2,23 ms | 5.338 / 23.074 ms | 247/247 | 29 | 3,67 / 4.787,25 ms | 1,12 / 99,72 / 4.539,41 ms | 38,85 s | 123,06 MB / 2,28 MB | 124 MB |
+| 300k | Nachher | 2 (`bg` 1, `sync` 1) | 7,23 / 12,64 / 4.838,71 ms | 1,16 / 2,08 / 5,40 ms | 4.844 / 14.855 ms | 241/241 | 1 | 2,02 / 18,70 ms | 1,11 / 3,41 / 11,24 ms | 36,53 s | 123,01 MB / 525 KB | 116 MB |
+
+Alle 241/242/247/241 Angebote wurden in beiden Versionen persistiert (0 rejected/failed, 0 busy retries in der
+finalen Version; 1 busy retry mit 250 ms in der Vorher-300k-Stufe). Kalte Signatur final: `3,73 / 157,44 /
+1.019,56 / 4.595,56 ms` (0/20k/100k/300k); warm `0,62–0,97 ms`. Der finale 300k-Max-Load (`4,84 s`) ist ein
+einzelner Load, der während der einen Hintergrund-Hashprüfung auf den Hash-Monitor wartet; p95 bleibt `12,6 ms`.
+Die 300k-FIT/Korrektur-Aktualisierung (`4,84 s`/`14,85 s`) liegt im bestehenden linearen Hash-/Resync-Pfad.
+Weiterhin gilt: ~2,9-GB-Produktionsdatenbank und S25-Hardware wurden nicht gemessen; aus ≤123 MB
+Emulator-Fixtures wird kein Verhalten für 2,9 GB/S25 abgeleitet.
+
+#### Option C (nicht implementiert, nur Vorschlag bei Owner-Entscheidung)
+
+Falls für 2,9 GB sub-sekündige Kalt-/Live-Kosten gefordert sind, wäre eine persistente Änderungsverfolgung nötig:
+Main-DB-Schema v13 mit einer Zeile `activity_source_state(id=1, revision)` und persistenten Triggern auf
+`observations`, `fit_observation_provenance` und `unified_measurements` (nur `origin='band'`), die den Zähler bei
+INSERT/UPDATE/DELETE erhöhen; Activity-DB-State speichert die zuletzt migrierte Revision (Bestand NULL → einmaliger
+v4-Hash). Load vergleicht dann nur die Revision (O(1)) und resynct bei Änderung ohne Voll-Hash. Risiken: Row-Level-
+Trigger-Overhead auf FIT-Massenimporten (vor Implementierung messen), Schema-/Backup-/Restore-Kompatibilität
+(v23-JSONL + Trigger-Neuschreibung nach Restore/Reset, Altbackups), Durability-/Write-Gate-Änderung; nichts davon
+ist in #1460 implementiert.
 
 ## Grenzen
 
