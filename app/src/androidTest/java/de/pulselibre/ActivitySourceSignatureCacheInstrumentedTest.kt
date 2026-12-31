@@ -334,6 +334,74 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             .firstOrNull { it.getString("device_id") == device && it.getString("metric") == metric }
             ?.getDouble("value")
 
+    private data class BackupAudit(val status: String, val error: String?, val consistent: Boolean, val detail: String)
+
+    /** Streaming audit of the live-load backup: state must be COMPLETE+consistent or an honest PENDING marker. */
+    private fun auditLiveBackup(bytes: ByteArray, devices: List<String>): BackupAudit {
+        val sourceValues = HashMap<String, Double?>()
+        var status: String? = null
+        var error: String? = null
+        var signaturePresent = false
+        var bands = -1
+        var tracks = -1
+        val bandValues = HashMap<String, Double?>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { input ->
+            var entry = input.nextEntry
+            while (entry != null) {
+                if (entry.name == "canonical_observations.jsonl") {
+                    val reader = input.bufferedReader(Charsets.UTF_8)
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (devices.any { line.contains("\"device_id\":\"$it\"") } &&
+                            line.contains("\"metric\":\"activity_calories\"")) {
+                            val obj = JSONObject(line)
+                            val device = obj.getString("device_id")
+                            if (device in devices) sourceValues[device] = if (obj.isNull("value")) null else obj.getDouble("value")
+                        }
+                    }
+                } else if (entry.name == ActivityBackup.ENTRY) {
+                    val reader = input.bufferedReader(Charsets.UTF_8)
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isBlank()) continue
+                        val obj = JSONObject(line)
+                        when (obj.optString("kind")) {
+                            "state" -> {
+                                status = obj.getString("status")
+                                error = if (obj.isNull("error")) null else obj.getString("error")
+                                signaturePresent = !obj.isNull("signature")
+                                bands = obj.optInt("bands", -1)
+                                tracks = obj.optInt("tracks", -1)
+                            }
+                            "band" -> {
+                                val device = obj.optString("source_device")
+                                if (device in devices) {
+                                    bandValues[device] = if (obj.isNull("calories")) null else obj.optDouble("calories", Double.NaN)
+                                }
+                            }
+                        }
+                    }
+                }
+                input.closeEntry()
+                entry = input.nextEntry
+            }
+        }
+        val stateStatus = status ?: "missing"
+        val consistent = if (stateStatus == "COMPLETE") {
+            signaturePresent && bands > 0 && tracks > 0 && devices.all { device ->
+                sourceValues.containsKey(device) && bandValues.containsKey(device) &&
+                    sourceValues[device] == bandValues[device]
+            }
+        } else {
+            stateStatus == "PENDING" && !signaturePresent && bands == 0 && tracks == 0 &&
+                (error == ActivityMigration.BACKUP_SOURCE_CHECK_PENDING ||
+                    error == ActivityMigration.BACKUP_SOURCE_CHECK_FAILED)
+        }
+        val detail = "state=$stateStatus error=$error signature=$signaturePresent bands=$bands tracks=$tracks " +
+            "sourceValues=$sourceValues bandValues=$bandValues"
+        return BackupAudit(stateStatus, error, consistent, detail)
+    }
+
     private fun awaitLoadMatches(
         context: Context,
         timeoutMs: Long = 20_000L,
@@ -1933,6 +2001,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     val backupBytes = AtomicLong(-1L)
                     val backupEvents = AtomicLong(-1L)
                     val backupError = AtomicReference<String?>(null)
+                    val backupAudit = AtomicReference<String>("not-run")
                     var sequence = 0
                     fun offerLive() {
                         val submittedNs = System.nanoTime()
@@ -1992,13 +2061,18 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                         try {
                             val out = ByteArrayOutputStream()
                             val report = DatabaseBackup.write(context, out)
-                            backupBytes.set(out.size().toLong())
+                            backupDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
+                            val bytes = out.toByteArray()
+                            backupBytes.set(bytes.size.toLong())
                             backupEvents.set(report.events)
                             backupDoneNs.set(System.nanoTime())
+                            val audit = auditLiveBackup(bytes, listOf(fitDevice, "live-scale-0"))
+                            backupAudit.set(audit.detail)
+                            if (!audit.consistent) throw IllegalStateException("inconsistent backup: ${audit.detail}")
                         } catch (t: Throwable) {
                             backupError.set(t.javaClass.simpleName + ":" + t.message)
                         } finally {
-                            backupDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
+                            if (backupDurationMs.get() < 0L) backupDurationMs.set((System.nanoTime() - t0) / 1_000_000L)
                         }
                     }, 25_000L, TimeUnit.MILLISECONDS)
 
@@ -2123,6 +2197,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                             "fitCommitMs=${fitDurationMs.get()} fitUpdateObservedMs=${"%.3f".format(java.util.Locale.ROOT, fitLatencyMs)} " +
                             "correctionMs=${correctionDurationMs.get()} correctionUpdateObservedMs=${"%.3f".format(java.util.Locale.ROOT, correctionLatencyMs)} " +
                             "backupMs=${backupDurationMs.get()} backupBytes=${backupBytes.get()} backupEvents=${backupEvents.get()} " +
+                            "backupAudit{${backupAudit.get()}} " +
                             "rehashes=${exactMainEvents.size} triggers=$byTrigger rehashMs{${statsMs(mainRehashMs)}} " +
                             "deferred=${simEvents.count { it.pending }} backgroundMismatches=${simEvents.count { it.trigger == "background_mismatch_migration" }} " +
                             "mainDbBefore=${mainBefore.first}/${mainBefore.second} mainDbAfter=${mainAfter.first}/${mainAfter.second} " +
@@ -2259,8 +2334,8 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     "UPDATE observations SET value=270.0 WHERE device_id='review-b1-fail' AND metric='activity_calories'"
                 )
             }
-            assertTrue(ActivityRepository.load(context).sourceCheckPending)
             context.failMainPathOnVerifier = true
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
             assertTrue("background verifier must fail in injected path", waitPendingFlag(context, "failed", true, 8_000L))
 
             val failedExport = exportArchiveLines(context)
@@ -2395,6 +2470,61 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
+    fun generationChangeDuringBackgroundHashCannotMarkOlderSnapshotFresh() {
+        val context = isolated()
+        try {
+            val base = 1_845_000_000_000L
+            addBand(context, "review-race", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            seedBulkObservations(context, 100_000, base + 10_000_000_000L)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 76, "synthetic" to true)))
+            updateCalories(context, "review-race", 140.0)
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            addBand(context, "review-race-trigger", base + 3_600_000L, 64.0)
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            assertTrue("background hash must start", waitPendingFlag(context, "inProgress", true, 10_000L))
+
+            // Bump source generation while the background hash is running: value changes AND a new source row arrives.
+            updateCalories(context, "review-race", 160.0)
+            addBand(context, "review-race-late", base + 7_200_000L, 66.0)
+
+            val first = ActivityRepository.load(context)
+            if (first.sourceCheckPending) {
+                assertEquals("pending display must remain last verified archive", 120.0, bandCalories(first, "review-race"), 0.0)
+            } else {
+                assertEquals("non-pending load after generation bump must not show stale 140", 160.0, bandCalories(first, "review-race"), 0.0)
+            }
+            val wrongFresh = ArrayList<Double>()
+            val deadline = System.currentTimeMillis() + 25_000L
+            var settled: de.pulselibre.activities.ActivityLoadResult? = null
+            while (System.currentTimeMillis() < deadline) {
+                val loaded = ActivityRepository.load(context)
+                if (loaded.fromDatabase && !loaded.sourceCheckPending) {
+                    val value = bandCalories(loaded, "review-race")
+                    if (value != 160.0) wrongFresh += value
+                    if (value == 160.0 &&
+                        loaded.entries.any { it.band?.sourceDeviceId == "review-race-late" && it.band.calories == 66.0 }) {
+                        settled = loaded
+                        break
+                    }
+                }
+                Thread.sleep(40)
+            }
+            assertTrue("stale completion/generation race reported wrong fresh values: $wrongFresh", wrongFresh.isEmpty())
+            val result = checkNotNull(settled) { "generation race did not converge to 160 + late band" }
+            assertEquals(160.0, bandCalories(result, "review-race"), 0.0)
+            val export = exportArchiveLines(context)
+            assertEquals("COMPLETE", export.single { it.optString("kind") == "state" }.getString("status"))
+            assertEquals(160.0, export.single { it.optString("kind") == "band" && it.optString("source_device") == "review-race" }.getDouble("calories"), 0.0)
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
     fun exportTrackPickerRunsCatalogOffMainThreadAndDropsStaleResultAfterDestroy() {
         val originalLoader = ExportActivity.trackCatalogLoaderForTest
         val entered = CountDownLatch(1)
@@ -2435,7 +2565,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                 }
                 assertTrue("dialog must appear after worker result", shown)
                 scenario.onActivity { activity ->
-                    val dialog = privateField(activity, "trackPickerDialog") as? android.app.AlertDialog
+                    val dialog = privateField(activity, "trackPickerDialog") as? android.app.Dialog
                     assertNotNull(dialog)
                     dialog!!.dismiss()
                 }

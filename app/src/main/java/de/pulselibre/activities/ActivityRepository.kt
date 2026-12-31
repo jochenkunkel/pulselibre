@@ -423,6 +423,9 @@ internal object ActivityRepository {
 }
 
 /** Resumable, idempotent migration from legacy stores into [ActivityDatabase]. */
+private val READ_ONLY_NO_DELETE_HANDLER =
+    android.database.DatabaseErrorHandler { /* never delete a corrupt user database during a read-only check */ }
+
 internal object ActivityMigration {
     private const val STATUS_PENDING = "PENDING"
     private const val STATUS_RUNNING = "RUNNING"
@@ -667,7 +670,7 @@ internal object ActivityMigration {
                 return Snapshot(false, null, "content-failed")
             }
             val connection = try {
-                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY)
+                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
             } catch (_: Exception) { null }
             if (connection == null) return Snapshot(false, null, "open-failed")
             val version = readDataVersion(connection)
@@ -941,7 +944,7 @@ internal object ActivityMigration {
             return MainHashResult(hash, "", null, 0L)
         }
         val start = System.nanoTime()
-        val connection = SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY)
+        val connection = SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
         try {
             var probe: MainProbe? = null
             val hash = withReadSnapshot(connection) {
@@ -971,7 +974,7 @@ internal object ActivityMigration {
             return hash to 0L
         }
         val start = System.nanoTime()
-        val connection = SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY)
+        val connection = SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
         try {
             val hash = withReadSnapshot(connection) { hashTrack(connection) }
             val durationMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0L)
@@ -1308,26 +1311,18 @@ internal object ActivityMigration {
         val track = context.getDatabasePath(PositionTrackStore.NAME)
         val start = System.nanoTime()
         val mainHash = if (!main.isFile) hashMain(null) else {
-            val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+            val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { hashMain(it) } } catch (_: Exception) {
-                    try { CirqaDatabase(context).use { hashMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
-                }
-            } else {
-                try { CirqaDatabase(context).use { hashMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
-            }
+                try { raw.use { hashMain(it) } } catch (_: Exception) { "main:error" }
+            } else "main:error"
         }
         val mainMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0L)
         val trackStart = System.nanoTime()
         val trackHash = if (!track.isFile) hashTrack(null) else {
-            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { hashTrack(it) } } catch (_: Exception) {
-                    try { PositionTrackStore(context).use { hashTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
-                }
-            } else {
-                try { PositionTrackStore(context).use { hashTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
-            }
+                try { raw.use { hashTrack(it) } } catch (_: Exception) { "track:error" }
+            } else "track:error"
         }
         val trackMs = ((System.nanoTime() - trackStart) / 1_000_000L).coerceAtLeast(0L)
         VerificationProbe.emit(VerificationEvent(
