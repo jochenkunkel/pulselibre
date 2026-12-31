@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -81,9 +82,31 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private var currentBatch: MutableList<PendingTile>? = null
     @Volatile private var batchGeneration = 0
 
+    private data class CachedTile(val dataKey: String, val view: View, val refreshHooks: List<() -> Unit>)
+
+    /** UI-owned reuse cache: unchanged tiles keep their views and batch state across 5s refreshes. */
+    private val tileCache = LinkedHashMap<String, CachedTile>()
+    private val usedTileKeys = HashSet<String>()
+    private var buildingTileHooks: MutableList<() -> Unit>? = null
+    @Volatile private var stepLoading = false
+    @Volatile private var stepLoadToken = 0L
+    @Volatile private var nightLoading = false
+    @Volatile private var nightLoadToken = 0L
+    @Volatile private var hrvLoading = false
+    @Volatile private var hrvLoadToken = 0L
+    @Volatile private var sleepLoading = false
+    @Volatile private var sleepLoadToken = 0L
+    private var sleepFill: (() -> Unit)? = null
+    private var hasRendered = false
+    private var renderedEnvironmentKey: String? = null
+    @Volatile private var wasAttached = false
+    /** Test seam to exercise a throwing refresh hook without a synthetic product tile. */
+    internal var refreshHookFailureForTest: ((String) -> Unit)? = null
+
     private data class PendingTile(
         val cacheKey: String,
         val item: DashboardTileBatchItem,
+        val target: View,
         val render: (DashboardTileStatistics) -> Unit,
         val renderUnavailable: (Boolean) -> Unit,
     )
@@ -99,12 +122,42 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private var lastActivity: StepActivityEstimate = StepActivityEstimate.UNKNOWN
     private val displayPrefs get() = context.getSharedPreferences("dashboard_display", Context.MODE_PRIVATE)
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        wasAttached = true
+    }
+
+    /** Test seam: seed the shared night summary without touching SQLite/clock state. */
+    internal fun seedNightCacheForTest(summary: NocturnalOxygen.Summary) {
+        cachedNight = summary
+        cachedNightAt = System.currentTimeMillis()
+        cachedNightGeneration = DashboardTileStatisticsCache.currentGeneration()
+    }
+
+    internal fun clearNightCacheForTest() {
+        cachedNight = null
+        cachedNightAt = 0L
+        cachedNightGeneration = -1L
+    }
+
+    /** A late batch result may only mutate a still-attached, still-owned tile target. */
+    private fun canDeliver(target: View): Boolean {
+        if (wasAttached && !isAttachedToWindow) return false
+        var current: View? = target
+        while (current != null) {
+            if (current === this) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
     fun render(allMetrics: List<DashboardMetric>, activity: StepActivityEstimate = StepActivityEstimate.UNKNOWN) {
         lastMetrics = allMetrics; lastActivity = activity
+        val environmentKey = tileEnvironmentKey()
+        usedTileKeys.clear()
         val batchToken = synchronized(this) {
             ++batchGeneration to DashboardTileStatisticsCache.nextRequestSequence()
         }
-        removeAllViews()
         val metrics = applyLocalStepGoal(allMetrics,
             context.getSharedPreferences(SpO2DisplaySettings.STORE, Context.MODE_PRIVATE).getString("step_goal", null),
             StepGoalSettings.dynamicCap(context))
@@ -118,20 +171,187 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val configs = storedFeatureConfigs.mapValues { (_, features) ->
             if (canonicalDevice) features - CANONICAL_DEVICE_UNSUPPORTED_FEATURES else features
         }
+        val now = Instant.now()
+        detachCachedTiles()
+        removeAllViews()
         val pending = ArrayList<PendingTile>()
         currentBatch = pending
         try {
             addBandActivityBanner()
-            if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs)
-            else renderCustom(overview, activity, entries, configs)
+            if (DashboardLayout.isDefault(entries, keys)) renderDefault(overview, activity, configs, now)
+            else renderCustom(overview, activity, entries, configs, now)
             // N11: the customization dialog receives the unfiltered stored choices so saving in canonical
             // device mode cannot permanently delete FIT-only options that are merely hidden from rendering.
             addCustomizeButton(entries, storedFeatureConfigs)
         } finally {
             currentBatch = null
         }
+        pruneUnusedTiles()
+        renderedEnvironmentKey = environmentKey
+        hasRendered = true
         flushTileBatch(pending, batchToken.first, batchToken.second)
     }
+
+    /**
+     * Configuration changes such as rotation or width/font changes are handled without activity recreation in
+     * MainActivity; re-render when the visible environment identity changed so reused tiles (e.g. night/HRV grid)
+     * are rebuilt with the new configuration.
+     */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (oldw > 0 && w > 0 && w != oldw && isAttachedToWindow && hasRendered) {
+            val currentKey = tileEnvironmentKey()
+            if (currentKey != renderedEnvironmentKey) {
+                post {
+                    if (isAttachedToWindow && tileEnvironmentKey() != renderedEnvironmentKey) {
+                        render(lastMetrics, lastActivity)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun detachCachedTiles() {
+        tileCache.values.forEach { tile -> (tile.view.parent as? ViewGroup)?.removeView(tile.view) }
+    }
+
+    private fun pruneUnusedTiles() {
+        val iterator = tileCache.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in usedTileKeys) {
+                (entry.value.view.parent as? ViewGroup)?.removeView(entry.value.view)
+                if (entry.key == "special:steps") stepBarsTarget = null
+                if (entry.key == "special:night") nightFill = null
+                if (entry.key == "special:hrv") hrvFill = null
+                if (entry.key == "special:sleep") sleepFill = null
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun <T : View> obtainTile(key: String, dataKey: String, create: () -> T): T {
+        usedTileKeys += key
+        var existing = tileCache[key]
+        if (existing != null && existing.dataKey == dataKey) {
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            var hookFailed = false
+            existing.refreshHooks.forEach { hook ->
+                try {
+                    refreshHookFailureForTest?.invoke(key)
+                    hook()
+                } catch (failure: Exception) {
+                    hookFailed = true
+                    DashboardTileBatchDiagnostics.recordHookFailure(key, failure)
+                }
+            }
+            if (!hookFailed) {
+                @Suppress("UNCHECKED_CAST")
+                return existing.view as T
+            }
+            // A failing refresh hook is never treated as a successful refresh of the stale view: rebuild cleanly.
+            tileCache.remove(key)
+            existing = null
+        }
+        if (existing != null) {
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+            tileCache.remove(key)
+        }
+        val hooks = ArrayList<() -> Unit>()
+        val previous = buildingTileHooks
+        buildingTileHooks = hooks
+        val view = try {
+            create()
+        } finally {
+            buildingTileHooks = previous
+        }
+        tileCache[key] = CachedTile(dataKey, view, hooks)
+        return view
+    }
+
+    private fun registerTileRefresh(hook: () -> Unit) {
+        buildingTileHooks?.add(hook)
+    }
+
+    private fun featureKey(config: Set<DashboardTileFeature>): String =
+        config.sortedBy { it.ordinal }.joinToString(",") { it.key }
+
+    /**
+     * Identity shared by tiles that depend on device/theme/configuration invalidation; data generation is refreshed
+     * in-place. Width/font/locale/orientation belong here so reused special tiles rebuild their adaptive layouts
+     * (notably the night/HRV indicator grid) on rotation or narrow/large-font changes.
+     */
+    private fun tileEnvironmentKey(): String {
+        val app = context.applicationContext
+        val selection = MeasurementDeviceSelectionStore.selectedDeviceId(app) ?: "cirqa"
+        val config = resources.configuration
+        val metrics = resources.displayMetrics
+        val locale = config.locales[0].toLanguageTag()
+        return "$selection|${palette.dark}|${config.screenWidthDp}|${config.screenHeightDp}|" +
+            "${config.orientation}|${config.fontScale}|" +
+            "${config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}|$locale|" +
+            "${metrics.widthPixels}x${metrics.heightPixels}|${metrics.density}"
+    }
+
+    private fun pulseHintKey(metric: DashboardMetric): String {
+        val rec = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val hint = WearInference.secondsWithoutPulse(
+            RecorderStatus.isRunning(rec),
+            metric.receivedAt?.toEpochMilli(),
+            rec.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, 0L).takeIf { it > 0 },
+            System.currentTimeMillis(),
+        )
+        return if (hint == null) "0" else "1:${metric.receivedAt?.toEpochMilli() ?: 0}"
+    }
+
+    private fun metricDataKey(
+        metric: DashboardMetric,
+        accent: Int,
+        config: Set<DashboardTileFeature>,
+        now: Instant,
+        stepGoalSensitive: Boolean = false,
+    ): String = buildString {
+        append(metric.title).append('|').append(metric.value).append('|').append(metric.note).append('|')
+        append(metric.receivedAt?.toEpochMilli()).append('|').append(ReceptionFreshness.of(metric.receivedAt, now).name)
+        append('|').append(accent).append('|').append(featureKey(config)).append('|').append(tileEnvironmentKey())
+        if (stepGoalSensitive) append('|').append(stepGoal)
+        if (metric.title == "Sauerstoffsättigung · SpO₂") append('|').append(SpO2DisplaySettings.read(context))
+        if (UnvalidatedFeatures.isUnvalidated(metric.title)) append("|unvalidated")
+    }
+
+    private fun metricTile(metric: DashboardMetric, accent: Int, config: Set<DashboardTileFeature>, now: Instant): MetricCard {
+        val id = DashboardTileCatalog.idForTitle(metric.title) ?: metric.title
+        val stepSensitive = id == DashboardTileCatalog.STEPS || metric.title == "Schritte (Tageszähler)"
+        val dataKey = metricDataKey(metric, accent, config, now, stepSensitive)
+        return obtainTile("metric:$id", dataKey) { metricCard(metric, accent, config) }
+    }
+
+    private fun pulseTile(metric: DashboardMetric, activity: StepActivityEstimate, config: Set<DashboardTileFeature>, now: Instant): MetricCard {
+        val dataKey = metricDataKey(metric, palette.pulse, config, now) +
+            "|activity=" + activity.toString() + "|pulseHint=" + pulseHintKey(metric)
+        return obtainTile("metric:${DashboardTileCatalog.HEART}", dataKey) { pulseCard(metric, activity, config) }
+    }
+
+    private fun stepTile(steps: DashboardMetric, goal: DashboardMetric, config: Set<DashboardTileFeature>, now: Instant): View {
+        val dataKey = buildString {
+            append(steps.title).append('|').append(steps.value).append('|').append(steps.note).append('|')
+            append(steps.receivedAt?.toEpochMilli()).append('|').append(ReceptionFreshness.of(steps.receivedAt, now).name)
+            append('|').append(goal.value).append('|').append(goal.note).append('|').append(stepGoal)
+            append('|').append(featureKey(config)).append('|').append(tileEnvironmentKey())
+        }
+        return obtainTile("special:steps", dataKey) { stepCard(steps, goal, config) }
+    }
+
+    private fun sleepTile(metric: DashboardMetric, config: Set<DashboardTileFeature>, now: Instant): MetricCard {
+        val dataKey = metricDataKey(metric, violet, config, now)
+        return obtainTile("special:sleep", dataKey) { sleepCard(metric, config) }
+    }
+
+    private fun nightTile(config: Set<DashboardTileFeature>): View =
+        obtainTile("special:night", "night|${featureKey(config)}|${tileEnvironmentKey()}") { nightOxygenCard(config) }
+
+    private fun hrvTile(config: Set<DashboardTileFeature>): View =
+        obtainTile("special:hrv", "hrv|${featureKey(config)}|${tileEnvironmentKey()}") { hrvCard(config) }
 
     /** One background thread and one database session for all visible numeric tiles of this render pass (B11). */
     private fun flushTileBatch(pending: List<PendingTile>, generation: Int, requestSequence: Long) {
@@ -165,6 +385,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (generation != batchGeneration) return@post
                 deliveries.forEach { (entry, stats) ->
+                    if (!canDeliver(entry.target)) return@forEach
                     // N3: missing/empty results and read errors render a visible unavailable state, never invisible
                     // reserved placeholder rows. The flag distinguishes read error from missing data where possible.
                     if (stats != null) entry.render(stats) else entry.renderUnavailable(failed)
@@ -192,25 +413,28 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         overview: DashboardOverview,
         activity: StepActivityEstimate,
         configs: Map<String, Set<DashboardTileFeature>>,
+        now: Instant,
     ) {
         addCardPair(overview.vitalSigns) { metric ->
             val cfg = metric.title.takeIf { it == "Herzfrequenz" }?.let { features(configs, DashboardLayout.HEART) }
                 ?: features(configs, DashboardLayout.SPO2)
-            if (metric.title == "Herzfrequenz") pulseCard(metric, activity, cfg)
-            else metricCard(metric, palette.oxygen, cfg)
+            if (metric.title == "Herzfrequenz") pulseTile(metric, activity, cfg, now)
+            else metricTile(metric, palette.oxygen, cfg, now)
         }
-        addView(sleepCard(overview.sleep, features(configs, DashboardLayout.SLEEP)),
+        addView(sleepTile(overview.sleep, features(configs, DashboardLayout.SLEEP), now),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        addNightOxygenCard(features(configs, DashboardLayout.NIGHT))
-        addHrvCard(features(configs, DashboardLayout.HRV))
+        addView(nightTile(features(configs, DashboardLayout.NIGHT)),
+            LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+        addView(hrvTile(features(configs, DashboardLayout.HRV)),
+            LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
         // #812: no "Heute auf einen Blick" / "Tagesstand" / "Weitere Gesundheitswerte" headings (the tiles say it)
-        addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
+        addView(stepTile(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS), now),
             LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         overview.details.chunked(2).forEach { pair ->
             addCardPair(pair) { metric ->
                 val id = DashboardTileCatalog.idForTitle(metric.title)
                 val cfg = if (id != null) features(configs, id) else emptySet()
-                metricCard(metric, ink, cfg)
+                metricTile(metric, ink, cfg, now)
             }
         }
     }
@@ -221,6 +445,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         activity: StepActivityEstimate,
         entries: List<DashboardLayout.Entry>,
         configs: Map<String, Set<DashboardTileFeature>>,
+        now: Instant,
     ) {
         val byKey = (overview.vitalSigns + overview.details).associateBy { DashboardTileCatalog.idForTitle(it.title) ?: it.title }
         val order = DashboardLayout.displayOrder(entries)
@@ -234,19 +459,21 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             DashboardLayout.rows(part).forEach { row ->
                 val key = row.first()
                 when {
-                    key == DashboardLayout.SLEEP -> addView(sleepCard(overview.sleep, features(configs, DashboardLayout.SLEEP)),
+                    key == DashboardLayout.SLEEP -> addView(sleepTile(overview.sleep, features(configs, DashboardLayout.SLEEP), now),
                         LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                    key == DashboardLayout.NIGHT -> addNightOxygenCard(features(configs, DashboardLayout.NIGHT))
-                    key == DashboardLayout.HRV -> addHrvCard(features(configs, DashboardLayout.HRV))
-                    key == DashboardLayout.STEPS -> addView(stepCard(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS)),
+                    key == DashboardLayout.NIGHT -> addView(nightTile(features(configs, DashboardLayout.NIGHT)),
+                        LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+                    key == DashboardLayout.HRV -> addView(hrvTile(features(configs, DashboardLayout.HRV)),
+                        LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+                    key == DashboardLayout.STEPS -> addView(stepTile(overview.steps, overview.stepGoal, features(configs, DashboardLayout.STEPS), now),
                         LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                     else -> addCardPair(row.mapNotNull { byKey[it] }) { metric ->
                         val id = DashboardTileCatalog.idForTitle(metric.title)
                         val cfg = if (id != null) features(configs, id) else emptySet()
                         when (metric.title) {
-                            "Herzfrequenz" -> pulseCard(metric, activity, cfg)
-                            "Sauerstoffsättigung · SpO₂" -> metricCard(metric, palette.oxygen, cfg)
-                            else -> metricCard(metric, ink, cfg)
+                            "Herzfrequenz" -> pulseTile(metric, activity, cfg, now)
+                            "Sauerstoffsättigung · SpO₂" -> metricTile(metric, palette.oxygen, cfg, now)
+                            else -> metricTile(metric, ink, cfg, now)
                         }
                     }
                 }
@@ -314,9 +541,23 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                     trendNote.visibility = View.VISIBLE
                 }
             }
-            stepBarsTarget = ::showSteps
-            if (cachedStepSeries != null) showSteps(cachedStepSeries)
-            if (cachedStepSeries == null || System.currentTimeMillis() - cachedStepAt > STEP_CACHE_MS) loadStepSeries()
+            var seriesAppliedOnce = false
+            var appliedSeries: StepIntervals.Series? = null
+            stepBarsTarget = { series ->
+                seriesAppliedOnce = true
+                appliedSeries = series
+                showSteps(series)
+            }
+            val initialSeries = freshCachedStepSeries()
+            initialSeries?.let { stepBarsTarget?.invoke(it) }
+            if (initialSeries == null || System.currentTimeMillis() - cachedStepAt > STEP_CACHE_MS) loadStepSeries()
+            registerTileRefresh {
+                val cached = freshCachedStepSeries()
+                if (cached != null && (!seriesAppliedOnce || cached !== appliedSeries)) {
+                    stepBarsTarget?.invoke(cached)
+                }
+                if (cached == null || System.currentTimeMillis() - cachedStepAt > STEP_CACHE_MS) loadStepSeries()
+            }
             // Layout after design/step-tile-background-bars-mockup.svg: title row with a mint percent pill,
             // big number with a smaller unit, thin goal bar, goal line.
             val titleRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -366,17 +607,24 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             }
             if (targetText != null) content.addView(label(targetText, 13f, muted), LayoutParams(-1, -2).apply { topMargin = dp(6) })
             content.addView(trendNote, LayoutParams(-1, -2).apply { topMargin = dp(4) })
-            if (cachedStepSeries != null) showSteps(cachedStepSeries)
+            if (initialSeries != null) showSteps(initialSeries)
             attachInsights(this, metric, palette.indicator, config, DashboardMeasurement.STEPS, includeDayCourse = false)
         }
     }
 
     private var stepBarsTarget: ((StepIntervals.Series?) -> Unit)? = null
 
+    private fun freshCachedStepSeries(): StepIntervals.Series? {
+        val generation = DashboardTileStatisticsCache.currentGeneration()
+        return cachedStepSeries?.takeIf { cachedStepGeneration == generation }
+    }
+
     /** Reads today's step counter observations once (cached) and fills whichever step tile is on screen. */
     private fun loadStepSeries() {
         if (stepLoading) return
         stepLoading = true
+        val token = ++stepLoadToken
+        val generation = DashboardTileStatisticsCache.currentGeneration()
         val app = context.applicationContext
         Thread {
             val series = try {
@@ -386,10 +634,19 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 val read = DashboardDayReader(app).read(DashboardMeasurement.STEPS, day, now)
                 StepIntervals.compute(read.points, day)
             } catch (_: Exception) { null }
+            if (token != stepLoadToken) return@Thread
+            if (generation != DashboardTileStatisticsCache.currentGeneration()) {
+                stepLoading = false
+                return@Thread
+            }
             cachedStepSeries = series
             cachedStepAt = System.currentTimeMillis()
+            cachedStepGeneration = generation
             stepLoading = false
-            post { if (isAttachedToWindow) stepBarsTarget?.invoke(series) }
+            post {
+                if (isAttachedToWindow && token == stepLoadToken &&
+                    generation == DashboardTileStatisticsCache.currentGeneration()) stepBarsTarget?.invoke(series)
+            }
         }.start()
     }
 
@@ -428,7 +685,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         return card
     }
 
-    private fun addNightOxygenCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.NIGHT)) {
+    private fun nightOxygenCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.NIGHT)): View {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -458,14 +715,19 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val insightRow = LinearLayout(context).apply {
             orientation = VERTICAL
         }
-        val nightReason = label("", 10f, muted)
+        val nightReason = label("", 10f, muted).apply { tag = "night_reason" }
         fun fill(night: NocturnalOxygen.Summary?) {
             insightRow.removeAllViews()
+            nightReason.text = ""
             val selected = config.intersect(setOf(
                 DashboardTileFeature.NIGHT_HOURS, DashboardTileFeature.NIGHT_COVERAGE,
                 DashboardTileFeature.NIGHT_T90, DashboardTileFeature.NIGHT_ODI,
             ))
             if (night == null) {
+                findViewWithTag<View>("night_status_icon")?.apply {
+                    visibility = View.VISIBLE
+                    contentDescription = context.getString(R.string.ov_night_loading_cd)
+                }
                 insightRow.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
                 if (selected.isNotEmpty()) addIndicatorGrid(insightRow, listOf(
                     NightIndicatorCell(PlIcon.OXYGEN, "SpO₂", context.getString(R.string.ov_night_loading), palette.muted, null, "night_loading"),
@@ -499,22 +761,36 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             addIndicatorGrid(insightRow, cells)
             // The hourglass only belongs to the loading state.
             findViewWithTag<View>("night_status_icon")?.apply { visibility = View.GONE; contentDescription = null }
-            if (night.reason != "ok") nightReason.text = DomainText.nightReason(context, night.reason)
+            nightReason.text = if (night.reason == "ok") "" else DomainText.nightReason(context, night.reason)
         }
         // The overview re-renders whenever readings arrive; show the cached result at once and let the
         // single background load update whichever card is currently on screen.
-        fill(cachedNight)
+        var appliedOnce = false
+        var appliedNight: NocturnalOxygen.Summary? = null
+        fun apply(summary: NocturnalOxygen.Summary?) {
+            if (appliedOnce && summary === appliedNight) return
+            appliedOnce = true
+            appliedNight = summary
+            fill(summary)
+        }
+        fun applyAndMaybeLoad() {
+            val generation = DashboardTileStatisticsCache.currentGeneration()
+            val fresh = cachedNight != null && cachedNightGeneration == generation
+            apply(if (fresh) cachedNight else null)
+            if (!fresh || System.currentTimeMillis() - cachedNightAt > NIGHT_CACHE_MS) loadNight()
+        }
+        nightFill = ::apply
         card.addView(insightRow, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
         card.addView(nightReason, LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        nightFill = ::fill
-        if (cachedNight == null || System.currentTimeMillis() - cachedNightAt > NIGHT_CACHE_MS) loadNight()
         card.addView(label(context.getString(R.string.ov_night_footer), 10f, muted).apply {
             gravity = Gravity.END
             contentDescription = context.getString(R.string.ov_night_footer_cd)
         }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
         card.isFocusable = true
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
+        return card
     }
 
     /**
@@ -522,7 +798,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
      * night's average, 7-day average, status code name and the balanced baseline range. Band-only and not validated
      * (violet frame like the night tile); nothing is computed. Hidden content is replaced by an honest empty note.
      */
-    private fun addHrvCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HRV)) {
+    private fun hrvCard(config: Set<DashboardTileFeature> = DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HRV)): View {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
@@ -544,6 +820,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         })
         val row = LinearLayout(context).apply { orientation = VERTICAL }
         val note = label("", 10f, muted).apply { tag = "dashboard_hrv_note" }
+        fun hrvCurrent(): Boolean = hrvLoaded && cachedHrvGeneration == DashboardTileStatisticsCache.currentGeneration()
         fun fill(s: HrvBandSummary.Summary?) {
             row.removeAllViews()
             val selected = config.intersect(setOf(
@@ -551,7 +828,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 DashboardTileFeature.HRV_BALANCED, DashboardTileFeature.HRV_STATUS,
             ))
             if (s == null) {
-                note.text = context.getString(if (hrvLoaded) R.string.ov_hrv_none else R.string.ov_night_loading)
+                note.text = context.getString(if (hrvCurrent()) R.string.ov_hrv_none else R.string.ov_night_loading)
                 card.contentDescription = context.getString(R.string.ov_hrv_title) + ": " + note.text
                 return
             }
@@ -581,14 +858,28 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             note.text = context.getString(R.string.ov_hrv_footer, time)
             card.contentDescription = context.getString(R.string.ov_hrv_title)
         }
-        fill(cachedHrv)
+        var appliedOnce = false
+        var appliedHrv: HrvBandSummary.Summary? = null
+        fun apply(summary: HrvBandSummary.Summary?) {
+            if (appliedOnce && summary === appliedHrv) return
+            appliedOnce = true
+            appliedHrv = summary
+            fill(summary)
+        }
+        fun applyAndMaybeLoad() {
+            val generation = DashboardTileStatisticsCache.currentGeneration()
+            val fresh = hrvLoaded && cachedHrvGeneration == generation
+            apply(if (fresh) cachedHrv else null)
+            if (!fresh || System.currentTimeMillis() - cachedHrvAt > NIGHT_CACHE_MS) loadHrv()
+        }
+        hrvFill = ::apply
         card.addView(row, LayoutParams(-1, -2).apply { topMargin = dp(DesignTokens.SUB_GAP_DP) })
         card.addView(note.apply { gravity = Gravity.END }, LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        hrvFill = ::fill
-        if (!hrvLoaded || System.currentTimeMillis() - cachedHrvAt > NIGHT_CACHE_MS) loadHrv()
         card.isFocusable = true
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(card, LayoutParams(-1, -2).apply { bottomMargin = dp(DesignTokens.SUB_GAP_DP) })
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
+        return card
     }
 
     private fun hrvStatusText(s: HrvBandSummary.Summary): String = when (s.status) {
@@ -605,14 +896,26 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun loadHrv() {
         if (hrvLoading) return
         hrvLoading = true
+        val token = ++hrvLoadToken
+        val generation = DashboardTileStatisticsCache.currentGeneration()
         val app = context.applicationContext
         Thread {
             val summary = try { HrvBandSummary.read(app) } catch (_: Exception) { null }
+            if (token != hrvLoadToken) return@Thread
+            if (generation != DashboardTileStatisticsCache.currentGeneration()) {
+                hrvLoaded = false
+                hrvLoading = false
+                return@Thread
+            }
             cachedHrv = summary
             cachedHrvAt = System.currentTimeMillis()
+            cachedHrvGeneration = generation
             hrvLoaded = true
             hrvLoading = false
-            post { if (isAttachedToWindow) hrvFill?.invoke(summary) }
+            post {
+                if (isAttachedToWindow && token == hrvLoadToken &&
+                    generation == DashboardTileStatisticsCache.currentGeneration()) hrvFill?.invoke(summary)
+            }
         }.start()
     }
 
@@ -621,16 +924,27 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
     private fun loadNight() {
         if (nightLoading) return
         nightLoading = true
+        val token = ++nightLoadToken
+        val generation = DashboardTileStatisticsCache.currentGeneration()
         val app = context.applicationContext
         Thread {
             val summary = try {
                 val night = NightOxygenReader(app).read(java.time.Instant.now(), java.time.ZoneId.systemDefault())
                 NocturnalOxygen.summarize(night.samples, night.start, night.end)
             } catch (_: Exception) { NocturnalOxygen.Summary(false, "Nachtserie nicht lesbar.", 0, null, null, null, null) }
+            if (token != nightLoadToken) return@Thread
+            if (generation != DashboardTileStatisticsCache.currentGeneration()) {
+                nightLoading = false
+                return@Thread
+            }
             cachedNight = summary
             cachedNightAt = System.currentTimeMillis()
+            cachedNightGeneration = generation
             nightLoading = false
-            post { if (isAttachedToWindow) nightFill?.invoke(summary) }
+            post {
+                if (isAttachedToWindow && token == nightLoadToken &&
+                    generation == DashboardTileStatisticsCache.currentGeneration()) nightFill?.invoke(summary)
+            }
         }.start()
     }
 
@@ -644,15 +958,15 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         const val STEP_CACHE_MS = 60_000L
         @Volatile var cachedStepSeries: StepIntervals.Series? = null
         @Volatile var cachedStepAt = 0L
-        @Volatile var stepLoading = false
+        @Volatile var cachedStepGeneration = -1L
         const val NIGHT_CACHE_MS = 5 * 60_000L
         @Volatile var cachedNight: NocturnalOxygen.Summary? = null
         @Volatile var cachedNightAt = 0L
-        @Volatile var nightLoading = false
+        @Volatile var cachedNightGeneration = -1L
         @Volatile var cachedHrv: HrvBandSummary.Summary? = null
         @Volatile var cachedHrvAt = 0L
+        @Volatile var cachedHrvGeneration = -1L
         @Volatile var hrvLoaded = false
-        @Volatile var hrvLoading = false
 
     }
 
@@ -1061,11 +1375,76 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 box.contentDescription = context.getString(R.string.dash_unavailable)
             }
         }
+        var lastRenderedStats: DashboardTileStatistics? = null
         val receivedAt = metric.receivedAt
-        val cacheKey = dashboardTileCacheKey(
+        fun computeCacheKey(): String = dashboardTileCacheKey(
             context, descriptor.id, java.time.LocalDate.now(), receivedAt, requestedConfig, stepGoal,
         )
-        DashboardTileStatisticsCache.get(cacheKey)?.let { render(it); return }
+        var cacheKey = computeCacheKey()
+        var item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
+        fun newPending(): PendingTile = PendingTile(
+            cacheKey,
+            item,
+            box,
+            { stats -> lastRenderedStats = stats; render(stats) },
+            { failed -> lastRenderedStats = null; renderUnavailable(failed) },
+        )
+        var pending = newPending()
+        fun fetchSingleTile(entry: PendingTile) {
+            // Defensive single-item path if a card is ever built outside render().
+            val entryItem = entry.item
+            val token = synchronized(this@DashboardOverviewView) { ++batchGeneration }
+            val requestSequence = DashboardTileStatisticsCache.nextRequestSequence()
+            val app = context.applicationContext
+            val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
+            Thread {
+                val zone = ZoneId.systemDefault()
+                val now = Instant.now()
+                var failed = false
+                val stats = try { port.read(listOf(entryItem), now, zone, stepGoal) } catch (_: Exception) {
+                    failed = true
+                    emptyList()
+                }.firstOrNull { it.key == entryItem.key }?.stats
+                var accepted = false
+                synchronized(this@DashboardOverviewView) {
+                    if (token == batchGeneration) {
+                        if (stats != null) DashboardTileStatisticsCache.put(entry.cacheKey, stats, requestSequence)
+                        accepted = true
+                    }
+                }
+                if (!accepted) return@Thread
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (token != batchGeneration || !canDeliver(entry.target)) return@post
+                    if (stats != null) entry.render(stats) else entry.renderUnavailable(failed)
+                }
+            }.start()
+        }
+        fun refreshTile() {
+            val freshKey = computeCacheKey()
+            if (freshKey != cacheKey) {
+                cacheKey = freshKey
+                item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
+                pending = newPending()
+                lastRenderedStats = null
+            }
+            val cached = DashboardTileStatisticsCache.get(cacheKey)
+            if (cached != null) {
+                if (lastRenderedStats !== cached) {
+                    lastRenderedStats = cached
+                    render(cached)
+                }
+                return
+            }
+            val batch = currentBatch
+            if (batch != null) batch += pending else fetchSingleTile(pending)
+        }
+        registerTileRefresh { refreshTile() }
+        val cached = DashboardTileStatisticsCache.get(cacheKey)
+        if (cached != null) {
+            lastRenderedStats = cached
+            render(cached)
+            return
+        }
         // Reserve the known static line geometry while the batch read runs. Without this the dashboard
         // changes scroll height asynchronously when the first stats arrive (visible as layout jump).
         fun placeholderLine(text: String = " ") {
@@ -1195,39 +1574,8 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             }
             if (reserved) box.visibility = View.INVISIBLE
         }
-        val item = DashboardTileBatchItem(cacheKey, descriptor, measurement, metric, requestedConfig)
-        val pending = PendingTile(cacheKey, item, { stats -> render(stats) }, { failed -> renderUnavailable(failed) })
         val batch = currentBatch
-        if (batch != null) {
-            batch += pending
-        } else {
-            // Defensive single-item path if a card is ever built outside render().
-            val token = synchronized(this@DashboardOverviewView) { ++batchGeneration }
-            val requestSequence = DashboardTileStatisticsCache.nextRequestSequence()
-            val app = context.applicationContext
-            val port = tileBatchReadPort ?: DatabaseDashboardTileBatchReadPort(app)
-            Thread {
-                val zone = ZoneId.systemDefault()
-                val now = Instant.now()
-                var failed = false
-                val stats = try { port.read(listOf(item), now, zone, stepGoal) } catch (_: Exception) {
-                    failed = true
-                    emptyList()
-                }.firstOrNull { it.key == item.key }?.stats
-                var accepted = false
-                synchronized(this@DashboardOverviewView) {
-                    if (token == batchGeneration) {
-                        if (stats != null) DashboardTileStatisticsCache.put(cacheKey, stats, requestSequence)
-                        accepted = true
-                    }
-                }
-                if (!accepted) return@Thread
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (token != batchGeneration) return@post
-                    if (stats != null) render(stats) else renderUnavailable(failed)
-                }
-            }.start()
-        }
+        if (batch != null) batch += pending else fetchSingleTile(pending)
     }
 
     /** B12: exactly one localized source prefix even though stored notes may already start with one. */
@@ -1250,61 +1598,105 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         val box = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE; tag = "sleep_band_stages" }
         content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val app = context.applicationContext
+        var appliedOnce = false
+        var appliedNights: List<SleepStages.Night>? = null
+        var appliedAssessments: List<BandSleepAssessment.Night>? = null
+        var appliedNightStats: Map<Long, NightStatsCore.Stats>? = null
+        fun resetStagesView() {
+            box.removeAllViews()
+            content.findViewWithTag<TextView>("metric_value")?.text = MetricText.value(context, metric.value)
+            setCustomClick(null)
+        }
         fun fill(nights: List<SleepStages.Night>) {
-            run {
-                if (nights.isEmpty()) {
-                    val selected = MeasurementDeviceSelectionStore.selectedDeviceId(context)
-                    box.removeAllViews()
-                    if (selected != null) {
-                        box.addView(label(context.getString(R.string.sleep_device_no_stages, selected), 12f, muted).apply {
-                            tag = "sleep_device_no_stages"
-                        })
-                        box.visibility = View.VISIBLE
-                    } else box.visibility = View.GONE
-                    return@run
+            if (nights.isEmpty()) {
+                val selected = MeasurementDeviceSelectionStore.selectedDeviceId(context)
+                resetStagesView()
+                if (selected != null) {
+                    box.addView(label(context.getString(R.string.sleep_device_no_stages, selected), 12f, muted).apply {
+                        tag = "sleep_device_no_stages"
+                    })
+                    box.visibility = View.VISIBLE
+                } else box.visibility = View.GONE
+                return
+            }
+            box.findViewWithTag<View>("sleep_device_no_stages")?.let { box.removeAllViews() }
+            // #762: the headline must not say "no data" while band stages are shown below (no duration is claimed)
+            val onlyBand = nights.all { night -> night.events.all { it.origin == ProjectionOrigin.BAND_FIT } }
+            content.findViewWithTag<TextView>("metric_value")?.text =
+                context.getString(if (onlyBand) R.string.sleep_band_value else R.string.sleep_stages_value)
+            // the selected night survives the frequent re-renders of the overview
+            var index = nights.indexOfFirst { it.firstMs == selectedSleepNightMs }.takeIf { it >= 0 } ?: nights.lastIndex
+            fun show() { selectedSleepNightMs = nights[index].firstMs; renderNight(box, nights, index, config) { index = it; show() } }
+            show()
+            // #762: tapping the sleep tile picks a night by date (the generic day dialog has no sleep data)
+            val zone = ZoneId.systemDefault()
+            setCustomClick {
+                val current = SleepStages.dates(nights[index], zone)?.second ?: java.time.LocalDate.now(zone)
+                android.app.DatePickerDialog(context, { _, y, m, d ->
+                    val picked = java.time.LocalDate.of(y, m + 1, d)
+                    // the picked day is the morning one wakes up on; only without such a night the evening date counts
+                    val found = SleepStages.indexForDay(nights, picked, zone)
+                    if (found >= 0) { index = found; show() }
+                    else android.widget.Toast.makeText(context, context.getString(R.string.sleep_no_night_on_day), android.widget.Toast.LENGTH_SHORT).show()
+                }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
+                    datePicker.maxDate = System.currentTimeMillis()
+                    nights.first().firstMs?.let { datePicker.minDate = it - 86_400_000L }
+                }.show()
+            }
+            box.visibility = View.VISIBLE
+        }
+        fun apply(snapshot: SleepCardCache.Snapshot) {
+            val cached = snapshot.nights
+            if (cached == null) {
+                appliedOnce = false
+                appliedNights = null
+                appliedAssessments = null
+                appliedNightStats = null
+                box.visibility = View.GONE
+                resetStagesView()
+                return
+            }
+            val nights = cached.first
+            if (appliedOnce && nights == appliedNights && snapshot.assessments == appliedAssessments &&
+                snapshot.nightStats == appliedNightStats) return
+            appliedOnce = true
+            appliedNights = nights
+            appliedAssessments = snapshot.assessments
+            appliedNightStats = snapshot.nightStats
+            fill(nights)
+        }
+        fun applyAndMaybeLoad() {
+            val snapshot = SleepCardCache.snapshot()
+            val cached = snapshot.nights
+            apply(snapshot)
+            if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) {
+                if (!sleepLoading) {
+                    sleepLoading = true
+                    val token = ++sleepLoadToken
+                    val expectedVersion = snapshot.version
+                    Thread {
+                        val nights = try { SleepStages.nights(SleepStages.read(sleepStageReadPort)) } catch (_: Exception) { emptyList() }
+                        val assessments = BandSleepAssessment.read(app)
+                        val stats = NightStats.read(app, assessments)
+                        val changed = SleepCardCache.publish(expectedVersion,
+                            nights to System.currentTimeMillis(), assessments, stats)
+                        if (token == sleepLoadToken) {
+                            sleepLoading = false
+                            if (changed == true) post {
+                                if (isAttachedToWindow && token == sleepLoadToken && SleepCardCache.snapshot().version == expectedVersion) {
+                                    sleepFill?.invoke()
+                                }
+                            }
+                        }
+                    }.start()
                 }
-                box.findViewWithTag<View>("sleep_device_no_stages")?.let { box.removeAllViews() }
-                // #762: the headline must not say "no data" while band stages are shown below (no duration is claimed)
-                val onlyBand = nights.all { night -> night.events.all { it.origin == ProjectionOrigin.BAND_FIT } }
-                content.findViewWithTag<TextView>("metric_value")?.text =
-                    context.getString(if (onlyBand) R.string.sleep_band_value else R.string.sleep_stages_value)
-                // the selected night survives the frequent re-renders of the overview
-                var index = nights.indexOfFirst { it.firstMs == selectedSleepNightMs }.takeIf { it >= 0 } ?: nights.lastIndex
-                fun show() { selectedSleepNightMs = nights[index].firstMs; renderNight(box, nights, index, config) { index = it; show() } }
-                show()
-                // #762: tapping the sleep tile picks a night by date (the generic day dialog has no sleep data)
-                val zone = ZoneId.systemDefault()
-                setOnClickListener {
-                    val current = SleepStages.dates(nights[index], zone)?.second ?: java.time.LocalDate.now(zone)
-                    android.app.DatePickerDialog(context, { _, y, m, d ->
-                        val picked = java.time.LocalDate.of(y, m + 1, d)
-                        // the picked day is the morning one wakes up on; only without such a night the evening date counts
-                        val found = SleepStages.indexForDay(nights, picked, zone)
-                        if (found >= 0) { index = found; show() }
-                        else android.widget.Toast.makeText(context, context.getString(R.string.sleep_no_night_on_day), android.widget.Toast.LENGTH_SHORT).show()
-                    }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
-                        datePicker.maxDate = System.currentTimeMillis()
-                        nights.first().firstMs?.let { datePicker.minDate = it - 86_400_000L }
-                    }.show()
-                }
-                box.visibility = View.VISIBLE
             }
         }
         // #737 flicker: the overview re-renders every 5 s; reading the nights each time hid the card for a moment.
         // Show the last known nights at once; re-read them in the background at most once a minute.
-        val cachedState = SleepCardCache.snapshot()
-        val cached = cachedState.nights
-        cached?.let { fill(it.first) }
-        if (cached == null || System.currentTimeMillis() - cached.second >= SLEEP_CACHE_MS) Thread {
-            val nights = try { SleepStages.nights(SleepStages.read(sleepStageReadPort)) } catch (_: Exception) { emptyList() }
-            val assessments = BandSleepAssessment.read(app)
-            val stats = NightStats.read(app, assessments)
-            val changed = SleepCardCache.publish(cachedState.version,
-                nights to System.currentTimeMillis(), assessments, stats)
-            if (changed == true) post {
-                if (isAttachedToWindow && SleepCardCache.snapshot().version == cachedState.version) fill(nights)
-            }
-        }.start()
+        sleepFill = { applyAndMaybeLoad() }
+        registerTileRefresh { applyAndMaybeLoad() }
+        applyAndMaybeLoad()
     }
 
     /** One night of band sleep stages with navigation to the neighbouring nights (#762). */
@@ -1476,10 +1868,35 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
         ReceptionFreshness.OLD -> context.getString(R.string.reception_old)
     }
 
-    private inner class MetricCard(metric: DashboardMetric) : android.widget.FrameLayout(context) {
+    private inner class MetricCard(private val metric: DashboardMetric) : android.widget.FrameLayout(context) {
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP), dp(DesignTokens.SUB_PAD_DP))
+        }
+        private var customClick: (() -> Unit)? = null
+
+        internal fun setCustomClick(handler: (() -> Unit)?) {
+            customClick = handler
+            bindOpenDay()
+        }
+
+        /** Keeps the day-navigation hook current on reused cards without overriding tile-specific clicks. */
+        internal fun bindOpenDay() {
+            val custom = customClick
+            val show = openDay
+            if (custom != null) {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                isFocusable = true
+                setOnClickListener { custom() }
+            } else if (show != null && metric.title != "Ground Rules") {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                isFocusable = true
+                setOnClickListener { show(metric.title) }
+            } else {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isFocusable = false
+                setOnClickListener(null)
+            }
         }
 
         init {
@@ -1507,13 +1924,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
             contentDescription = context.getString(R.string.metric_last_reception_cd, MetricText.title(context, metric.title), MetricText.value(context, metric.value), receptionLabel(freshness))
             if (unvalidated) contentDescription = contentDescription.toString() + DomainText.tr(context, UnvalidatedFeatures.ACCESSIBILITY_SUFFIX)
             ViewCompat.setScreenReaderFocusable(this, false)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            val show = openDay
-            if (show != null && metric.title != "Ground Rules") {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                isFocusable = true
-                setOnClickListener { show(metric.title) }
-            }
+            bindOpenDay()
             addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
             val indicator = ReceptionIndicatorView(context, metric, stepGoal).apply {
                 tag = "reception_indicator_${metric.title}"
@@ -1522,6 +1933,7 @@ class DashboardOverviewView(context: Context) : LinearLayout(context) {
                 topMargin = dp(4)
                 marginEnd = dp(4)
             })
+            registerTileRefresh { bindOpenDay() }
         }
     }
 
