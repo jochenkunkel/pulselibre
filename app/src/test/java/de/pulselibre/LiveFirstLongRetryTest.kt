@@ -80,6 +80,13 @@ class LiveFirstLongRetryTest {
                 run.contains("stale during owner wait") &&
                 run.contains("fun deliverResult(message: String)") &&
                 run.contains("if (historyDownloadHeaderController.isCurrent(gen)) onResult(message)"))
+        assertTrue("retry keeps original manual/automatic intent across cleared UI flags",
+            run.contains("val manualIntent = logicalManualSync ?: manualHistoricalSyncActive") &&
+                run.contains("val automaticIntent = logicalAutomaticSync ?: automaticHistoricalSyncActive") &&
+                run.contains("if (manualIntent)") &&
+                Regex("logicalManualSync = manualIntent").findAll(run).count() >= 4 &&
+                Regex("logicalAutomaticSync = automaticIntent").findAll(run).count() >= 4 &&
+                run.contains("reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL"))
         assertNotNull(HistorySyncRetryPolicy.delayFor(
             "details=pull-rejected(result=3);pull-rejected(result=3);pull-rejected(result=3); " +
                 "Pull-Antwort nicht erfolgreich; 3 Ablehnungen in Folge, weitere Abrufe gestoppt. files=[successful=0,notSuccessful=3]",

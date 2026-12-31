@@ -1700,6 +1700,8 @@ class MainActivity : AppCompatActivity() {
         maintenanceLease: DashboardWorkerWatch.HistoricalSyncLease? = null,
         bleReservation: CirqaBleReservation? = null,
         logicalGeneration: Int? = null,
+        logicalManualSync: Boolean? = null,
+        logicalAutomaticSync: Boolean? = null,
         onResult: (String) -> Unit
     ) {
         val requestedGeneration = logicalGeneration
@@ -1707,8 +1709,11 @@ class MainActivity : AppCompatActivity() {
             syncLog("history request dropped: stale logical generation attempt=$attempt")
             return
         }
+        // Retries keep the original request intent even after the interim long-wait result cleared the UI flags.
+        val manualIntent = logicalManualSync ?: manualHistoricalSyncActive
+        val automaticIntent = logicalAutomaticSync ?: automaticHistoricalSyncActive
         val acceptedReservation = bleReservation ?: CirqaBleSessionGate.reserveHistory(
-            if (manualHistoricalSyncActive)
+            if (manualIntent)
                 de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.MANUAL_SYNC
             else de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
         )
@@ -1770,6 +1775,8 @@ class MainActivity : AppCompatActivity() {
                             maintenanceLease = lease,
                             bleReservation = acceptedReservation,
                             logicalGeneration = gen,
+                            logicalManualSync = manualIntent,
+                            logicalAutomaticSync = automaticIntent,
                             onResult = onResult
                         )
                     }
@@ -1808,6 +1815,8 @@ class MainActivity : AppCompatActivity() {
                                 maintenanceLease = maintenanceLease,
                                 bleReservation = acceptedReservation,
                                 logicalGeneration = gen,
+                                logicalManualSync = manualIntent,
+                                logicalAutomaticSync = automaticIntent,
                                 onResult = onResult,
                             )
                         }
@@ -1946,6 +1955,7 @@ class MainActivity : AppCompatActivity() {
                                     runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                                         recordingPaused = false, maintenanceWasBusy = maintenanceWasBusy,
                                         bleReservation = retainedReservation, logicalGeneration = gen,
+                                        logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
                                         onResult = onResult)
                                 else {
                                     retainedReservation?.let(::releaseHistoryReservation)
@@ -1956,6 +1966,7 @@ class MainActivity : AppCompatActivity() {
                         else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                             recordingPaused = paused && keepPaused, maintenanceWasBusy = maintenanceWasBusy,
                             bleReservation = retainedReservation, logicalGeneration = gen,
+                            logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
                             onResult = onResult)
                     }
                 }, delay)
@@ -1973,7 +1984,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val operationHandle = try { session.syncHistory(
-            reason = if (automaticHistoricalSyncActive) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
+            reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
             listener = WearableEventListener { event ->
                 when (event) {
                     is WearableEvent.Progress -> {
