@@ -120,6 +120,12 @@ class Campaign06HistoryRetryIntegrationTest {
                 run.indexOf("awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)"))
         assertTrue("retries carry original logical generation explicitly",
             Regex("logicalGeneration = gen").findAll(run).count() >= 4)
+        assertTrue("long retries preserve manual/automatic admission intent after interim result",
+            run.contains("val manualIntent = logicalManualSync ?: manualHistoricalSyncActive") &&
+                run.contains("val automaticIntent = logicalAutomaticSync ?: automaticHistoricalSyncActive") &&
+                Regex("logicalManualSync = manualIntent").findAll(run).count() >= 4 &&
+                Regex("logicalAutomaticSync = automaticIntent").findAll(run).count() >= 4 &&
+                run.contains("reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL"))
         assertTrue("stale callbacks are filtered before calling the caller result",
             run.contains("if (historyDownloadHeaderController.isCurrent(gen)) onResult(message)") &&
                 run.contains("stale before maintenance wait completed") &&
