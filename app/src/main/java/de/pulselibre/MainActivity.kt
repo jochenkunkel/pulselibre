@@ -69,6 +69,10 @@ class MainActivity : AppCompatActivity() {
         /** Test seam: lets UI tests inject an isolated gamification controller; production leaves it null. */
         @Volatile internal var streakControllerFactoryForTest: ((android.content.Context) -> de.pulselibre.gamification.GamificationController)? = null
 
+        /** Test seams: capture history retry/owner-timeout schedules so tests need not wait minutes; production null. */
+        @Volatile internal var handlerScheduleForTest: ((Long, () -> Unit) -> () -> Unit)? = null
+        @Volatile internal var historyRetrySchedulerForTest: ((Long, () -> Unit) -> Unit)? = null
+
         /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
@@ -1684,9 +1688,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleHandlerTimeout(delayMs: Long, action: () -> Unit): () -> Unit {
+        handlerScheduleForTest?.let { return it(delayMs, action) }
         val runnable = Runnable(action)
         handler.postDelayed(runnable, delayMs)
         return { handler.removeCallbacks(runnable) }
+    }
+
+    private fun scheduleHistoryRetry(delayMs: Long, action: () -> Unit) {
+        val scheduler = historyRetrySchedulerForTest
+        if (scheduler != null) {
+            scheduler(delayMs, action)
+            return
+        }
+        handler.postDelayed(action, delayMs)
     }
 
     /**
@@ -1935,7 +1949,7 @@ class MainActivity : AppCompatActivity() {
                 // because by then a new activity could be running on the band.
                 val retryEnd = endActivity && message.contains("activityEnd=requested")
                 if (paused && keepPaused) pausedRetryPending = true
-                handler.postDelayed({
+                scheduleHistoryRetry(delay) {
                     pausedRetryPending = false
                     when {
                         destroyed -> {
@@ -1971,7 +1985,7 @@ class MainActivity : AppCompatActivity() {
                             logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
                             onResult = onResult)
                     }
-                }, delay)
+                }
             } else {
                 releaseHistoryReservation(acceptedReservation)
                 updateHeader(HistorySyncProgress.fromReport(message))
