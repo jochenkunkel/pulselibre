@@ -173,6 +173,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
                 "de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest",
+                "de.pulselibre.ActivityCacheIndependentReviewInstrumentedTest",
                 "de.pulselibre.ActivitySourceCacheReviewContractInstrumentedTest",
                 "de.pulselibre.ActivitySourceCacheApiBelow35ReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
