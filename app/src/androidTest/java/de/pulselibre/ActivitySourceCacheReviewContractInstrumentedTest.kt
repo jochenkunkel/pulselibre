@@ -991,7 +991,7 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
                     scenario.onActivity { activity ->
                         dialog = privateField(activity, "trackPickerDialog") as? AlertDialog
                         val status = findTag(activity.findViewById(android.R.id.content), "track_picker_status") as? TextView
-                        val button = findTag(activity.findViewById(android.R.id.content), "data_track_export") as? View
+                        val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")
                         diagnosis = "loading=${privateField(activity, "trackPickerLoading")} enabled=${button?.isEnabled} " +
                             "statusVisible=${status?.visibility} statusText=${status?.text}"
                     }
