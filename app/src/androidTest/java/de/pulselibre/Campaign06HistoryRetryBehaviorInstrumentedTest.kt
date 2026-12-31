@@ -453,9 +453,14 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
                 assertEquals("destroy must not release a foreign owner",
                     WearableSessionCoordinator.JobKind.DEVICE_STATUS,
                     WearableSessionCoordinator.snapshot().ownerKind)
+                // onDestroy ends the pending request through its regular terminal path (persisting the report).
+                await("destroy must deliver exactly one screen-closed terminal result") { results2.size == 1 }
+                assertEquals("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect", results2.single())
                 invokeScheduled(timeout2)
-                assertTrue("late timeout after destroy must not deliver or open a history session",
-                    results2.isEmpty() && adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
+                instrumentation.waitForIdleSync()
+                assertEquals("late timeout after destroy must not deliver another result", 1, results2.size)
+                assertTrue("late timeout after destroy must not open a history session",
+                    adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
             } finally {
                 WearableSessionCoordinator.release(secondOwner)
             }
