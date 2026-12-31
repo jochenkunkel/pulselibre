@@ -1079,13 +1079,21 @@ class StreakSummaryViewInstrumentedTest {
             fixedHistory, StreakData(observations((0 until days).toList())), today,
         )
         fun paused(days: Int): StreakEvaluation {
-            // Paused 1-day run: today reached, yesterday paused, day before not reached.
-            val offsets = if (days == 1) listOf(0, 2) else listOf(0, 1, 3, 4)
-            val low = if (days == 1) setOf(2) else setOf(4)
-            val pauseOffset = if (days == 1) 1 else 2
+            if (days == 1) {
+                // Paused 1-day run: yesterday reached, today paused, day before not reached.
+                return StreakEngine.evaluate(
+                    fixedHistory,
+                    StreakData(observations(listOf(0, 1, 2), lowOffsets = setOf(2))),
+                    today,
+                    pauseDates = setOf(today),
+                )
+            }
+            // 3-day run with a pause between the reached days.
             return StreakEngine.evaluate(
-                fixedHistory, StreakData(observations(offsets, lowOffsets = low)), today,
-                pauseDates = setOf(today.minusDays(pauseOffset.toLong())),
+                fixedHistory,
+                StreakData(observations(listOf(0, 1, 3, 4), lowOffsets = setOf(4))),
+                today,
+                pauseDates = setOf(today.minusDays(2)),
             )
         }
         fun retroactive(days: Int) = StreakEngine.evaluate(
