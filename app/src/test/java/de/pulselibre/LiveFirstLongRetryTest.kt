@@ -91,6 +91,25 @@ class LiveFirstLongRetryTest {
                 Regex("logicalManualSync = manualIntent").findAll(run).count() >= 4 &&
                 Regex("logicalAutomaticSync = automaticIntent").findAll(run).count() >= 4 &&
                 run.contains("reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL"))
+        assertTrue("already admitted history request is not superseded and no technical BLE reservation error is shown",
+            run.contains("if (acceptedReservation == null)") &&
+                !run.contains("bluetooth-job-already-reserved") &&
+                run.contains("onResult(getString(R.string.main_hist_already_requested))") &&
+                run.contains("history request already admitted/running"))
+        assertTrue("retry/reservation/recovery contracts stay intact",
+            run.contains("val acceptedReservation = bleReservation ?: CirqaBleSessionGate.reserveHistory(") &&
+                run.contains("logicalGeneration = gen") &&
+                run.contains("R.string.main_hist_waiting_for_transport"))
+        listOf(
+            "app/src/main/res/values/strings.xml",
+            "app/src/main/res/values-de/strings.xml",
+            "app/src/main/res/values-es/strings.xml",
+            "app/src/main/res/values-fr/strings.xml",
+        ).forEach { path ->
+            val resource = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+            assertTrue("missing localized already-requested string in $path",
+                resource.contains("name=\"main_hist_already_requested\""))
+        }
         assertNotNull(HistorySyncRetryPolicy.delayFor(
             "details=pull-rejected(result=3);pull-rejected(result=3);pull-rejected(result=3); " +
                 "Pull-Antwort nicht erfolgreich; 3 Ablehnungen in Folge, weitere Abrufe gestoppt. files=[successful=0,notSuccessful=3]",
