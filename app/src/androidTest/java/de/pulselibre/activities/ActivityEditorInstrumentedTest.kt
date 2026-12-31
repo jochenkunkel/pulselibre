@@ -374,6 +374,8 @@ class ActivityEditorInstrumentedTest {
             waitFor(label = "editor content visible") {
                 val current = editor!!
                 current.findViewWithTag<View>("editor_content")?.visibility == View.VISIBLE &&
+                    current.findViewWithTag<TextView>("editor_compare_duration") != null &&
+                    current.findViewWithTag<Button>("editor_start_field")?.text?.contains(":") == true &&
                     current.findViewWithTag<TextView>("editor_preview_status")?.visibility == View.GONE
             }
             val view = editor!!

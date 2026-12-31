@@ -159,6 +159,7 @@ class ActivityEditorScreenshotInstrumentedTest {
                 instrumentation.runOnMainSync {
                     val v = editor!!
                     ready = v.findViewWithTag<View>("editor_content")?.visibility == View.VISIBLE &&
+                        v.findViewWithTag<TextView>("editor_compare_duration") != null &&
                         v.findViewWithTag<TextView>("editor_preview_status")?.visibility == View.GONE
                 }
                 if (ready) break
