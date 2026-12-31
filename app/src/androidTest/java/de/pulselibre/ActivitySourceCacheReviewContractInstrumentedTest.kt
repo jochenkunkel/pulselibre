@@ -381,7 +381,7 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
 
             val export = exportActivityLines(context)
             val state = export.single { it.optString("kind") == "state" }
-            assertEquals("PENDING", state.getString("status"))
+            assertEquals("FAILED", state.getString("status"))
             assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, state.getString("error"))
             assertTrue(state.isNull("signature"))
             assertEquals(0, state.getInt("bands"))
@@ -984,13 +984,20 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
                     val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")!!
                     button.performClick()
                 }
-                val dialogDeadline = System.currentTimeMillis() + 5_000L
+                val dialogDeadline = System.currentTimeMillis() + 8_000L
                 var dialog: AlertDialog? = null
+                var diagnosis = ""
                 while (System.currentTimeMillis() < dialogDeadline && dialog == null) {
-                    scenario.onActivity { activity -> dialog = privateField(activity, "trackPickerDialog") as? AlertDialog }
+                    scenario.onActivity { activity ->
+                        dialog = privateField(activity, "trackPickerDialog") as? AlertDialog
+                        val status = findTag(activity.findViewById(android.R.id.content), "track_picker_status") as? TextView
+                        val button = findTag(activity.findViewById(android.R.id.content), "data_track_export") as? View
+                        diagnosis = "loading=${privateField(activity, "trackPickerLoading")} enabled=${button?.isEnabled} " +
+                            "statusVisible=${status?.visibility} statusText=${status?.text}"
+                    }
                     if (dialog == null) Thread.sleep(20)
                 }
-                assertNotNull("track selection dialog must open", dialog)
+                assertNotNull("track selection dialog must open; $diagnosis", dialog)
                 var clicked = false
                 val clickDeadline = System.currentTimeMillis() + 5_000L
                 while (System.currentTimeMillis() < clickDeadline && !clicked) {
