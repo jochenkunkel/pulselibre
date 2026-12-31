@@ -80,10 +80,11 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             assertEquals(setOf("sample-1"), data.sampleIds)
             assertEquals(setOf(sha), data.sourceHashes)
             assertTrue(data.databaseAvailable)
-            assertTrue(data.databaseBytes > 0L)
+            val measuredBytes = data.databaseBytes
+            assertTrue(measuredBytes != null && measuredBytes > 0L)
             assertEquals(
-                File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length(),
-                data.databaseBytes
+                File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length().toLong(),
+                measuredBytes
             )
         } finally {
             root.deleteRecursively()
