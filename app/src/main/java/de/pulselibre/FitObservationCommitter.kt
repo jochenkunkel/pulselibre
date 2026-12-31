@@ -348,6 +348,7 @@ internal object FitObservationCommitter {
         }
         }
         TrendCache.invalidateAfterSuccessfulCommit() // new FIT data committed: cached trends are outdated (A6-33)
+        DashboardTileStatisticsCache.invalidate()
         SleepStageInvalidation.invalidateIfChanged(changedMetrics, retainedFields.map { it.globalMessageNumber })
         return records.size
     }

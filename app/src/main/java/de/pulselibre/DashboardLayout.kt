@@ -5,13 +5,14 @@ package de.pulselibre
  * Pure and Android-free. Hiding a tile never stops data collection; it only changes what the overview shows.
  */
 internal object DashboardLayout {
-    const val HEART = "Herzfrequenz"
-    const val SPO2 = "Sauerstoffsättigung · SpO₂"
-    const val SLEEP = "Schlaf"
-    const val NIGHT = "Nacht-Insights"
-    const val STEPS = "Schritte (Tageszähler)"
+    // Stable, language-independent tile IDs (#1418). Legacy title keys are migrated by DashboardTileCatalog.
+    const val HEART = DashboardTileCatalog.HEART
+    const val SPO2 = DashboardTileCatalog.SPO2
+    const val SLEEP = DashboardTileCatalog.SLEEP
+    const val NIGHT = DashboardTileCatalog.NIGHT
+    const val STEPS = DashboardTileCatalog.STEPS
     /** #875: the band's HRV summary (FIT 370), full width like the night tile. */
-    const val HRV = "HRV"
+    const val HRV = DashboardTileCatalog.HRV
 
     /** Tiles shown full width; all others share a row in pairs. */
     val FULL_WIDTH = setOf(SLEEP, NIGHT, HRV, STEPS)

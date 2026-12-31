@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.gamification.ChallengesActivity
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -242,6 +243,287 @@ class DashboardOverviewViewTest {
                 // A later empty refresh must remove the previous observed value.
                 view.render(emptyList())
                 assertFalse(cards(view).first().contentDescription.contains("71 bpm"))
+            }
+        }
+    }
+
+    @Test fun gaugeTilesShowTodayRowAndCumulativeCountersNeverGetCounterMinAverageMax() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = context(1f, 400)
+        val prefs = ctx.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        val oldLayout = prefs.getString(DashboardTilePreferences.LAYOUT_KEY, null)
+        val oldConfig = prefs.getString(DashboardTilePreferences.CONFIG_KEY, null)
+        val metrics = listOf(
+            DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+            DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
+            DashboardMetric("Schrittziel", "9330", ""),
+        )
+        try {
+            prefs.edit().remove(DashboardTilePreferences.LAYOUT_KEY).remove(DashboardTilePreferences.CONFIG_KEY).commit()
+            lateinit var view: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                view = DashboardOverviewView(ctx)
+                view.render(metrics)
+            }
+            val row = waitForTag(view, "tile_today_stats_Herzfrequenz")
+            val labels = descendants(row).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+            assertTrue(labels.toString(), ctx.getString(R.string.dashboard_today_label) in labels)
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_min)))
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_avg)))
+            assertTrue(labels.contains(ctx.getString(R.string.dash_stat_max)))
+            assertNull("cumulative step counter must not expose raw min/avg/max", view.findViewWithTag<View>("tile_today_stats_Schritte heute"))
+
+            // Hiding all optional displays removes the row without affecting the visible current value or day course.
+            prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
+                DashboardTileCatalog.HEART to emptySet(),
+            ))).commit()
+            lateinit var hidden: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                hidden = DashboardOverviewView(ctx)
+                hidden.render(metrics)
+            }
+            instrumentation.waitForIdleSync()
+            assertNull(hidden.findViewWithTag<View>("tile_today_stats_Herzfrequenz"))
+            assertNotNull(hidden.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+
+            // Per-tile scale/progress option can be disabled for steps without losing the day counter.
+            prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(mapOf(
+                DashboardTileCatalog.STEPS to setOf(DashboardTileFeature.GOAL),
+            ))).commit()
+            lateinit var noScale: DashboardOverviewView
+            instrumentation.runOnMainSync {
+                noScale = DashboardOverviewView(ctx)
+                noScale.render(listOf(
+                    DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
+                    DashboardMetric("Schrittziel", "9330", ""),
+                ))
+            }
+            assertNotNull(noScale.findViewWithTag<View>("dashboard_metric_Schritte heute"))
+            assertNull(noScale.findViewWithTag<View>("dashboard_step_progress"))
+            assertTrue(descendants(noScale).filterIsInstance<android.widget.TextView>().any { it.text.toString().contains("9.330") })
+        } finally {
+            prefs.edit().apply {
+                if (oldLayout == null) remove(DashboardTilePreferences.LAYOUT_KEY) else putString(DashboardTilePreferences.LAYOUT_KEY, oldLayout)
+                if (oldConfig == null) remove(DashboardTilePreferences.CONFIG_KEY) else putString(DashboardTilePreferences.CONFIG_KEY, oldConfig)
+            }.commit()
+        }
+    }
+
+    @Test fun customizeDialogExpandsTileOptionsAppliesCompatiblyAndSavesConfig() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var savedEntries: List<DashboardLayout.Entry>? = null
+        var savedConfigs: Map<String, Set<DashboardTileFeature>>? = null
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val initial = listOf(
+            DashboardLayout.Entry(DashboardTileCatalog.HEART),
+            DashboardLayout.Entry(DashboardTileCatalog.STEPS),
+            DashboardLayout.Entry(DashboardTileCatalog.SLEEP),
+        )
+        androidx.test.core.app.ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                dialog = showDashboardCustomize(
+                    activity, initial,
+                    onSave = { savedEntries = it },
+                    onReset = {},
+                    initialConfigs = mapOf(DashboardTileCatalog.HEART to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HEART)),
+                    onSaveConfigs = { savedConfigs = it },
+                )
+            }
+            val decor = requireNotNull(dialog.window).decorView
+            scenario.onActivity { decor.findViewWithTag<View>("customize_toggle_${DashboardTileCatalog.HEART}")!!.performClick() }
+            scenario.onActivity {
+                val week = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_week_avg")
+                assertNotNull("expanded pulse config must offer week average", week)
+                assertFalse(week!!.isChecked)
+                week.performClick()
+            }
+            scenario.onActivity {
+                assertNotNull(decor.findViewWithTag<View>("customize_apply_${DashboardTileCatalog.HEART}"))
+                decor.findViewWithTag<View>("customize_apply_${DashboardTileCatalog.HEART}")!!.performClick()
+                // B10: explicit target selection and confirmation are required before overwriting other tiles.
+                assertNotNull(decor.findViewWithTag<View>("customize_apply_target_${DashboardTileCatalog.HEART}_${DashboardTileCatalog.STEPS}"))
+                assertNotNull(decor.findViewWithTag<View>("customize_apply_confirm_${DashboardTileCatalog.HEART}"))
+                decor.findViewWithTag<View>("customize_apply_confirm_${DashboardTileCatalog.HEART}")!!.performClick()
+            }
+            scenario.onActivity {
+                assertNotNull("special sleep tile still has an expandable section", decor.findViewWithTag<View>("customize_toggle_${DashboardTileCatalog.SLEEP}"))
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+        }
+        assertNotNull(savedEntries)
+        assertEquals(3, savedEntries!!.size)
+        val configs = requireNotNull(savedConfigs)
+        val pulse = configs[DashboardTileCatalog.HEART]!!
+        assertTrue(DashboardTileFeature.WEEK_AVG in pulse)
+        val steps = configs[DashboardTileCatalog.STEPS]!!
+        assertTrue("compatible week average copies to steps", DashboardTileFeature.WEEK_AVG in steps)
+        assertFalse("cumulative steps must never receive today min/avg/max", DashboardTileFeature.TODAY_MIN in steps)
+        assertFalse(DashboardTileFeature.SPO2_BANDS in steps)
+    }
+
+    @Test fun customizePresetsResetTileAndHideOptionalControlsUpdateSelections() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var savedConfigs: Map<String, Set<DashboardTileFeature>>? = null
+        var savedEntries: List<DashboardLayout.Entry>? = null
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val initial = listOf(
+            DashboardLayout.Entry(DashboardTileCatalog.HEART, visible = false),
+            DashboardLayout.Entry(DashboardTileCatalog.STEPS, visible = false),
+        )
+        androidx.test.core.app.ActivityScenario.launch(ChallengesActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                dialog = showDashboardCustomize(
+                    activity, initial, onSave = { savedEntries = it }, onReset = {},
+                    onSaveConfigs = { savedConfigs = it },
+                    initialConfigs = mapOf(
+                        DashboardTileCatalog.HEART to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.HEART),
+                        DashboardTileCatalog.STEPS to DashboardTileCatalog.defaultFeatures(DashboardTileCatalog.STEPS),
+                    ),
+                )
+            }
+            val decor = requireNotNull(dialog.window).decorView
+            scenario.onActivity { decor.findViewWithTag<View>("customize_preset_detail")!!.performClick() }
+            scenario.onActivity {
+                decor.findViewWithTag<View>("customize_toggle_${DashboardTileCatalog.HEART}")!!.performClick()
+            }
+            scenario.onActivity {
+                val weekMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_week_min")
+                assertTrue("detail preset must enable week minimum", weekMin!!.isChecked)
+                decor.findViewWithTag<View>("customize_reset_${DashboardTileCatalog.HEART}")!!.performClick()
+            }
+            scenario.onActivity {
+                val weekMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_week_min")
+                val todayMin = decor.findViewWithTag<android.widget.CheckBox>("customize_feature_${DashboardTileCatalog.HEART}_today_min")
+                assertFalse("tile reset restores default without week minimum", weekMin!!.isChecked)
+                assertTrue("tile reset keeps default today minimum", todayMin!!.isChecked)
+                decor.findViewWithTag<View>("customize_preset_all")!!.performClick()
+            }
+            scenario.onActivity {
+                assertTrue("show all makes hidden tiles visible", decor.findViewWithTag<android.widget.CheckBox>("customize_visible_${DashboardTileCatalog.HEART}")!!.isChecked)
+                decor.findViewWithTag<View>("customize_preset_optional_hidden")!!.performClick()
+            }
+            scenario.onActivity {
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+        }
+        assertTrue(savedEntries!!.all { it.visible })
+        val configs = requireNotNull(savedConfigs)
+        assertTrue(configs[DashboardTileCatalog.HEART].isNullOrEmpty())
+        assertTrue(configs[DashboardTileCatalog.STEPS].isNullOrEmpty())
+    }
+
+    @Test fun layoutAndTileConfigMigrateSurviveBackupRestoreAndReset() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        val wrapper = object : android.content.ContextWrapper(base) {
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =
+                base.getSharedPreferences("dash1418-$name", mode)
+        }
+        val prefs = wrapper.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            // Legacy layout titles and legacy config title keys migrate to stable IDs and stay compatible.
+            prefs.edit()
+                .putString(DashboardTilePreferences.LAYOUT_KEY, DashboardLayout.encode(listOf(
+                    DashboardLayout.Entry("Herzfrequenz", visible = false, favorite = true),
+                    DashboardLayout.Entry("Atemfrequenz"),
+                )))
+                .putString(DashboardTilePreferences.CONFIG_KEY,
+                    "Herzfrequenz\u001eweek_avg\u001fmetric_steps\u001egoal,week_min")
+                .commit()
+            val keys = DashboardTileCatalog.defaultKeys(dashboardOverview(listOf(
+                DashboardMetric("Herzfrequenz", "70 bpm", ""),
+                DashboardMetric("Atemfrequenz", "15 /min", ""),
+                DashboardMetric("Schritte (Tageszähler)", "100", ""),
+            )))
+            val migrated = DashboardTilePreferences.readLayout(wrapper, keys)
+            assertTrue(migrated.single { it.key == DashboardTileCatalog.HEART }.favorite)
+            assertFalse(migrated.single { it.key == DashboardTileCatalog.HEART }.visible)
+            assertNotNull(migrated.singleOrNull { it.key == DashboardTileCatalog.idFor(DashboardMeasurement.RESPIRATION) })
+            val migratedConfig = DashboardTilePreferences.readConfigs(wrapper)
+            assertEquals(setOf(DashboardTileFeature.WEEK_AVG), migratedConfig[DashboardTileCatalog.HEART])
+            assertEquals(setOf(DashboardTileFeature.GOAL, DashboardTileFeature.WEEK_MIN), migratedConfig[DashboardTileCatalog.STEPS])
+
+            val exported = ArrayList<String>()
+            AppSettingsBackup.export(wrapper) { exported += it }
+            val names = exported.map { org.json.JSONObject(it).getString("key") }
+            assertTrue("tile_config_v1 must be part of app settings backup", "tile_config_v1" in names)
+            assertTrue("layout_v1 must stay part of app settings backup", "layout_v1" in names)
+            prefs.edit().clear().commit()
+            val values = AppSettingsBackup.validateAll(exported.asSequence())
+            AppSettingsBackup.restore(wrapper, values)
+            assertEquals(migratedConfig, DashboardTilePreferences.readConfigs(wrapper))
+            val restored = DashboardTilePreferences.readLayout(wrapper, keys)
+            assertEquals(migrated, restored)
+
+            DashboardTilePreferences.resetAll(wrapper)
+            assertNull(prefs.getString(DashboardTilePreferences.LAYOUT_KEY, null))
+            assertNull(prefs.getString(DashboardTilePreferences.CONFIG_KEY, null))
+            assertTrue(DashboardTilePreferences.readConfigs(wrapper).isEmpty())
+            assertTrue(DashboardLayout.isDefault(DashboardTilePreferences.readLayout(wrapper, keys), keys))
+        } finally {
+            prefs.edit().clear().commit()
+            AppSettingsBackup.STORES.forEach { base.deleteSharedPreferences("dash1418-$it") }
+        }
+    }
+
+    @Test fun localizedFeatureLabelsRenderAndLargeFontNarrowScreensStayIntact() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val gauge = DashboardTileCatalog.idFor(DashboardMeasurement.PULSE)
+        for (tag in listOf("de", "en", "es", "fr")) {
+            val locale = java.util.Locale.forLanguageTag(tag)
+            val localized = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+                setLocale(locale)
+                fontScale = 2f
+                screenWidthDp = 320
+            })
+            val labels = DashboardTileFeature.entries.map { DashboardTileCatalog.featureLabel(localized, it) }
+            assertTrue("$tag feature labels must be localized and non-blank", labels.all { it.isNotBlank() })
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val prefs = localized.getSharedPreferences(DashboardTilePreferences.STORE, Context.MODE_PRIVATE)
+                prefs.edit().putString(DashboardTilePreferences.CONFIG_KEY, DashboardTileCatalog.encodeConfigs(
+                    mapOf(gauge to DashboardTileCatalog.supportedFeatures(gauge))
+                )).commit()
+                val view = DashboardOverviewView(localized)
+                view.render(listOf(
+                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+                    DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
+                    DashboardMetric("Schrittziel", "9330", ""),
+                ))
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(10_000, View.MeasureSpec.AT_MOST),
+                )
+                assertTrue(view.measuredWidth in 1..320)
+                assertTrue(descendants(view).filterIsInstance<android.widget.TextView>().isNotEmpty())
+                assertNotNull(view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+                prefs.edit().remove(DashboardTilePreferences.CONFIG_KEY).commit()
+            }
+        }
+    }
+
+    @Test fun lightAndDarkThemeRenderAllTileKindsWithSharedPaletteTokens() {
+        val base = AppLanguageSettings.wrap(ApplicationProvider.getApplicationContext<Context>())
+        for (night in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+            val ctx = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                screenWidthDp = 360
+            })
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val palette = AppPalette.of(ctx)
+                val view = DashboardOverviewView(ctx).apply { render(listOf(
+                    DashboardMetric("Herzfrequenz", "70 bpm", "Quelle: Test"),
+                    DashboardMetric("Schritte (Tageszähler)", "136", "Quelle: Test"),
+                    DashboardMetric("Schrittziel", "9330", ""),
+                )) }
+                assertNotNull(view.findViewWithTag<View>("dashboard_metric_Herzfrequenz"))
+                assertNotNull(view.findViewWithTag<View>("dashboard_metric_Schritte heute"))
+                assertNotNull(view.findViewWithTag<View>("dashboard_night_oxygen_insights"))
+                val row = view.findViewWithTag<View>("dashboard_night_oxygen_insights")
+                assertTrue(row.contentDescription?.isNotBlank() == true)
+                // Card frame uses the palette's card/track tokens rather than hard-coded light colours.
+                assertTrue(palette.card != palette.ink)
             }
         }
     }

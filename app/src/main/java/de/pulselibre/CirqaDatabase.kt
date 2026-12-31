@@ -2070,6 +2070,7 @@ class CirqaDatabase(
         }
         TrendCache.invalidate()
         SleepStageInvalidation.invalidate()
+        DashboardTileStatisticsCache.invalidate()
     }
 
     /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
@@ -2344,7 +2345,7 @@ class CirqaDatabase(
         phases?.enter(RecorderWritePhase.WRITE_GATE_WAIT)
         return withCoordinatedSqliteWrite(operation) {
             phases?.enter(RecorderWritePhase.DATABASE_HELPER_MONITOR_WAIT)
-            synchronized(this) {
+            val inserted = synchronized(this) {
                 phases?.enter(RecorderWritePhase.DATABASE_CONNECTION)
                 val database = writableDatabase
                 // SQLiteOpenHelper's insertWithOnConflict uses a single autocommit. Android does not expose
@@ -2352,6 +2353,8 @@ class CirqaDatabase(
                 phases?.enter(RecorderWritePhase.SQLITE_AUTOCOMMIT_INSERT)
                 insertLine(database, line)
             }
+            if (inserted) DashboardTileStatisticsCache.invalidate()
+            inserted
         }
     }
 

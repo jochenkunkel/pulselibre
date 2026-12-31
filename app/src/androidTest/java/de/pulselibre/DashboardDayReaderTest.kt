@@ -85,6 +85,22 @@ class DashboardDayReaderTest {
         assertEquals(1, port.rollupReads)
     }
 
+    @Test fun identicalPayloadRepeatsOnceWhileEqualTimeAndValueWithDifferentIdentityRemain() {
+        val day = DashboardDay(LocalDate.of(2026, 11, 17), ZoneId.of("UTC"))
+        val now = Instant.parse("2026-11-17T12:00:00Z")
+        val at = Instant.parse("2026-11-17T08:00:00Z")
+        val payload = pulse(at, 70)
+        val differentlyFormatted = payload.replace("{", "{ ")
+        val result = DashboardDayReader(FakeReadPort(listOf(payload, payload, differentlyFormatted)))
+            .read(DashboardMeasurement.PULSE, day, now)
+
+        assertEquals(2, result.count)
+        assertEquals(1, result.duplicate)
+        assertEquals(2, result.observations.size)
+        assertEquals(2, result.observations.map { it.identity }.distinct().size)
+        assertTrue(result.observations.all { it.value == 70L })
+    }
+
     @Test fun invalidValuesAndMalformedTimestampsNeverBecomePoints() = withContext { ctx ->
         val zone = ZoneId.of("UTC")
         val day = DashboardDay(LocalDate.of(2026, 11, 17), zone)

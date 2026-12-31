@@ -238,6 +238,7 @@ internal object FitSelectiveRetention {
             }
             for(g in candidates.map { it.row.generationId }.distinct()) ObservationRollups.rehashGeneration(db,g)
             db.setTransactionSuccessful()
+            if (candidates.isNotEmpty()) DashboardTileStatisticsCache.invalidate()
             return Outcome(candidates.size,null)
         } finally { db.endTransaction() }
         }
