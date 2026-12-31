@@ -1,7 +1,7 @@
 package de.pulselibre
 
 import android.accessibilityservice.AccessibilityService
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
