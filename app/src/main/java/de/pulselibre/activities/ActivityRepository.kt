@@ -764,6 +764,7 @@ internal object ActivityMigration {
             size > 8
     }
     private val pendingLock = Any()
+    private const val VERIFICATION_DEFER_MS = 2_000L
     private val pendingVerifications = HashMap<String, PendingVerification>()
     private val verificationExecutor: ScheduledExecutorService by lazy {
         Executors.newSingleThreadScheduledExecutor { r ->
@@ -1006,6 +1007,14 @@ internal object ActivityMigration {
     private fun isErrorSignature(signature: String?): Boolean =
         signature == null || !signature.startsWith("$SIGNATURE_VERSION:") || signature.contains(":error")
 
+
+    /** True while the last in-process background source check failed and has not yet been superseded. */
+    internal fun hasFailedBackgroundVerification(context: Context): Boolean {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
+        return synchronized(pendingLock) { pendingVerifications[cacheKey]?.failed == true }
+    }
     internal fun isUsableSourceSignature(signature: String?): Boolean = !isErrorSignature(signature)
 
     /** Pure signature of the exact main/track snapshots that a database backup is about to write. */
@@ -1134,7 +1143,7 @@ internal object ActivityMigration {
         synchronized(stateLock) {
             val mainSnapshot = sourceMonitor.snapshot(main)
             val trackSnapshot = sourceMonitor.snapshot(track)
-            if (!mainSnapshot.usable || !trackSnapshot.usable || android.os.Build.VERSION.SDK_INT < 35) {
+            if (!mainSnapshot.usable || !trackSnapshot.usable) {
                 fallbackDirect = true
             } else {
                 val cached = signatureCache[cacheKey]
@@ -1269,40 +1278,103 @@ internal object ActivityMigration {
         }
     }
 
+    private fun restoreInProgress(): Boolean =
+        de.pulselibre.PendingRestoreRecovery.isRunning || de.pulselibre.RestoreQuiescenceGate.isExclusive()
+
+    /** Keep a pending check alive while restore/reset owns the exclusive quiescence gate. */
+    private fun deferPendingVerification(context: Context, cacheKey: String, entry: PendingVerification) {
+        val delayMs = VERIFICATION_DEFER_MS
+        synchronized(pendingLock) {
+            if (pendingVerifications[cacheKey] !== entry) return
+            entry.inProgress = false
+            entry.scheduled = false
+            entry.future = null
+            entry.dueAtMs = System.currentTimeMillis() + delayMs
+            entry.scheduled = true
+            try {
+                entry.future = verificationExecutor.schedule(
+                    { runPendingVerification(context, cacheKey) }, delayMs, TimeUnit.MILLISECONDS
+                )
+            } catch (_: Exception) {
+                entry.scheduled = false
+                entry.failed = true
+                entry.future = null
+            }
+        }
+    }
+
     private fun runPendingVerification(context: Context, cacheKey: String) {
         val entry = synchronized(pendingLock) {
             val current = pendingVerifications[cacheKey] ?: return
-            current.scheduled = false
-            current.future = null
-            current.inProgress = true
-            current.attempts++
+            if (current.inProgress) return
             current
         }
+        // Background verification can write the Activity database. Hold the same writer lease as
+        // ActivityMigrationWorker and never write while restore/reset owns the exclusive gate or a
+        // pending-restore recovery is still running. If unavailable, retry later without consuming data.
+        if (restoreInProgress()) {
+            deferPendingVerification(context, cacheKey, entry)
+            return
+        }
+        val lease = try {
+            de.pulselibre.RestoreQuiescenceGate.beginWriter()
+        } catch (_: Throwable) { null }
+        if (lease == null) {
+            deferPendingVerification(context, cacheKey, entry)
+            return
+        }
+        synchronized(pendingLock) {
+            if (pendingVerifications[cacheKey] !== entry) {
+                lease.release()
+                return
+            }
+            entry.scheduled = false
+            entry.future = null
+            entry.inProgress = true
+            entry.attempts++
+        }
         var succeeded = false
+        var deferred = false
         try {
             val signature = exactSignature(context, "background_recheck")
             if (isErrorSignature(signature)) throw IllegalStateException("background source verification failed")
             val stored = readStoredSignature(context)
             if (stored != null && stored != signature) {
-                VerificationProbe.emit(VerificationEvent(
-                    trigger = "background_mismatch_migration", mainHashed = false, trackHashed = false,
-                    mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
-                    provMaxRowId = -1L, schemaVersion = -1L, pending = false,
-                ))
-                migrateAllWithSignature(context, signature)
+                if (restoreInProgress()) {
+                    deferred = true
+                } else {
+                    VerificationProbe.emit(VerificationEvent(
+                        trigger = "background_mismatch_migration", mainHashed = false, trackHashed = false,
+                        mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
+                        provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+                    ))
+                    // The exclusive gate may have been acquired while the probe/test ran.
+                    if (restoreInProgress()) {
+                        deferred = true
+                    } else {
+                        migrateAllWithSignature(context, signature)
+                    }
+                }
             }
-            succeeded = true
+            if (!deferred) succeeded = true
         } catch (_: Throwable) {
-            synchronized(pendingLock) {
-                entry.inProgress = false
-                entry.failed = true
+            if (!deferred) {
+                synchronized(pendingLock) {
+                    entry.inProgress = false
+                    entry.failed = true
+                }
             }
         } finally {
-            if (succeeded) {
+            lease.release()
+            if (deferred) {
+                deferPendingVerification(context, cacheKey, entry)
+            } else if (succeeded) {
                 synchronized(pendingLock) {
                     entry.inProgress = false
                     if (pendingVerifications[cacheKey] === entry) pendingVerifications.remove(cacheKey)
                 }
+            } else {
+                synchronized(pendingLock) { entry.inProgress = false }
             }
         }
     }

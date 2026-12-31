@@ -141,6 +141,22 @@ class ActivitySourceSignatureCacheInstrumentedTest {
 
     private fun bandCalories(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Double =
         loaded.entries.single { it.band?.sourceDeviceId == device }.band?.calories ?: Double.NaN
+    private fun storedBandCalories(context: Context, device: String): Double? =
+        ActivityDatabase(context).use { helper ->
+            helper.readableDatabase.rawQuery(
+                "SELECT calories FROM ${ActivityDatabase.BAND} WHERE source_device=? ORDER BY start_ms DESC LIMIT 1",
+                arrayOf(device)
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getDouble(0) else null }
+        }
+
+    private fun triggerPendingBackground(context: Context, device: String, base: Long, value: Double) {
+        assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 70, "synthetic" to true)))
+        updateCalories(context, device, value)
+        addBand(context, "$device-trigger", base + 3_600_000L, 64.0)
+        assertTrue("source change must schedule a pending background check",
+            ActivityRepository.load(context).sourceCheckPending)
+    }
+
 
     private fun trackPoint(loaded: de.pulselibre.activities.ActivityLoadResult, trackId: Long): PositionPoint =
         loaded.pointsByKey.getValue(loaded.entries.first { it.track?.id == trackId }.key).first()
@@ -328,6 +344,9 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         }
         error("missing backup entry $entryName")
     }
+
+    private fun backupArchiveStateCode(context: Context): JSONObject =
+        zipLines(backupBytes(context), ActivityBackup.ENTRY).single { it.optString("kind") == "state" }
 
     private fun backupCanonicalValue(bytes: ByteArray, device: String, metric: String): Double? =
         zipLines(bytes, "canonical_observations.jsonl")
@@ -2322,6 +2341,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     @Test
     fun failedBackgroundCheckAlsoMarksBackupIncompleteAndNextLoadRecovers() {
         val context = isolated()
+        val target = isolated()
         try {
             val base = 1_841_000_000_000L
             addBand(context, "review-b1-fail", base, 120.0)
@@ -2340,12 +2360,25 @@ class ActivitySourceSignatureCacheInstrumentedTest {
 
             val failedExport = exportArchiveLines(context)
             val failedState = failedExport.single { it.optString("kind") == "state" }
-            assertEquals("PENDING", failedState.getString("status"))
-            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, failedState.getString("error"))
+            assertEquals("known failed background check must be FAILED, not pending", "FAILED", failedState.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, failedState.getString("error"))
             val failedBackup = backupBytes(context)
             val failedActivity = zipLines(failedBackup, ActivityBackup.ENTRY)
-            assertEquals("PENDING", failedActivity.single { it.optString("kind") == "state" }.getString("status"))
+            val failedActivityState = failedActivity.single { it.optString("kind") == "state" }
+            assertEquals("FAILED", failedActivityState.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, failedActivityState.getString("error"))
+            assertTrue(failedActivityState.isNull("signature"))
             assertEquals(270.0, backupCanonicalValue(failedBackup, "review-b1-fail", "activity_calories") ?: Double.NaN, 0.0)
+
+            // The existing v23 reader accepts the FAILED marker and the first load recovers from the snapshot source.
+            CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(failedBackup)).use { DatabaseBackup.restore(target, it) }
+            val restored = awaitLoadMatches(target, 20_000L, "restore failed-background backup") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-b1-fail") == 270.0
+            }
+            assertEquals(270.0, bandCalories(restored, "review-b1-fail"), 0.0)
+            assertEquals("COMPLETE", backupArchiveStateCode(target).getString("status"))
 
             context.failMainPathOnVerifier = false
             val recovered = awaitLoadMatches(context, 20_000L, "recover after failed background") {
@@ -2358,6 +2391,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             context.failMainPathOnVerifier = false
             ActivityMigration.resetCachesForTest()
             context.cleanup()
+            target.cleanup()
         }
     }
 
@@ -2738,7 +2772,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val failedBackup = try { backupBytes(source) } finally { DatabaseBackup.beforeSourceSignatureForTest = null }
             val activity = zipLines(failedBackup, ActivityBackup.ENTRY)
             val state = activity.single { it.optString("kind") == "state" }
-            assertEquals("PENDING", state.getString("status"))
+            assertEquals("FAILED", state.getString("status"))
             assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, state.getString("error"))
             assertTrue(state.isNull("signature"))
             assertEquals(0, state.getInt("bands"))
@@ -2887,6 +2921,192 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
+    fun backgroundVerificationDefersWhileRestoreHoldsExclusiveGateAndDoesNotOverwriteRestoredArchive() {
+        val context = isolated()
+        val restoreSource = isolated()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        val hashEntered = CountDownLatch(1)
+        val releaseHash = CountDownLatch(1)
+        val exclusive = Any()
+        var exclusiveHeld = false
+        try {
+            val base = 1_853_000_000_000L
+            addBand(context, "review-restore-race", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            addBand(restoreSource, "review-restore-race", base, 300.0)
+            PositionTrackStore(restoreSource).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(restoreSource).complete)
+            assertTrue(ActivityRepository.load(restoreSource).fromDatabase)
+            val backup300 = backupBytes(restoreSource)
+
+            ActivityMigration.VerificationProbe.listener = { event ->
+                if (event.trigger == "background_recheck" && event.mainHashed) {
+                    hashEntered.countDown()
+                    releaseHash.await(10, TimeUnit.SECONDS)
+                }
+            }
+            triggerPendingBackground(context, "review-restore-race", base, 250.0)
+            assertTrue("pending verification must enter background hash", waitPendingFlag(context, "inProgress", true, 8_000L))
+            assertTrue("background hash latch must be reached", hashEntered.await(5, TimeUnit.SECONDS))
+
+            assertTrue("restore exclusive gate must be acquirable while verifier holds writer lease",
+                de.pulselibre.RestoreQuiescenceGate.acquire(exclusive))
+            exclusiveHeld = true
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup300)).use { DatabaseBackup.restore(context, it) }
+            val restoredState = stateRow(context)
+            assertEquals("restore sets the restored source value", 300.0,
+                sourceValue(context, "review-restore-race", "activity_calories") ?: Double.NaN, 0.0)
+            assertEquals("restore sets the restored archive value", 300.0,
+                storedBandCalories(context, "review-restore-race") ?: Double.NaN, 0.0)
+
+            releaseHash.countDown()
+            assertTrue("verifier must defer and release inProgress without writing during exclusive restore",
+                waitPendingFlag(context, "inProgress", false, 5_000L))
+            assertEquals("archived value must stay at restored value while restore gate is held", 300.0,
+                storedBandCalories(context, "review-restore-race") ?: Double.NaN, 0.0)
+            assertEquals("archive state must not be overwritten by pre-restore hash while restore gate is held",
+                restoredState, stateRow(context))
+            assertEquals(300.0, sourceValue(context, "review-restore-race", "activity_calories") ?: Double.NaN, 0.0)
+
+            de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            exclusiveHeld = false
+            val converged = awaitLoadMatches(context, 20_000L, "post-restore background verification") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-restore-race") == 300.0
+            }
+            assertEquals(300.0, bandCalories(converged, "review-restore-race"), 0.0)
+            assertFalse("no failed verification remains after restore", ActivityMigration.hasFailedBackgroundVerification(context))
+            assertEquals("COMPLETE", exportArchiveLines(context).single { it.optString("kind") == "state" }.getString("status"))
+        } finally {
+            releaseHash.countDown()
+            if (exclusiveHeld) de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+            restoreSource.cleanup()
+        }
+    }
+
+    @Test
+    fun backgroundVerificationDefersAtMigrationStartDuringResetAndCannotResurrectArchive() {
+        val context = isolated()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        val migrationEntered = CountDownLatch(1)
+        val releaseMigration = CountDownLatch(1)
+        val exclusive = Any()
+        var exclusiveHeld = false
+        try {
+            val base = 1_854_000_000_000L
+            addBand(context, "review-reset-race", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+
+            ActivityMigration.VerificationProbe.listener = { event ->
+                if (event.trigger == "background_mismatch_migration") {
+                    migrationEntered.countDown()
+                    releaseMigration.await(10, TimeUnit.SECONDS)
+                }
+            }
+            triggerPendingBackground(context, "review-reset-race", base, 250.0)
+            assertTrue("background verification must reach migration start", migrationEntered.await(8, TimeUnit.SECONDS))
+
+            assertTrue("reset exclusive gate must be acquirable at migration start",
+                de.pulselibre.RestoreQuiescenceGate.acquire(exclusive))
+            exclusiveHeld = true
+            DatabaseBackup.reset(context)
+            releaseMigration.countDown()
+            assertTrue("verifier must defer migration when reset holds exclusive gate",
+                waitPendingFlag(context, "inProgress", false, 5_000L))
+            Thread.sleep(300)
+            assertNull("reset must clear raw source rows", sourceValue(context, "review-reset-race", "activity_calories"))
+            assertNull("verifier must not write archive rows during reset", storedBandCalories(context, "review-reset-race"))
+            assertEquals("verifier must not create an archive state during reset", "", stateRow(context))
+
+            de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            exclusiveHeld = false
+            Thread.sleep(2_600L)
+            val afterReset = ActivityRepository.load(context)
+            assertFalse("deferred background verification must not resurrect a reset archive", afterReset.fromDatabase)
+            assertTrue("reset archive must stay empty", afterReset.entries.isEmpty())
+            assertFalse("no failed background state remains after deferred retry", ActivityMigration.hasFailedBackgroundVerification(context))
+        } finally {
+            releaseMigration.countDown()
+            if (exclusiveHeld) de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun backgroundVerificationDefersDuringFailedRestoreRollbackAndRestartConverges() {
+        val context = isolated()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        val hashEntered = CountDownLatch(1)
+        val releaseHash = CountDownLatch(1)
+        val exclusive = Any()
+        var exclusiveHeld = false
+        try {
+            val base = 1_855_000_000_000L
+            addBand(context, "review-rollback-race", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            val backup120 = backupBytes(context)
+
+            ActivityMigration.VerificationProbe.listener = { event ->
+                if (event.trigger == "background_recheck" && event.mainHashed) {
+                    hashEntered.countDown()
+                    releaseHash.await(10, TimeUnit.SECONDS)
+                }
+            }
+            triggerPendingBackground(context, "review-rollback-race", base, 250.0)
+            assertTrue("pending verification must enter background hash", waitPendingFlag(context, "inProgress", true, 8_000L))
+            assertTrue("background hash latch must be reached", hashEntered.await(5, TimeUnit.SECONDS))
+
+            assertTrue(de.pulselibre.RestoreQuiescenceGate.acquire(exclusive))
+            exclusiveHeld = true
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup120)).use { plan ->
+                var failed = false
+                try {
+                    DatabaseBackup.restoreWithInjectedFailure(context, plan, DatabaseBackup.RestorePhase.DATABASE)
+                } catch (_: IllegalStateException) { failed = true }
+                assertTrue("injected restore failure must be reported", failed)
+            }
+            assertEquals("failed restore rollback keeps current source value", 250.0,
+                sourceValue(context, "review-rollback-race", "activity_calories") ?: Double.NaN, 0.0)
+            val preRollbackArchive = storedBandCalories(context, "review-rollback-race") ?: Double.NaN
+            assertEquals("rollback before background write keeps previous archive value", 120.0, preRollbackArchive, 0.0)
+
+            releaseHash.countDown()
+            assertTrue("verifier must defer after failed restore while exclusive gate is held",
+                waitPendingFlag(context, "inProgress", false, 5_000L))
+            assertEquals("pre-restore hash must not migrate archive during rollback/exclusive phase", 120.0,
+                storedBandCalories(context, "review-rollback-race") ?: Double.NaN, 0.0)
+
+            // Simulated process restart drops deferred in-memory work; first load must verify exact source.
+            ActivityMigration.resetCachesForTest()
+            de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            exclusiveHeld = false
+            val recovered = awaitLoadMatches(context, 20_000L, "restart after failed restore rollback") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-rollback-race") == 250.0
+            }
+            assertEquals(250.0, bandCalories(recovered, "review-rollback-race"), 0.0)
+            assertEquals("COMPLETE", exportArchiveLines(context).single { it.optString("kind") == "state" }.getString("status"))
+        } finally {
+            releaseHash.countDown()
+            if (exclusiveHeld) de.pulselibre.RestoreQuiescenceGate.release(exclusive)
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
     fun exportTrackPickerShowsLoadErrorDistinctFromEmptyTrackList() {
         val originalLoader = ExportActivity.trackCatalogLoaderForTest
         val mode = AtomicInteger(0) // 0 = load failure, 1 = genuinely empty, 2 = one synthetic track
@@ -3011,11 +3231,17 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         try {
             ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
-                    val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".share", out)
                     activity.javaClass.getDeclaredField("selectedTrackId").apply {
                         isAccessible = true
                         set(activity, trackId)
                     }
+                }
+                // Simulate Activity/Picker recreation while the system document picker is open.
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals("selectedTrackId must survive Activity recreation for the document picker",
+                        trackId, privateField(activity, "selectedTrackId"))
+                    val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".share", out)
                     val write = activity.javaClass.getDeclaredMethod("writePositionTrack", android.net.Uri::class.java)
                     write.isAccessible = true
                     write.invoke(activity, uri)

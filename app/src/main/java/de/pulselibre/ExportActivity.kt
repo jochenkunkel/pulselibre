@@ -1047,6 +1047,7 @@ class ExportActivity : AppCompatActivity() {
             outState.putLong("export_pending_start", it.startInclusiveEpochMillis)
             outState.putLong("export_pending_end", it.endExclusiveEpochMillis)
         }
+        selectedTrackId?.let { outState.putLong("export_selected_track_id", it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -1075,6 +1076,10 @@ class ExportActivity : AppCompatActivity() {
             val start = state.getLong("export_pending_start")
             val end = state.getLong("export_pending_end")
             pendingWindow = ExportWindow(start, end).takeIf { end > start }
+        }
+        if (state.containsKey("export_selected_track_id")) {
+            val id = state.getLong("export_selected_track_id")
+            selectedTrackId = id.takeIf { it > 0L }
         }
     }
 
