@@ -3,6 +3,7 @@ package de.pulselibre
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteFullException
 import android.os.Handler
@@ -16,6 +17,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,6 +29,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** Emulator-only integration of the bounded recorder writer with the #1252 BLE handover and restore barrier. */
 @RunWith(AndroidJUnit4::class)
@@ -89,6 +93,199 @@ class CirqaRecorderQueueIntegrationTest {
             Thread.sleep(25)
         }
         return predicate()
+    }
+
+    /**
+     * Synthetic AP5 reproduction: a long-held raw SQLite write lock plus a controlled coordinated-gate
+     * hold must reproduce the bounded BUSY path (~19 s cumulative store call for one task), queue saturation
+     * with explicit admission rejections, a visible storage fault, clean drain, new task diagnostics and
+     * fail-closed recovery. No SQLite timeout, queue capacity, durability or recovery semantics are changed.
+     */
+    @Test
+    fun syntheticHeldSqliteLockReproducesBusyPressureRejectionsStorageFaultDrainAndRecovery() {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val dbFile = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val capacity = 64
+        val emittedReadings = 80
+        val readings = (0 until emittedReadings).map { 100 + it }
+        val queue = BoundedLiveWriteQueue(capacity = capacity)
+        val rawLockHeld = CountDownLatch(1)
+        val releaseRawLock = CountDownLatch(1)
+        val rawLockReleased = CountDownLatch(1)
+        val gateHeld = CountDownLatch(1)
+        val releaseGate = CountDownLatch(1)
+        val linkStarted = CountDownLatch(1)
+        val faultPosted = CountDownLatch(1)
+        val linkCalls = AtomicInteger(0)
+        val busyCount = AtomicLong(0)
+        val rawLockFailure = AtomicReference<Throwable?>(null)
+        val gateFailure = AtomicReference<Throwable?>(null)
+        val rawLockThread = Thread({
+            val raw = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+            try {
+                raw.beginTransaction()
+                raw.execSQL(
+                    """INSERT INTO events(line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
+                       VALUES('synthetic-raw-lock-${System.nanoTime()}', '2026-12-31T20:00:00Z',
+                              '2026-12-31T20:00:00.000000000Z', 'synthetic_lock_holder', 6, '{}')"""
+                )
+                rawLockHeld.countDown()
+                releaseRawLock.await(45, TimeUnit.SECONDS)
+                raw.endTransaction()
+            } catch (t: Throwable) {
+                rawLockFailure.set(t)
+            } finally {
+                try { raw.close() } catch (_: Throwable) { }
+                rawLockReleased.countDown()
+            }
+        }, "synthetic-raw-sqlite-lock")
+        val gateHolder = Thread({
+            try {
+                CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.BACKUP) {
+                    gateHeld.countDown()
+                    check(releaseGate.await(30, TimeUnit.SECONDS))
+                }
+            } catch (t: Throwable) {
+                gateFailure.set(t)
+            }
+        }, "synthetic-backup-gate-holder")
+        try {
+            prefs.edit().clear().commit()
+            RecorderStorageRecoveryGate.resetProcessStateForTest()
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied(); it.writableDatabase.execSQL("DELETE FROM events") }
+            rawLockThread.start()
+            assertTrue("raw SQLite write lock must be held", rawLockHeld.await(5, TimeUnit.SECONDS))
+            gateHolder.start()
+            assertTrue("coordinated BACKUP gate must be held", gateHeld.await(5, TimeUnit.SECONDS))
+
+            CirqaContinuousRecordingService.writerQueueFactory = { queue }
+            CirqaContinuousRecordingService.logFactory = { service ->
+                CirqaLocalLog(CirqaDatabaseEventLineStore(service)).also { log ->
+                    log.onSqliteBusyForTest = {
+                        val count = busyCount.incrementAndGet()
+                        if (count == 6L) {
+                            releaseRawLock.countDown()
+                            check(rawLockReleased.await(5, TimeUnit.SECONDS)) { "raw lock was not released" }
+                        }
+                    }
+                }
+            }
+            CirqaContinuousRecordingService.linkFactory = {
+                linkCalls.incrementAndGet()
+                object : RecorderLink {
+                    override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
+                    override fun startContinuousAllMetrics(result: (String) -> Unit) {
+                        linkStarted.countDown()
+                        readings.forEach { bpm -> onReading?.invoke(6, GarminRealtime.Reading.HeartRate(bpm, null)) }
+                        result("connected")
+                    }
+                    override fun close() = Unit
+                }
+            }
+            CirqaContinuousRecordingService.storageFaultPostedForTest = { faultPosted.countDown() }
+
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue("link must start", linkStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("queue must saturate at capacity with explicit admission rejection",
+                await(5_000) {
+                    val snapshot = queue.snapshot()
+                    snapshot.peakInFlight == capacity && snapshot.inFlight == capacity &&
+                        snapshot.admissionRejected >= 1L && snapshot.persisted == 0L
+                })
+            assertTrue("storage fault handler must be posted", faultPosted.await(5, TimeUnit.SECONDS))
+            val holdUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (System.nanoTime() < holdUntil) Thread.sleep(10)
+            releaseGate.countDown()
+            gateHolder.join(5_000)
+            assertNull("gate holder failed: ${gateFailure.get()}", gateFailure.get())
+            assertTrue("first writer must use all bounded SQLite BUSY retries", await(35_000) { busyCount.get() >= 6L })
+            rawLockThread.join(5_000)
+            assertFalse("raw SQLite lock thread must finish on the final retry", rawLockThread.isAlive)
+            assertNull("raw lock thread failed: ${rawLockFailure.get()}", rawLockFailure.get())
+            assertTrue("service must stop only after the accepted writes drain",
+                await(15_000) {
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        !AutoStartRecording.isServiceAlive(context) &&
+                        queue.snapshot().inFlight == 0 && !queue.snapshot().accepting
+                })
+
+            val fault = RecorderStorageFaultStore.read(prefs)
+            assertTrue("storage fault must be active", fault.active)
+            assertEquals("rejected readings must be counted independently", 18, fault.droppedReadings)
+            assertTrue("fault history must contain the real SQLite busy exhaustion",
+                fault.eventHistory.any { it.cause == "sqlite_busy_exhausted" } || fault.cause == "sqlite_busy_exhausted")
+            val queueSnapshot = queue.snapshot()
+            assertEquals(capacity, queueSnapshot.peakInFlight)
+            assertEquals(capacity.toLong(), queueSnapshot.admissionAccepted)
+            assertEquals(queueSnapshot.admissionAccepted, queueSnapshot.persisted + queueSnapshot.failed)
+            assertEquals("one accepted task must fail after exhausted BUSY retries", 1L, queueSnapshot.failed)
+            assertEquals("all other accepted tasks must persist", 63L, queueSnapshot.persisted)
+            assertTrue("admission rejections must exceed dropped readings due to control writes",
+                queueSnapshot.admissionRejected >= fault.droppedReadings.toLong())
+            val persistedReadings = CirqaDatabase(context).use { db -> db.readingLines().map { JSONObject(it).getInt("bpm") } }
+            assertEquals("independent SQLite reading count must equal accepted readings",
+                emittedReadings - fault.droppedReadings, persistedReadings.size)
+            assertEquals("persisted readings must be unique", persistedReadings.size, persistedReadings.toSet().size)
+            assertTrue("persisted readings must be the accepted subset of the synthetic burst",
+                persistedReadings.all { it in readings })
+
+            val diagnostics = RecorderLiveQueueDiagnosticsStore.read(context, recorderServiceAlive = false)
+            val ended = requireNotNull(diagnostics.lastEnded)
+            assertEquals(RecorderGenerationQueueSample.State.ENDED_WITH_ERROR, ended.state)
+            val phases = requireNotNull(ended.storePhases)
+            val tasks = requireNotNull(phases.taskDiagnostics)
+            assertTrue("slowest task cumulative time must be around 19-20 s: ${tasks.slowestTaskTotalMs}",
+                (tasks.slowestTaskTotalMs ?: 0L) in 17_000L..25_000L)
+            assertEquals(6, tasks.slowestTaskSqliteAttempts)
+            assertEquals(5, tasks.slowestTaskBusyBackoffs)
+            assertEquals(true, tasks.slowestTaskExhausted)
+            assertEquals("sqlite_busy_exhausted", tasks.slowestTaskErrorCode)
+            assertEquals(1L, tasks.exhaustedTaskCount)
+            assertTrue("gate wait around controlled 3 s hold: ${tasks.slowestTaskGateWaitMs}",
+                (tasks.slowestTaskGateWaitMs ?: 0L) in 2_000L..6_000L)
+            assertTrue("slowest task must include actual insert/backoff phases",
+                tasks.slowestTaskPhasesMs.containsKey(RecorderWritePhase.WRITE_GATE_WAIT) &&
+                    tasks.slowestTaskPhasesMs.containsKey(RecorderWritePhase.SQLITE_AUTOCOMMIT_INSERT) &&
+                    tasks.slowestTaskPhasesMs.containsKey(RecorderWritePhase.SQLITE_BUSY_BACKOFF) &&
+                    tasks.slowestTaskPhasesMs.containsKey(RecorderWritePhase.SQLITE_BUSY_RETRY))
+            assertTrue("historical gate owner must remain visible after task finish",
+                phases.gateOwnerHistory.any { it.kind == CoordinatedWriteKind.BACKUP && it.waitCount >= 1L })
+            assertEquals(CoordinatedWriteKind.BACKUP, tasks.lastWaitCorrelation?.gateOwner)
+            assertTrue("no native SQLite lock-holder attribution may be invented",
+                RecorderLiveQueueDiagnosticsFormat.report(diagnostics)
+                    .contains("KEIN Nachweis des tatsächlichen nativen SQLite-Lock-Halters"))
+
+            // Fail-closed recovery: an automatic START must be rejected without a new link or persisted row.
+            assertTrue("recovery gate must be required", RecorderStorageRecoveryGate.isRequired(prefs))
+            val beforeStartReadings = CirqaDatabase(context).use { db -> db.eventCount() }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            Thread.sleep(500)
+            assertEquals("automatic restart must not open another recorder link", 1, linkCalls.get())
+            assertFalse("automatic restart must not resume running", prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false))
+            assertEquals("automatic restart must not persist more rows", beforeStartReadings,
+                CirqaDatabase(context).use { db -> db.eventCount() })
+        } finally {
+            releaseGate.countDown()
+            releaseRawLock.countDown()
+            gateHolder.join(2_000)
+            rawLockThread.join(2_000)
+            CirqaContinuousRecordingService.writerQueueFactory = null
+            CirqaContinuousRecordingService.logFactory = null
+            CirqaContinuousRecordingService.linkFactory = null
+            CirqaContinuousRecordingService.storageFaultPostedForTest = null
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            queue.shutdown()
+            RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
+            RecorderStorageRecoveryGate.completeCleanClose(prefs)
+            prefs.edit().clear().commit()
+        }
     }
 
     private fun events(): List<JSONObject> = CirqaDatabase(context).use { db -> db.allLines().map(::JSONObject) }
