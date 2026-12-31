@@ -1699,6 +1699,12 @@ class MainActivity : AppCompatActivity() {
         val requestedGeneration = logicalGeneration
         if (requestedGeneration != null && !historyDownloadHeaderController.isCurrent(requestedGeneration)) {
             syncLog("history request dropped: stale logical generation attempt=$attempt")
+            // Defensive cleanup: a stale caller may already have passed a retained reservation or lease.
+            maintenanceLease?.release()
+            bleReservation?.let(::releaseHistoryReservation)
+            if (recordingPaused && !destroyed) {
+                runOnUiThread { if (!destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true) }
+            }
             return
         }
         // Retries keep the original request intent even after the interim long-wait result cleared the UI flags.

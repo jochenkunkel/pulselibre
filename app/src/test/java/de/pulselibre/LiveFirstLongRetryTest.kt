@@ -75,6 +75,10 @@ class LiveFirstLongRetryTest {
         assertTrue("stale logical retry is rejected before admission",
             run.contains("historyDownloadHeaderController.isCurrent(requestedGeneration)") &&
                 run.contains("stale logical generation"))
+        assertTrue("stale retry entry defensively releases caller-provided lease/reservation and resumes pause",
+            run.contains("maintenanceLease?.release()") &&
+                run.contains("bleReservation?.let(::releaseHistoryReservation)") &&
+                run.contains("if (recordingPaused && !destroyed)"))
         assertTrue("stale admission wait and stale results are dropped without old callbacks",
             run.contains("stale before maintenance wait completed") &&
                 run.contains("stale during owner wait") &&
