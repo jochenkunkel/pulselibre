@@ -1864,6 +1864,10 @@ class MainActivity : AppCompatActivity() {
         var syncFinishedSynchronously = false
         fun handleResult(message: String) {
             syncFinishedSynchronously = true
+            if (!historyDownloadHeaderController.isCurrent(gen)) {
+                syncLog("stale history result dropped attempt=$attempt")
+                return
+            }
             historicalDownloadHandle = null
             maintenanceLease.release()
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
@@ -1949,6 +1953,10 @@ class MainActivity : AppCompatActivity() {
         val operationHandle = try { session.syncHistory(
             reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
             listener = WearableEventListener { event ->
+                if (!historyDownloadHeaderController.isCurrent(gen)) {
+                    syncLog("stale history callback dropped attempt=$attempt")
+                    return@WearableEventListener
+                }
                 when (event) {
                     is WearableEvent.Progress -> {
                         if (event.operation != WearableOperation.HISTORICAL_SYNC) return@WearableEventListener
