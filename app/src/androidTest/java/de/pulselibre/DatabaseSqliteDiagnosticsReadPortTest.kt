@@ -83,7 +83,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             val measuredBytes = data.databaseBytes
             assertTrue(measuredBytes != null && measuredBytes > 0L)
             assertEquals(
-                File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length().toLong(),
+                File(context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path).length(),
                 measuredBytes
             )
         } finally {
