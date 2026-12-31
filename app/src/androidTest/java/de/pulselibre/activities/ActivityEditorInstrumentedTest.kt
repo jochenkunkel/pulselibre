@@ -356,7 +356,7 @@ class ActivityEditorInstrumentedTest {
                     "heart_rate" to (0..60).map { (start + it * 10_000L) to (130.0 + it % 15) },
                     "speed" to (0..60).map { (start + it * 10_000L) to 2.2 },
                 ))
-            seedActivity(ctx, "band-B", otherStart, 300.0, shaB, summaryOrdinal = 4,
+            seedActivity(ctx, "band-B", otherStart, 600.0, shaB, summaryOrdinal = 4,
                 raw = mapOf("heart_rate" to (0..15).map { (otherStart + it * 20_000L) to 150.0 }))
             key = entryKey(ctx, start)
             otherKey = entryKey(ctx, otherStart)
