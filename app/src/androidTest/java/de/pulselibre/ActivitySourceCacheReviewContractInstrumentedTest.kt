@@ -288,10 +288,14 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
-    private fun currentFocus(): String = shell(
-        "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -8; " +
-            "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -8"
-    )
+    private fun currentFocus(): String {
+        val window = shell("dumpsys window")
+        val activity = shell("dumpsys activity activities")
+        return (window.lines() + activity.lines()).filter { line ->
+            line.contains("mCurrentFocus") || line.contains("mFocusedApp") ||
+                line.contains("topResumedActivity") || line.contains("mResumedActivity")
+        }.take(12).joinToString("\n")
+    }
 
     @Test
     fun pendingArchiveIsExportedAsPendingAndRestoreConvergesToBackupSnapshot() {
