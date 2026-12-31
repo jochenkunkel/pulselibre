@@ -18,6 +18,7 @@ internal object MainConnectionModePolicy {
         activityWatchRunning: Boolean,
         visibleRealtimeRunning: Boolean,
         serviceAlive: Boolean = true,
+        storageRecoveryRequired: Boolean = false,
     ): Action {
         return when (WearableRetrievalPlanner.connectionAction(
             WearableLifecycleState(
@@ -30,6 +31,7 @@ internal object MainConnectionModePolicy {
                 activityWatchRunning = activityWatchRunning,
                 visibleRealtimeRunning = visibleRealtimeRunning,
                 serviceAlive = serviceAlive,
+                storageRecoveryRequired = storageRecoveryRequired,
             )
         )) {
             WearableConnectionAction.NONE -> Action.NONE

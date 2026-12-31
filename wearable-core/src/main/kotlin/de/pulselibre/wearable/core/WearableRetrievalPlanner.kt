@@ -11,6 +11,7 @@ data class WearableLifecycleState(
     val activityWatchRunning: Boolean,
     val visibleRealtimeRunning: Boolean,
     val serviceAlive: Boolean = true,
+    val storageRecoveryRequired: Boolean = false,
 )
 
 enum class WearableCollectionMode {
@@ -45,6 +46,10 @@ object WearableRetrievalPlanner {
     }
 
     fun connectionAction(state: WearableLifecycleState): WearableConnectionAction {
+        // A required storage recovery may only be cleared by an explicit user start, never by a
+        // lifecycle/mode request. Returning STOP performs at most a stop of an already alive service
+        // and never starts a foreground service that would immediately reject and stop again.
+        if (state.storageRecoveryRequired) return WearableConnectionAction.STOP
         if (state.resumeAfterSync) return WearableConnectionAction.NONE
 
         // A persisted flag alone does not count: a killed service cannot own a live session.

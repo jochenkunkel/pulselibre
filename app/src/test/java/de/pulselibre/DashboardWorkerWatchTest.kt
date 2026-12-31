@@ -71,6 +71,43 @@ class DashboardWorkerWatchTest {
         assertEquals(2, ran.get())
     }
 
+    @Test fun historyReservationDefersNewMaintenanceAndAllowsItAfterRelease() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val ran = java.util.concurrent.atomic.AtomicInteger()
+        var lease: DashboardWorkerWatch.HistoricalSyncLease? = null
+        try {
+            // A maintenance run is already active when the history request arrives.
+            assertTrue(DashboardWorkerWatch.runMaintenanceOnce("synthetic-start") {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            })
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            lease = DashboardWorkerWatch.reserveHistoricalSync()
+            // A second maintenance request cannot run while the first is active and history holds its reservation.
+            assertFalse(DashboardWorkerWatch.runMaintenanceOnce("synthetic-deferred") { ran.incrementAndGet() })
+            release.countDown()
+            assertTrue(DashboardWorkerWatch.awaitMaintenanceIdle(2_000L))
+            assertTrue("deferred maintenance request must be visible once", DashboardWorkerWatch.consumeDeferredMaintenanceRequest())
+            assertFalse(DashboardWorkerWatch.consumeDeferredMaintenanceRequest())
+            // The history reservation still blocks new maintenance after the first run became idle.
+            assertFalse(DashboardWorkerWatch.runMaintenanceOnce("synthetic-blocked-by-history") { ran.incrementAndGet() })
+            assertEquals(0, ran.get())
+        } finally {
+            release.countDown()
+            lease?.release()
+        }
+        val done = CountDownLatch(1)
+        assertTrue(DashboardWorkerWatch.runMaintenanceOnce("synthetic-after-history") {
+            ran.incrementAndGet()
+            done.countDown()
+        })
+        assertTrue(done.await(2, TimeUnit.SECONDS))
+        assertEquals(1, ran.get())
+        // consume any deferred marker left by the blocked attempt above (kept private to this test run)
+        DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
+    }
+
     @Test fun restoreBarrierWaitsForMaintenanceAndPreventsAnotherRun() {
         val release = CountDownLatch(1)
         val started = CountDownLatch(1)
