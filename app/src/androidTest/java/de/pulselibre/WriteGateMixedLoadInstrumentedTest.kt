@@ -28,6 +28,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -40,6 +41,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipInputStream
 
 /**
  * Welle 15A Quest 6: long synthetic mixed load (>=10,000 live write offers) with real SQLite bulk transactions
@@ -88,6 +90,18 @@ class WriteGateMixedLoadInstrumentedTest {
     }
 
     private fun ms(ns: Long): Double = ns / 1_000_000.0
+
+    private fun zipEntryTexts(archive: ByteArray): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) result[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                zip.closeEntry()
+            }
+        }
+        return result
+    }
 
     private fun historyRecord(
         batch: Int,
@@ -512,6 +526,7 @@ class WriteGateMixedLoadInstrumentedTest {
         val context = IsolatedContext(base, root, "writegate-real-${System.nanoTime()}")
         val offersTotal = 40
         val capacity = 64
+        val historyRecords = 80
         val liveStore = CirqaDatabaseEventLineStore(context)
         val liveLog = CirqaLocalLog(liveStore)
         val liveExecutor = Executors.newSingleThreadExecutor()
@@ -520,6 +535,7 @@ class WriteGateMixedLoadInstrumentedTest {
             queue.recordStoreMetrics(metrics.sqliteCallNs, metrics.busyRetryWaitNs, metrics.busyRetries)
         }
         val maintenance = Executors.newFixedThreadPool(2)
+        val offerProducer = Executors.newSingleThreadExecutor()
         val accepted = AtomicInteger(0)
         val rejected = AtomicInteger(0)
         val persisted = AtomicInteger(0)
@@ -529,16 +545,24 @@ class WriteGateMixedLoadInstrumentedTest {
         val writeSamplesNs = ConcurrentLinkedQueue<Long>()
         val historyGatePhases = ConcurrentLinkedQueue<Pair<DatabaseCanonicalObservationStore.AtomicWritePhase, Long>>()
         val backupPhaseTimes = ConcurrentLinkedQueue<Pair<BackupProgress.Phase, Long>>()
+        val committedLiveSequences = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val backupArchiveRef = java.util.concurrent.atomic.AtomicReference<ByteArray?>()
         val drain = CountDownLatch(1)
-        val historyGateHeld = CountDownLatch(1)
+        val historyStartedInsideGate = CountDownLatch(1)
+        val releaseHistoryGate = CountDownLatch(1)
+        val historyCompleted = CountDownLatch(1)
+        val firstLiveOfferSubmitted = CountDownLatch(1)
+        val fourLivePersisted = CountDownLatch(1)
         val releaseBackup = CountDownLatch(1)
-        val backupStarted = CountDownLatch(1)
+        val backupSnapshotObserved = CountDownLatch(1)
+        val producerCompleted = CountDownLatch(1)
+        val historyGateAcquired = AtomicBoolean(false)
         val now = System.currentTimeMillis()
+        val historySampleIds = (0 until historyRecords).map { "mixed-history-200-$it" }
+        val seedSampleId = "mixed-history-199-1"
         try {
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
-            // Backup may acquire the fair write gate before either concurrent worker. Seed one stable
-            // synthetic row so the non-empty snapshot assertion tests backup contents rather than task
-            // scheduling order; the concurrent live/history operations are still measured independently.
+            // Pre-existing confirmed row: it must be present in every later backup snapshot.
             val seedReport = DatabaseCanonicalObservationStore(context).use { store ->
                 store.appendAtomic(listOf(historyRecord(199, 1, now - 900_000L)))
             }
@@ -547,12 +571,20 @@ class WriteGateMixedLoadInstrumentedTest {
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 historyGatePhases.add(phase to System.nanoTime())
                 if (phase == DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_ACQUIRED) {
-                    historyGateHeld.countDown()
+                    historyGateAcquired.set(true)
                 }
+            }
+            // Real controlled hold: beforeCommitForTest runs after the history rows were inserted while the
+            // fair WriteGate and the SQLite transaction are still held. The history thread cannot release
+            // that gate until this test opens releaseHistoryGate.
+            DatabaseCanonicalObservationStore.beforeCommitForTest = {
+                historyStartedInsideGate.countDown()
+                assertTrue("test did not release held history transaction",
+                    releaseHistoryGate.await(15, TimeUnit.SECONDS))
             }
             val history = maintenance.submit<LongArray> {
                 val started = System.nanoTime()
-                val records = (0 until 80).map { index ->
+                val records = historySampleIds.mapIndexed { index, _ ->
                     historyRecord(200, index, now - 600_000L + index * 1_000L,
                         GenericObservationProvenance(
                             vendor = "realistic-vendor", protocol = "realistic-protocol",
@@ -560,67 +592,107 @@ class WriteGateMixedLoadInstrumentedTest {
                             qualityCode = "UNATTESTED", timeBasis = "DEVICE_CLOCK", schemaVersion = 1,
                         ))
                 }
-                val report = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }
-                assertTrue("synthetic background history import must commit", report.committed)
-                longArrayOf(report.persistedCount.toLong(), (System.nanoTime() - started) / 1_000_000L)
+                try {
+                    val report = DatabaseCanonicalObservationStore(context).use { it.appendAtomic(records) }
+                    assertTrue("synthetic background history import must commit", report.committed)
+                    assertEquals("synthetic history must persist all expected rows", historyRecords, report.persistedCount)
+                    longArrayOf(report.persistedCount.toLong(), (System.nanoTime() - started) / 1_000_000L)
+                } finally {
+                    historyCompleted.countDown()
+                }
             }
             val backup = maintenance.submit<LongArray> {
-                // Deterministic overlap: the live burst releases the backup after it has started and
-                // the history writer holds the fair gate, replacing the former wall-clock 200 ms delay.
-                assertTrue("backup start gate", releaseBackup.await(10, TimeUnit.SECONDS))
-                backupStarted.countDown()
+                assertTrue("backup start gate", releaseBackup.await(15, TimeUnit.SECONDS))
                 val archive = ByteArrayOutputStream()
                 val started = System.nanoTime()
                 val observedPhases = java.util.concurrent.atomic.AtomicReference<BackupProgress.Phase?>(null)
                 val report = DatabaseBackup.write(context, archive, BackupProgress { phase, _, _ ->
                     if (observedPhases.getAndSet(phase) != phase) backupPhaseTimes.add(phase to System.nanoTime())
+                    if (phase == BackupProgress.Phase.SNAPSHOT) backupSnapshotObserved.countDown()
                 })
+                val bytes = archive.toByteArray()
+                backupArchiveRef.set(bytes)
                 longArrayOf(
                     (System.nanoTime() - started) / 1_000_000L,
-                    archive.size().toLong(),
+                    bytes.size.toLong(),
                     report.events,
                     report.canonicalReadings,
                 )
             }
-            assertTrue("history writer must hold the fair gate before the live burst starts",
-                historyGateHeld.await(10, TimeUnit.SECONDS))
-            for (sequence in 0 until offersTotal) {
-                if (sequence == 4) releaseBackup.countDown()
-                val submittedNs = System.nanoTime()
-                val result = queue.submit(
-                    onComplete = { completion ->
-                        completed.incrementAndGet()
-                        when (completion) {
-                            LiveWriteTaskResult.PERSISTED -> persisted.incrementAndGet()
-                            LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED -> failed.incrementAndGet()
-                            LiveWriteTaskResult.REJECTED -> failed.incrementAndGet()
+            assertTrue("history writer must be blocked inside the fair WriteGate before the burst starts",
+                historyStartedInsideGate.await(15, TimeUnit.SECONDS))
+            assertTrue("history must actually hold the acquired WriteGate", historyGateAcquired.get())
+            val producer = offerProducer.submit {
+                try {
+                    for (sequence in 0 until offersTotal) {
+                        if (sequence == 8) {
+                            // The burst cannot finish before the backup snapshot has been fixed: at least 31 more
+                            // 50-ms offers remain after this barrier.
+                            assertTrue("backup snapshot must run during the live burst",
+                                backupSnapshotObserved.await(15, TimeUnit.SECONDS))
                         }
+                        val submittedNs = System.nanoTime()
+                        val result = queue.submit(
+                            onComplete = { completion ->
+                                completed.incrementAndGet()
+                                when (completion) {
+                                    LiveWriteTaskResult.PERSISTED -> {
+                                        committedLiveSequences += sequence
+                                        if (persisted.incrementAndGet() >= 4) fourLivePersisted.countDown()
+                                    }
+                                    LiveWriteTaskResult.NOT_PERSISTED, LiveWriteTaskResult.FAILED,
+                                    LiveWriteTaskResult.REJECTED -> failed.incrementAndGet()
+                                }
+                            }
+                        ) {
+                            val startedNs = System.nanoTime()
+                            waitSamplesNs.add(startedNs - submittedNs)
+                            val ok = liveLog.append("reading", mapOf(
+                                "service" to 6, "bpm" to (60 + sequence % 35),
+                                "sequence" to sequence, "synthetic" to true, "phase" to "synthetic_20hz_burst",
+                            ))
+                            writeSamplesNs.add(System.nanoTime() - startedNs)
+                            if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                        }
+                        if (result.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
+                        if (sequence == 0) firstLiveOfferSubmitted.countDown()
+                        Thread.sleep(50) // synthetic 20-Hz burst profile; not a measured CIRQA cadence
                     }
-                ) {
-                    val startedNs = System.nanoTime()
-                    waitSamplesNs.add(startedNs - submittedNs)
-                    val ok = liveLog.append("reading", mapOf(
-                        "service" to 6, "bpm" to (60 + sequence % 35),
-                        "sequence" to sequence, "synthetic" to true, "phase" to "synthetic_20hz_burst",
-                    ))
-                    writeSamplesNs.add(System.nanoTime() - startedNs)
-                    if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                } finally {
+                    producerCompleted.countDown()
                 }
-                if (result.accepted) accepted.incrementAndGet() else rejected.incrementAndGet()
-                Thread.sleep(50) // synthetic 20-Hz burst profile; not a measured CIRQA cadence
             }
-            queue.shutdown { drain.countDown() }
-            assertTrue("realistic queue drain must finish", drain.await(20, TimeUnit.SECONDS))
-            assertTrue("live writer must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
+            assertTrue("first live offer must be submitted while history is held in the gate",
+                firstLiveOfferSubmitted.await(15, TimeUnit.SECONDS))
+            assertEquals("history must still be blocked before burst overlap is confirmed", 1L, releaseHistoryGate.count)
+            assertEquals("history must not have completed before burst overlap is confirmed", 1L, historyCompleted.count)
+            releaseHistoryGate.countDown()
+            assertTrue("history import must finish after gate release", historyCompleted.await(20, TimeUnit.SECONDS))
             val historyResult = history.get(20, TimeUnit.SECONDS)
             val historyPersisted = historyResult[0].toInt()
             val historyMs = historyResult[1]
+            assertTrue("at least four live writes must commit before backup starts", fourLivePersisted.await(20, TimeUnit.SECONDS))
+            val requiredLiveBeforeBackup = committedLiveSequences.toSet().sorted()
+            assertTrue("test needs concrete committed live markers before backup", requiredLiveBeforeBackup.size >= 4)
+            releaseBackup.countDown()
+            assertTrue("backup snapshot must be fixed during the live burst",
+                backupSnapshotObserved.await(20, TimeUnit.SECONDS))
+            assertTrue("producer must still be running when the backup snapshot is fixed", producerCompleted.count == 1L)
+            assertTrue("live burst must finish", producerCompleted.await(30, TimeUnit.SECONDS))
+            producer.get(5, TimeUnit.SECONDS)
+            queue.shutdown { drain.countDown() }
+            assertTrue("realistic queue drain must finish", drain.await(20, TimeUnit.SECONDS))
+            assertTrue("live writer must terminate", liveExecutor.awaitTermination(20, TimeUnit.SECONDS))
             val backupResult = backup.get(20, TimeUnit.SECONDS)
-            assertTrue("backup must have started during the live burst", backupStarted.await(5, TimeUnit.SECONDS))
             val backupMs = backupResult[0]
             val backupBytes = backupResult[1]
             val backupEvents = backupResult[2]
             val backupCanonical = backupResult[3]
+            val archiveEntries = zipEntryTexts(requireNotNull(backupArchiveRef.get()))
+            val backupEventSequences = archiveEntries.getValue("cirqa_events.jsonl").lineSequence()
+                .filter { it.isNotBlank() }.map { JSONObject(it).getInt("sequence") }.toSet()
+            val backupCanonicalIds = archiveEntries.getValue("canonical_observations.jsonl").lineSequence()
+                .filter { it.isNotBlank() }.map { JSONObject(it).getString("sample_id") }.toSet()
             val backupPhases = backupPhaseTimes.toList().toMap()
             val backupSnapshotMs = backupPhases[BackupProgress.Phase.WRITE]
                 ?.minus(backupPhases[BackupProgress.Phase.SNAPSHOT] ?: 0L)
@@ -647,12 +719,21 @@ class WriteGateMixedLoadInstrumentedTest {
             assertEquals("no failed/rejected write task", 0, failed.get())
             assertEquals(offersTotal, completed.get())
             assertEquals(0, snapshot.inFlight)
-            assertEquals(80, historyPersisted)
+            assertEquals(historyRecords, historyPersisted)
             assertTrue("concurrent backup must capture a non-empty archive snapshot", backupBytes > 0)
             assertNotNull("backup snapshot/VACUUM phase must be timed", backupSnapshotMs)
             assertNotNull("backup archive phase must be timed", backupArchiveMs)
-            assertTrue("concurrent backup must capture the seeded canonical row",
-                backupCanonical > 0)
+            assertTrue("backup must contain the seeded canonical row", backupCanonicalIds.contains(seedSampleId))
+            assertTrue("backup must contain all history rows committed before its snapshot; missing=" +
+                (historySampleIds.toSet() - backupCanonicalIds),
+                backupCanonicalIds.containsAll(historySampleIds))
+            assertEquals("backup report must match canonical archive lines", backupCanonical.toInt(), backupCanonicalIds.size)
+            assertTrue("backup must contain every live event committed before backup release; missing=" +
+                (requiredLiveBeforeBackup.toSet() - backupEventSequences),
+                backupEventSequences.containsAll(requiredLiveBeforeBackup))
+            assertEquals("backup report must match live event archive lines", backupEvents.toInt(), backupEventSequences.size)
+            assertTrue("backup snapshot cannot contain more live events than the burst offered",
+                backupEventSequences.size <= offersTotal)
             println(
                 "WRITEGATE_BURST_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
                     "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +
@@ -665,7 +746,8 @@ class WriteGateMixedLoadInstrumentedTest {
                     "maxExecutionMs=${snapshot.maxExecutionMs} maxStoreCallMs=${snapshot.maxStoreCallMs} " +
                     "maxCallbackMs=${snapshot.maxCallbackMs} busyRetries=${snapshot.busyRetries} " +
                     "busyRetryWaitMs=${snapshot.totalBusyRetryWaitMs} activePhase=${snapshot.phase} " +
-                    "activePhaseMs=${snapshot.activePhaseMs} scope=synthetic_20hz_burst_with_import_and_backup",
+                    "activePhaseMs=${snapshot.activePhaseMs} requiredLiveBeforeBackup=${requiredLiveBeforeBackup.size} " +
+                    "scope=synthetic_20hz_burst_with_import_and_backup",
             )
             assertEquals(offersTotal.toLong(), snapshot.persisted)
             CirqaDatabase(context).use { db ->
@@ -674,25 +756,22 @@ class WriteGateMixedLoadInstrumentedTest {
                 assertEquals(offersTotal, persistedSequences.size)
                 assertEquals("no accepted synthetic live write may be duplicated", offersTotal, persistedSequences.toSet().size)
                 assertEquals((0 until offersTotal).toList(), persistedSequences.sorted())
-                assertEquals(80L, db.readableDatabase.rawQuery(
+                assertEquals(historyRecords.toLong(), db.readableDatabase.rawQuery(
                     "SELECT COUNT(*) FROM generic_observation_provenance WHERE sample_id LIKE 'mixed-history-200-%'", null
                 ).use { it.moveToFirst(); it.getLong(0) })
                 assertEquals("ok", db.readableDatabase.rawQuery("PRAGMA quick_check", null).use {
                     it.moveToFirst(); it.getString(0)
                 })
             }
-            // Capacity 64 is the product bound. The former peak<=8 check was a wall-clock health
-            // heuristic: FULL 52864105549 on e2eb874b failed only there (peak=10, 40/40 persisted,
-            // 0 rejected/busy) after a single 506 ms store call under shared emulator load, while
-            // the same head retry 52870619403 measured peak=1 with maxStoreCallMs=41. Keep the
-            // profile metric visible and assert the real invariant without weakening loss checks.
+            // Review #40 finding A: the original mixed-load health contract stays restored until the
+            // control instance decides on the proposed alternative (see WRITEGATE_PEAK10_INVESTIGATION.md).
             assertTrue(
-                "existing mixed-load queue must stay within capacity=$capacity (peak=${snapshot.peakInFlight}, " +
+                "existing mixed-load peak queue must stay at or below 8 (peak=${snapshot.peakInFlight}, " +
                     "maxQueueWaitMs=${snapshot.maxQueueWaitMs}, maxExecutionMs=${snapshot.maxExecutionMs}, " +
                     "maxStoreCallMs=${snapshot.maxStoreCallMs}, maxCallbackMs=${snapshot.maxCallbackMs}, " +
                     "historyGateWaitMs=$gateWaitMs, historyGateHoldMs=$gateHoldMs, " +
                     "backupSnapshotMs=$backupSnapshotMs, backupArchiveMs=$backupArchiveMs, backupMs=$backupMs)",
-                snapshot.peakInFlight in 1..capacity,
+                snapshot.peakInFlight <= 8,
             )
             val waits = waitSamplesNs.toList()
             val writes = writeSamplesNs.toList()
@@ -717,9 +796,13 @@ class WriteGateMixedLoadInstrumentedTest {
                     "scope=synthetic_sqlite_no_hardware_no_energy"
             )
         } finally {
+            DatabaseCanonicalObservationStore.beforeCommitForTest = null
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = null
+            releaseHistoryGate.countDown()
+            releaseBackup.countDown()
             queue.shutdown()
             maintenance.shutdownNow()
+            offerProducer.shutdownNow()
             liveExecutor.shutdownNow()
             try { liveStore.close() } catch (_: Throwable) { }
             context.clearPrefs()
@@ -834,13 +917,12 @@ class WriteGateMixedLoadInstrumentedTest {
             assertEquals(offersTotal, persisted.get())
             assertEquals(0, failed.get())
             assertEquals(0, snapshot.inFlight)
-            // Same capacity contract as the burst test: peak 8 is a soft health line, not a
-            // product invariant; wall-clock host stalls must not turn a lossless run red.
+            // Review #40 finding A: original mixed-load health contract restored pending control decision.
             assertTrue(
-                "success-series 20-Hz queue must stay within capacity=$capacity " +
+                "success-series read must not push the 20-Hz queue over 8 " +
                     "(peak=${snapshot.peakInFlight}, maxQueueWaitMs=${snapshot.maxQueueWaitMs}, " +
                     "maxExecutionMs=${snapshot.maxExecutionMs}, maxStoreCallMs=${snapshot.maxStoreCallMs}, readMs=$readMs)",
-                snapshot.peakInFlight in 1..capacity,
+                snapshot.peakInFlight <= 8,
             )
             var projectionRows = 0L
             CirqaDatabase(context).use { db ->
