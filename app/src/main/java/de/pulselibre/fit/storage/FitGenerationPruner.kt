@@ -2,6 +2,7 @@ package de.pulselibre.fit.storage
 
 import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.CirqaSqliteWriteGate
+import de.pulselibre.CoordinatedWriteKind
 
 /** Deletes decoder generations that no active FIT source references, with their dependent fields and observations. */
 internal object FitGenerationPruner {
