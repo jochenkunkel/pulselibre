@@ -157,7 +157,8 @@ Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Lo
 - Ändert sich nur `data_version` derselben Monitor-Generation und zeigt der Snapshot einen Live-Commit
   (`MAX(events.id)` gestiegen) ohne neue `observations`/`fit_observation_provenance`-Zeilen, bleibt der
   vollständige, gesicherte Archivstand sichtbar; der Load meldet `sourceCheckPending=true` und einen
-  nicht-abgeschlossenen Migrationsstatus (`PENDING`, UI-Status „wird aktualisiert“). Ein einzelner Hintergrund-
+  nicht-abgeschlossenen Migrationsstatus (`PENDING`, UI-Status `act_source_check_pending`, nicht als frisch
+  ausgegeben). Ein einzelner Hintergrund-
   Prüfer (Daemon, ein Thread, pro Pfad koalesziert) führt die exakte Prüfung nach einem adaptiven Intervall
   `clamp(8 × letzte Hashdauer, 2 s, 30 s)` aus. Scheitert oder verzögert sich der Hintergrundprüfer, bleibt der
   Zustand pending und der nächste Load fällt auf die exakte Prüfung zurück; ein Prozessneustart verliert den
@@ -171,13 +172,15 @@ Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Lo
   dauerhaft übersehen; die maximale Aktualisierungslatenz für unklassifizierte gleichzeitige Updates ist durch
   Intervall + Hash + Resync begrenzt und wird gemessen.
 
-Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 25 Tests) enthalten die fünf unveränderten
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 32 Tests) enthalten die fünf unveränderten
 v3-Kollisionsregressionen (Werte-/Zeitstempel-Tausch, gleich lange Provider-/Label-Änderungen, Metrik-/Einheiten-
 wechsel, Dateiaustausch/Copy-Over; Anzeige, ActivityBackup-Export, DatabaseBackup) sowie zusätzliche Tests für
 Pending-Sichtbarkeit, Hintergrund-Nachprüfung, relevante Inserts während Live-Commits, begrenzte unbekannte
 Updates, Restart/Abort, Restore, Reset, Dateiaustausch und gesicherte Alt-Serien. Die fünf Kollisionsfälle schlagen
-auf `v3`-Basis fehl (Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4` (finaler Lauf
-`52812589773`, XML 25/0/0/0, Artefakt `18266727906`, Head `8e2ba19487577077b81ee08ffd587fdc20c57052`).
+auf `v3`-Basis fehl (Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4`; nach den
+Review-Fixes (Head `1e79fd55c3b8a5bdf58e93bf9d16a3ec13d5679b`) besteht die gesamte Klasse mit **32/0/0/0** (Lauf
+`52875704337`, Artefakt `18293882452`). Frühere v4-Referenz: Lauf `52812589773`, XML 25/0/0/0, Artefakt
+`18266727906`, Head `8e2ba19487577077b81ee08ffd587fdc20c57052`.
 
 #### Gesichertes Archiv nach Korrekturen
 
@@ -191,6 +194,45 @@ Band-Keys (deshalb kann eine bewusst archivierte alte Serie dort weiter erschein
 Aktivität/Spur über die UI entfernt sie gemäß Vertrag. Ein eigener Test prüft Anzeige, Export und Backup auf diese
 Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
 
+#### Review-Fixes B1/P1/P2/U1 (Head `1e79fd55`, Lauf `52875704337`)
+
+- **B1 (ehrliche Backups/Exporte):** `DatabaseBackup.write` erstellt einen konsistenten Track-Snapshot
+  (`VACUUM INTO`, temporär im Cache, danach geschlossen/gelöscht) und berechnet `ActivityMigration.sourceSignatureForBackup`
+  über genau den Main-Snapshot und Track-Snapshot, die in die ZIP geschrieben werden. `ActivityBackup.export`
+  setzt den State nur dann auf `COMPLETE`, wenn gespeicherte Signatur und erwartete Snapshot-Signatur übereinstimmen
+  (sonst `PENDING` mit Phase `TRACKS`, Cursor -1, `signature=null`, `error=source_check_pending` bzw.
+  `source_check_failed`; Archivzeilen bleiben erhalten, keine Schema-/Versionsänderung, v23 bleibt kompatibel).
+  `ActivityRepository.load` erkennt diese Marker und migriert/rekonstruiert synchron beim ersten Load; alte
+  v23-Backups bleiben unverändert lesbar. Standalone-`ActivityBackup.export` prüft dieselbe Signatur. Abgedeckt:
+  Pending-Export/Backup, Hintergrundfehler, Quelleänderung während Snapshot/Backup, Restore/erster Load, Neustart,
+  alte vollständige v23-Backups.
+- **P1 (Loads während Hintergrund-Hash):** `stateLock` schützt nur noch kurze Snapshot-/Cache-/Statuszugriffe;
+  lange Hashes laufen unter `hashLock` mit eigenen Read-only-Snapshot-Verbindungen außerhalb von `stateLock`.
+  Normale Loads bleiben während laufender Prüfung pending und zeigen den letzten verifizierten Archivstand; es gibt
+  keinen Monitor-Lock mehr, der sie für die Hashdauer blockiert. Generation-/Completion-Races, relevante Inserts,
+  Fehler, konkurrierende Loads und Restart sind deterministisch getestet (inkl. `generationChangeDuringBackgroundHash...`).
+  Im neuen Test `REVIEW_P1 loadDuringHashMs=2,466 backgroundHashMs=1059,0 loadsConcurrent=pending+lastVerified`.
+- **P2 (Export-Picker off-main):** `ExportActivity.pickPositionTrack()` lädt Katalog/Punktzahlen über den
+  bestehenden `executor` außerhalb des Hauptthreads; Request-Generation und Lade-Guard verhindern Doppelklicks,
+  deaktivieren den Button während der Arbeit, öffnen den Dialog nur auf dem Main-Thread und verwerfen späte
+  Ergebnisse nach `onDestroy`. Der Instrumentierungstest prüft Main-Looper-Heartbeat während blockiertem Loader,
+  Re-Klick, Dialog/Dismiss und Destroy-Race; `ExportActivityTest` bleibt unverändert kompatibel.
+- **U1 (Statuswortlaut):** eigene Strings `act_source_check_pending`/`act_source_check_failed` in `values`,
+  `values-de`, `values-es`, `values-fr`; `ActivitiesView` priorisiert pending/failed vor `act_db_migrating` und
+  behauptet nie einen frischen Stand. `ActivityRepository.load` liefert `sourceCheckFailed=true` bei
+  Quellprüfungsfehler; Read-only-Fehlerpfade nutzen einen No-op-`DatabaseErrorHandler`, damit eine beschädigte
+  Quelle nicht still gelöscht/neu angelegt wird, sondern als Fehler sichtbar bleibt und nach Reparatur wieder
+  `FRESH` wird.
+
+Unveränderte unabhängige Reviewtests (`ActivityCacheIndependentReviewInstrumentedTest`,
+`server/agent2-1460-review-rerun-1e79fd55` @ `5b7713e6`, Lauf `52875846656`, XML **10/3/0/0**, Artefakt
+`18293149299`): 7/10 bestehen; die drei B1-Charakterisierungstests
+`pendingArchiveIsShownAsPreviousDataButBackupActivityStateRemainsComplete`,
+`backupTakenDuringPendingIsMismatchedButRestoreConvergesToBackupSource`,
+`backgroundVerifierFailureIsVisibleThroughOldArchiveAndRecoversOnNextLoad` schlagen ausschließlich an ihren
+alten `COMPLETE`-Erwartungen fehl (`expected:<[COMPLETE]> but was:<[PENDING]>`) — genau der behobene B1-Befund.
+Die Tests wurden nicht verändert; die neuen B1-Tests decken die korrigierte Recovery ab.
+
 #### Wiederholte Live-Last: identische Harness vorher/nachher (API-35, synthetisch, keine Hardware)
 
 Harness: 60 s je Größe (0/20k/100k/300k Zusatz-Observations + Provenienz, 30 Aktivitäten/30 Tracks/600 Punkte),
@@ -202,9 +244,11 @@ löste beim ersten SQLite-Helfer einen ungewollten historischen Generationen-Kop
 Backup künstlich verlängerte; frühere 300k-Migrationswerte von ~58 s sind deshalb nicht mit dieser Harness
 vergleichbar). Vorher = `v4`-Baseline `server/agent2-v4-baseline-live-harness` mit gleicher Harness/Probe/Fixture:
 Lauf `52806926711`, Head `6575ce98a8fe790b126441c0579381fd20551a39`, XML 21/0/0/0, Artefakt `18265198830`
-(nur Mess-Probe; Produktverhalten unverändert v4). Nachher = finaler #1460-Lauf `52812589773`, Head
+(nur Mess-Probe; Produktverhalten unverändert v4). Zwischenstand vor Review-Fixes = Lauf `52812589773`, Head
 `8e2ba19487577077b81ee08ffd587fdc20c57052`, XML 25/0/0/0, Artefakt `18266727906`; die Harness-Methode ist
-zwischen beiden Läufen identisch.
+zwischen beiden Läufen identisch. Nach den Review-Fixes (Head `1e79fd55`) wurde dieselbe Harness mit identischem
+Fixture/Probenumfang erneut ausgeführt (Lauf `52875704337`, XML 32/0/0/0, Artefakt `18293882452`, siehe Tabelle
+unten).
 
 | Größe (Zusatz-Obs/Prov) | Version | Rehashes im 60-s-Fenster | Activity-Load p50 / p95 / max | Detail p50 / p95 / max | Live-Update FIT / Korrektur | Live-Appends | Queue-Peak | Live-Write p95 / max | Gate-Hold p50/p95/max | Backup | DB/WAL nachher | PSS Peak |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -224,6 +268,25 @@ einzelner Load, der während der einen Hintergrund-Hashprüfung auf den Hash-Mon
 Die 300k-FIT/Korrektur-Aktualisierung (`4,84 s`/`14,85 s`) liegt im bestehenden linearen Hash-/Resync-Pfad.
 Weiterhin gilt: ~2,9-GB-Produktionsdatenbank und S25-Hardware wurden nicht gemessen; aus ≤123 MB
 Emulator-Fixtures wird kein Verhalten für 2,9 GB/S25 abgeleitet.
+
+##### Fix-Nachher (B1/P1/P2/U1, Head `1e79fd55`, Lauf `52875704337`)
+
+Identische Harness und Datenparität; `backupAudit{...}` prüft zusätzlich, dass der Live-Backup-State `COMPLETE`
+mit Signatur und passenden Quell-/Archivwerten für FIT und Korrektur ist (kein stiller Mismatch).
+
+| Größe | Activity-Load p50 / p95 / max | Detail p50 / p95 / max | Live-Write p95 / max | Gate-Hold p50/p95/max | Backup | Backup-Audit | Queue-Peak | Rehashes |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 7,25 / 14,86 / 96,39 ms | 1,04 / 2,59 / 4,57 ms | 1,81 / 6,00 ms | 1,10 / 2,24 / 9,17 ms | 111 ms / 19.638 B | COMPLETE, Werte gleich | 1 | 25 |
+| 20k | 6,91 / 13,19 / 243,62 ms | 1,02 / 1,47 / 4,11 ms | 1,84 / 5,08 ms | 1,10 / 3,54 / 5,51 ms | 2,19 s / 237.315 B | COMPLETE, Werte gleich | 1 | 25 |
+| 100k | 7,14 / 11,32 / 1.132,97 ms | 1,05 / 1,53 / 4,51 ms | 1,87 / 5,48 ms | 1,11 / 3,96 / 6,64 ms | 11,13 s / 1.186.897 B | COMPLETE, Werte gleich | 1 | 9 |
+| 300k | 7,29 / 11,42 / 4.826,97 ms | 1,08 / 1,81 / 5,23 ms | 1,83 / 7,55 ms | 1,11 / 3,38 / 6,75 ms | 40,85 s / 2.934.991 B | COMPLETE, Werte gleich | 1 | 4 |
+
+Alle Angebote wurden persistiert (241/241/241/242; 0 rejected/failed/busy, 0 Busy-Retries). `REVIEW_P1` misst
+getrennt: `loadDuringHashMs=2,466` während `backgroundHashMs=1059,0` (100k-Hash, paralleler Load pending mit
+letztem verifizierten Wert). Der einzelne 300k-Max-Load (`4,83 s`) ist ein synchroner `sync_source_changed`-Hash
+nach Generationswechsel (z. B. Checkpoint/Datei-Metadaten), nicht der Hintergrund-Hash; p95 bleibt `11,42 ms`.
+Backup enthält jetzt zusätzlich die Konsistenzsignatur über Main-/Track-Snapshot (300k Backup `40,85 s` vs.
+`36,53 s` vorher, bedingt durch den zusätzlichen Snapshot-Hash); der Backup-Audit ist in allen Größen konsistent.
 
 #### Option C (nicht implementiert, nur Vorschlag bei Owner-Entscheidung)
 
