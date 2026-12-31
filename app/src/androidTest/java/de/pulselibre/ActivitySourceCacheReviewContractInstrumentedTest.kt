@@ -508,7 +508,7 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
         }
         store.endSession(trackId, base + 2_000L)
         store.close()
-        val outDir = File(app.cacheDir, "review_1460_export").apply { mkdirs() }
+        val outDir = File(app.cacheDir, "activity_share").apply { mkdirs() }
         val out = File(outDir, "synthetic_${trackId}_${System.nanoTime()}.geojson")
         try {
             ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
@@ -540,7 +540,6 @@ class ActivitySourceCacheReviewContractInstrumentedTest {
             } catch (_: Exception) { }
             PositionTrackStore(app).use { it.deleteSession(trackId) }
             out.delete()
-            outDir.delete()
             ActivityMigration.resetCachesForTest()
         }
     }
