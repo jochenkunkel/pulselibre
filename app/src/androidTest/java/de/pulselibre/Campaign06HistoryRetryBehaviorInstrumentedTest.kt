@@ -119,6 +119,9 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         assertTrue(message, condition())
     }
 
+    /** The live recorder also opens canonical sessions on the same adapter; only syncHistory marks a history session. */
+    private fun historySessions(): List<FakeHistorySession> = adapter.sessions.filter { it.listener != null }
+
     private fun fieldOnMain(activity: MainActivity, name: String): Any? {
         var value: Any? = null
         instrumentation.runOnMainSync {
@@ -287,9 +290,9 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         val results = mutableListOf<String>()
         startHistory(activity, progress, manualResult(activity, results))
         await("first history session must open after pausing the recorder") {
-            adapter.sessions.size == 1 && adapter.sessions.first().listener != null
+            historySessions().size == 1 && historySessions().first().listener != null
         }
-        val first = adapter.sessions[0]
+        val first = historySessions()[0]
         val reservation = first.boundReservations.single()
         assertEquals(WearableSessionCoordinator.JobKind.MANUAL_SYNC,
             WearableSessionCoordinator.snapshot().reservedKind)
@@ -307,9 +310,9 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
 
         invokeScheduled(timer)
         await("second attempt must reuse the retained reservation and open a session") {
-            adapter.sessions.size == 2 && adapter.sessions[1].listener != null
+            historySessions().size == 2 && historySessions()[1].listener != null
         }
-        val second = adapter.sessions[1]
+        val second = historySessions()[1]
         assertEquals("retry must bind the same retained reservation", reservation.id,
             second.boundReservations.single().id)
         assertEquals("retry must preserve why the request started", WearableSyncReason.MANUAL, second.lastReason)
@@ -338,8 +341,8 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         val progress1 = mutableListOf<HistorySyncProgress>()
         val results1 = mutableListOf<String>()
         startHistory(activity, progress1, manualResult(activity, results1))
-        await("first session") { adapter.sessions.size == 1 && adapter.sessions[0].listener != null }
-        val first = adapter.sessions[0]
+        await("first session") { historySessions().size == 1 && historySessions()[0].listener != null }
+        val first = historySessions()[0]
         emitOnMain(first, WearableEvent.Failed(WearableOperation.HISTORICAL_SYNC,
             WearableFailure(WearableFailureKind.CONNECTION, true, longBusyMessage)))
         val oldTimer = awaitScheduled(HistorySyncRetryPolicy.BUSY_DELAY_MS)
@@ -356,16 +359,16 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         val results2 = mutableListOf<String>()
         startHistory(activity, progress2, manualResult(activity, results2))
         await("new request must open a fresh session") {
-            adapter.sessions.size == 2 && adapter.sessions[1].listener != null
+            historySessions().size == 2 && historySessions()[1].listener != null
         }
-        val second = adapter.sessions[1]
+        val second = historySessions()[1]
         val freshReservation = second.boundReservations.single()
         assertNotEquals(first.boundReservations.single().id, freshReservation.id)
         assertEquals(freshReservation.id, WearableSessionCoordinator.snapshot().reservationId)
 
         // Old retry timer fires while the newer request is active: it must not reserve, bind, release or emit.
         invokeScheduled(oldTimer)
-        assertEquals("stale retry timer must not open another session", 2, adapter.sessions.size)
+        assertEquals("stale retry timer must not open another session", 2, historySessions().size)
         assertEquals("stale retry timer must not release the newer reservation", freshReservation.id,
             WearableSessionCoordinator.snapshot().reservationId)
         assertTrue("stale retry timer must not deliver a result", results2.isEmpty())
@@ -402,7 +405,8 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
             val results = mutableListOf<String>()
             startHistory(activity, progress, manualResult(activity, results))
             val timeout = awaitScheduled(MainActivity.HISTORY_TRANSPORT_WAIT_TIMEOUT_MS)
-            assertTrue("no session may open while a foreign owner is held", adapter.sessions.isEmpty())
+            assertTrue("no history session may open while a foreign owner is held",
+                adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
             assertNotNull("history must hold its own reservation while waiting",
                 WearableSessionCoordinator.snapshot().reservationId)
             invokeScheduled(timeout)
@@ -412,14 +416,16 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
             assertEquals("owner timeout must not release the foreign owner",
                 WearableSessionCoordinator.JobKind.DEVICE_STATUS,
                 WearableSessionCoordinator.snapshot().ownerKind)
-            assertTrue("owner timeout must not open a history session", adapter.sessions.isEmpty())
+            assertTrue("owner timeout must not open a history session",
+                adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
             assertTrue("owner timeout before pause leaves live recording untouched", AutoStartRecording.isServiceAlive(context))
 
             val resultsAfterTimeout = results.toList()
             WearableSessionCoordinator.release(foreignOwner)
             instrumentation.waitForIdleSync()
             assertEquals("late foreign release must not revive the expired request", resultsAfterTimeout, results)
-            assertTrue("late foreign release must not open a session", adapter.sessions.isEmpty())
+            assertTrue("late foreign release must not open a history session",
+                adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
 
             // Destroy during a fresh owner wait must release the pending reservation and swallow the late timeout.
             val secondOwner = Any()
@@ -439,8 +445,8 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
                     WearableSessionCoordinator.JobKind.DEVICE_STATUS,
                     WearableSessionCoordinator.snapshot().ownerKind)
                 invokeScheduled(timeout2)
-                assertTrue("late timeout after destroy must not deliver or open a session",
-                    results2.isEmpty() && adapter.sessions.isEmpty())
+                assertTrue("late timeout after destroy must not deliver or open a history session",
+                    results2.isEmpty() && adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
             } finally {
                 WearableSessionCoordinator.release(secondOwner)
             }
@@ -460,13 +466,13 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         val results = mutableListOf<String>()
         startHistory(activity, progress, manualResult(activity, results))
         await("history session must open after recorder pause") {
-            adapter.sessions.size == 1 && adapter.sessions[0].listener != null
+            historySessions().size == 1 && historySessions()[0].listener != null
         }
         awaitRecorderStopped("history must have paused the recorder before the gate is set")
         assertTrue("recovery gate fixture must commit", RecorderStorageRecoveryGate.require(prefs))
         assertTrue("recovery gate must be required before terminal result",
             RecorderStorageRecoveryGate.isRequired(prefs))
-        emitOnMain(adapter.sessions[0], WearableEvent.SessionEnded(successMessage))
+        emitOnMain(historySessions()[0], WearableEvent.SessionEnded(successMessage))
         await("terminal result must still be delivered") { results.size == 1 }
         assertNull(WearableSessionCoordinator.snapshot().reservationId)
         instrumentation.waitForIdleSync()
