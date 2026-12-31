@@ -172,7 +172,7 @@ Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Lo
   dauerhaft übersehen; die maximale Aktualisierungslatenz für unklassifizierte gleichzeitige Updates ist durch
   Intervall + Hash + Resync begrenzt und wird gemessen.
 
-Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 33 Tests) enthalten die fünf unveränderten
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 41 Tests) enthalten die fünf unveränderten
 v3-Kollisionsregressionen (Werte-/Zeitstempel-Tausch, gleich lange Provider-/Label-Änderungen, Metrik-/Einheiten-
 wechsel, Dateiaustausch/Copy-Over; Anzeige, ActivityBackup-Export, DatabaseBackup) sowie zusätzliche Tests für
 Pending-Sichtbarkeit, Hintergrund-Nachprüfung, relevante Inserts während Live-Commits, begrenzte unbekannte
@@ -180,7 +180,9 @@ Updates, Restart/Abort, Restore, Reset, Dateiaustausch und gesicherte Alt-Serien
 auf `v3`-Basis fehl (Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4`; nach den
 Review-Fixes (Head `1e79fd55c3b8a5bdf58e93bf9d16a3ec13d5679b`) besteht die gesamte Klasse mit **32/0/0/0** (Lauf
 `52875704337`, Artefakt `18293882452`); nach der P2-Fehlerpfad-Nachbesserung (Head
-`bef9c79140191a398b0def99f16a266d37935dc0`) mit **33/0/0/0** (Lauf `52941143173`, Artefakt `18320609045`).
+`bef9c79140191a398b0def99f16a266d37935dc0`) mit **33/0/0/0** (Lauf `52941143173`, Artefakt `18320609045`);
+nach der Synchronpfad-/Backup-Nachbesserung (Head `e4ff359d42ff82446c6cf4f7c48b63075cea80c0`) mit **41/0/0/0**
+(Lauf `52964041885`, Artefakt `18330077665`).
 Frühere v4-Referenz: Lauf `52812589773`, XML 25/0/0/0, Artefakt `18266727906`, Head
 `8e2ba19487577077b81ee08ffd587fdc20c57052`.
 
@@ -195,6 +197,36 @@ Die Activity-Karte zeigt die aktuellen BAND-Felder; Profilabfragen lesen die ges
 Band-Keys (deshalb kann eine bewusst archivierte alte Serie dort weiter erscheinen). Explizites Löschen einer
 Aktivität/Spur über die UI entfernt sie gemäß Vertrag. Ein eigener Test prüft Anzeige, Export und Backup auf diese
 Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
+
+#### Synchronpfad-Nachbesserung (Head `e4ff359d`, Lauf `52964041885`)
+
+- **Ursache des 4,83-s-Loads:** Ein einzelner Activity-Load bei 300k führte `sync_source_changed` aus, weil
+  (a) ein SQLite-Checkpoint die Main-Datei ändert, ohne `PRAGMA data_version` zu erhöhen, und der Monitor die
+  Verbindung deshalb verwarf (neue Generation) und/oder (b) der FIT-Import `ObservationRollups.ensureSchema`
+  Tabellen anlegt und damit `schema_version` ändert; `checkFreshness` erzwang dafür einen synchronen Voll-Hash.
+  Der Checkpoint-Test reproduziert (a) vorher (Load blockiert), der neue Schema-Test deckt (b) deterministisch ab.
+- **Fix ohne Schema-/Durability-Änderung:** `ReadOnlySourceMonitor` behält die Verbindung gleicher Generation bei
+  Metadaten-/Content-Änderung ohne `data_version`-Wechsel und rotiert eine Epoch im Token; `checkFreshness` kann
+  den Cache dadurch nie als frisch wiederverwenden. Bei vorhandener Live-Historie (Events-Marker) wird die
+  Verifikation sofort im Hintergrund geplant, der Load liefert in ~5–19 ms den letzten verifizierten Archivstand
+  mit `sourceCheckPending=true`/`PENDING`. Ohne Live-Historie bleibt der bestehende synchrone Overwrite-Pfad
+  (Dateiaustausch/In-Place-Overwrite-Tests unverändert sofort sichtbar). Auch eine Schemaänderung während
+  Live-Historie wird als pending Hintergrund-Recheck behandelt; ohne Live-Historie bleibt exakt synchron.
+  Ein Fehler im Hintergrund bleibt als pending/failed sichtbar; der nächste Load fällt auf die exakte Prüfung
+  zurück. Keine Änderung an Recorder-Queue/Recovery/BLE, kein Schema-/Durability-Eingriff.
+- **Aufrufer/UI-Thread:** `ActivitiesView.refresh()` lädt auf einem eigenen Hintergrund-Thread (Main-Looper bleibt
+  frei; Test `REVIEW_UI_SYNC_HASH mainHeartbeatMs=3,569 syncHashMs=1431 source=ActivitiesView.refresh`).
+  `ExportActivity.pickPositionTrack`/`writePositionTrack` nutzen den bestehenden Executor; Backup/Restore laufen
+  in `ExportActivity`-Executor bzw. `DailyBackupWorker`/`DatabaseRestoreJournal`; `ActivityBackup.export` wird
+  produktiv nur aus `DatabaseBackup` (Worker/Executor) aufgerufen. Der UI-Hauptthread führt keinen langen
+  Quell-Hash aus. `REVIEW_SYNC_LOAD checkpointLoadMs=5,321 pendingAfter=true syncTrigger=false` und
+  `schemaChangeLoadMs=3,598 pendingAfter=true syncTrigger=false` belegen die nicht-blockierende Pending-Route.
+- **Neue Regressionen:** `checkpointMetadataChangeStaysFastPendingAndConvergesWithoutSyncHash`,
+  `schemaChangeDuringLiveHistoryStaysPendingInsteadOfSyncBlocking`,
+  `activitiesViewRefreshKeepsMainLooperResponsiveDuringSyncSourceHash`, plus Backup-/Restore-Tests für
+  Snapshot-Trennung, Archiv-/Signaturfehler während Backup, Track-Änderung nach Track-Snapshot, fehlgeschlagenen
+  Restore/Prozessabbruch mit vorherigen Werten sowie PENDING-Reader-Validierung (`ActivityBackup.validateAll`).
+  Export-Tests decken Fehler/leer/Retry, Rotation, Dismiss/Re-Klick, Destroy-Race und synthetischen GeoJSON-Export ab.
 
 #### Review-Fixes B1/P1/P2/U1 (Head `1e79fd55`, Lauf `52875704337`; P2-Fehlerpfad-Nachbesserung `bef9c791`, Lauf `52941143173`)
 
@@ -290,6 +322,31 @@ letztem verifizierten Wert). Der einzelne 300k-Max-Load (`4,83 s`) ist ein synch
 nach Generationswechsel (z. B. Checkpoint/Datei-Metadaten), nicht der Hintergrund-Hash; p95 bleibt `11,42 ms`.
 Backup enthält jetzt zusätzlich die Konsistenzsignatur über Main-/Track-Snapshot (300k Backup `40,85 s` vs.
 `36,53 s` vorher, bedingt durch den zusätzlichen Snapshot-Hash); der Backup-Audit ist in allen Größen konsistent.
+
+##### Nachbesserung Synchronpfad (Head `e4ff359d`, Lauf `52964041885`) vs. Vorstand (`1b269439`, Lauf `52941143173`)
+
+Identische synthetische Harness (60 s je Größe, 0/20k/100k/300k Zusatz-Observations+Provenienz, 4 Hz Live-Angebote,
+Load/Detail alle ~500 ms, FIT bei 15 s, Korrektur bei 5 s, Backup bei 25 s; `scope=synthetic_no_hardware`).
+Vorher = `1b269439` Lauf `52941143173`; Nachher = `e4ff359d` Lauf `52964041885` (XML 41/0/0/0, Artefakt
+`18330077665`). Alle Angebote 241/241/241/241 (Nachher) persistiert, 0 rejected/failed/busy, 0 Busy-Retries;
+Backup-Audit in allen Nachher-Größen `COMPLETE`, Signatur vorhanden, Quell-/Archivwerte gleich.
+
+| Größe | Stand | Load p50/p95/max (n) | Detail p50/p95/max | Live-Write p50/p95/max | QueueWait p50/p95/max | Gate p50/p95/max (n) | FIT/Korrektur observed | Rehashes / Trigger | Backup | Main DB/WAL; PSS Peak |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | vorher | 9,563/21,501/145,198 ms (121) | 1,449/2,377/5,763 ms | 0,579/2,247/10,388 ms | 0,124/0,168/1,405 ms | 1,111/2,298/11,058 ms (91) | 137/506 ms | 26 / bg24, backup1, sync1 | 153 ms / 19.650 B | 540.672/440.872 B; 122.651 KB |
+| 0 | nachher | 5,823/11,248/44,625 ms (121) | 0,829/2,028/14,132 ms | 0,488/1,768/14,112 ms | 0,080/0,160/40,145 ms | 1,093/3,285/13,690 ms (95) | 520/530 ms | 25 / bg24, backup1 | 73 ms / 19.630 B | 540.672/436.752 B; 127.285 KB |
+| 20k | vorher | 9,164/15,964/562,791 ms (121) | 1,425/3,048/6,250 ms | 0,615/2,278/16,010 ms | 0,108/0,176/0,699 ms | 1,113/3,676/22,981 ms (86) | 556/512 ms | 26 / bg23, backup1, explicit1, sync1 | 3,136 ms / 237.379 B | 8.396.800/449.112 B; 127.903 KB |
+| 20k | nachher | 5,743/8,752/10,339 ms (121) | 0,825/2,513/4,366 ms | 0,410/1,632/6,452 ms | 0,075/0,117/0,253 ms | 1,096/2,222/4,433 ms (81) | 512/508 ms | 25 / bg24, backup1 | 1.405 ms / 237.316 B | 8.400.896/449.112 B; 124.251 KB |
+| 100k | vorher | 9,942/18,548/1.497,199 ms (119) | 1,502/3,123/5,112 ms | 0,555/2,291/8,747 ms | 0,123/0,321/6,113 ms | 1,112/5,862/11,701 ms (78) | 1.493/7.514 ms | 7 / bg4, backup1, explicit1, sync1 | 15.584 ms / 1.186.931 B | 40.914.944/524.288 B; 131.795 KB |
+| 100k | nachher | 5,443/8,215/11,247 ms (121) | 0,823/1,240/4,564 ms | 0,443/1,405/19,720 ms | 0,077/0,127/0,224 ms | 1,094/3,265/19,052 ms (75) | 1.015/2.512 ms | 11 / bg9, backup1, explicit1 | 7.600 ms / 1.186.871 B | 40.910.848/449.112 B; 130.279 KB |
+| 300k | vorher | 9,838/17,630/6.215,309 ms (110) | 1,550/2,635/6,194 ms | 0,614/2,793/22,615 ms | 0,128/0,741/3,095 ms | 1,118/5,580/14,728 ms (98) | 6.219/16.230 ms | 4 / bg2, backup1, sync1 | 57.337 ms / 2.935.070 B | 123.015.168/524.288 B; 135.018 KB |
+| 300k | nachher | 5,794/9,394/18,697 ms (121) | 0,971/2,609/3,478 ms | 0,503/1,788/7,554 ms | 0,095/0,192/2,925 ms | 1,099/3,304/5,591 ms (73) | 3.524/13.533 ms | 4 / bg2, backup1, explicit1 | 27.718 ms / 2.934.993 B | 123.011.072/524.288 B; 136.587 KB |
+
+Cold-Signaturen nachher `3,882/123,594/739,169/3.256,085 ms`, warm `0,425–0,794 ms`, initiale Migration
+`65/59/82/125 ms` (0/20k/100k/300k). `REVIEW_P1 loadDuringHashMs=1,628 backgroundHashMs=1479` (100k) getrennt.
+Die 300k-Aktualisierungsverzögerung für FIT/Korrektur (`3.524/13.533 ms`) bleibt der ehrliche Pending/Background-
+Pfad (Intervall `clamp(8×Hashdauer,2 s,30 s)`), nicht ein UI-/Load-Block; `pendingLoads` 116/120/120/120.
+Backup wächst durch den Snapshot-Signatur-Hash (300k `27,7 s`), bleibt konsistent. 2,9-GB-/S25-Ableitung: keine.
 
 #### Option C (nicht implementiert, nur Vorschlag bei Owner-Entscheidung)
 
