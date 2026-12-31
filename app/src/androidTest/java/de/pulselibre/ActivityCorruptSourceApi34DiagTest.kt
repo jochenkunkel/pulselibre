@@ -14,6 +14,7 @@ import de.pulselibre.positiontracking.PositionTrackStore
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -137,4 +138,59 @@ class ActivityCorruptSourceApi34DiagTest {
             try { b.cleanup() } catch (_: Exception) { }
         }
     }
+    private fun updateCalories(context: Context, device: String, value: Double) {
+        CirqaDatabase(context).use { helper ->
+            helper.writableDatabase.execSQL(
+                "UPDATE observations SET value=? WHERE device_id=? AND metric='activity_calories'",
+                arrayOf<Any>(value, device)
+            )
+        }
+    }
+
+    private fun bandCalories(loaded: de.pulselibre.activities.ActivityLoadResult, device: String): Double =
+        loaded.entries.single { it.band?.sourceDeviceId == device }.band?.calories ?: Double.NaN
+
+    @Test
+    fun diagExactProductSequence() {
+        val context = isolated()
+        try {
+            val base = 1_844_000_000_000L
+            addBand(context, "review-u1", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 75, "synthetic" to true)))
+            updateCalories(context, "review-u1", 250.0)
+            val pending = ActivityRepository.load(context)
+            println("DIAG34 SEQ pending pending=${pending.sourceCheckPending} fail=${pending.sourceCheckFailed} mig=${pending.migration} state=${stateRow(context)}")
+            val deadline = System.currentTimeMillis() + 20_000L
+            var settledPrint = ""
+            while (System.currentTimeMillis() < deadline) {
+                val last = ActivityRepository.load(context)
+                settledPrint = "fromDb=${last.fromDatabase} pending=${last.sourceCheckPending} fail=${last.sourceCheckFailed} cal=${bandCalories(last, "review-u1")}"
+                if (!last.sourceCheckPending && !last.sourceCheckFailed && bandCalories(last, "review-u1") == 250.0) break
+                Thread.sleep(60)
+            }
+            println("DIAG34 SEQ settled $settledPrint state=${stateRow(context)} stored=${storedSignature(context)}")
+            checkpointMain(context)
+            ActivityMigration.resetCachesForTest()
+            val mainFile = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            val original = mainFile.readBytes()
+            listOf("-wal", "-shm", "-journal").forEach { File(mainFile.path + it).delete() }
+            mainFile.writeBytes("not a sqlite database".toByteArray(Charsets.UTF_8))
+            println("DIAG34 SEQ beforeCorruptLoad state=${stateRow(context)} stored=${storedSignature(context)} mainSize=${mainFile.length()}")
+            val failed = ActivityRepository.load(context)
+            println("DIAG34 SEQ corruptLoad fromDb=${failed.fromDatabase} pending=${failed.sourceCheckPending} failed=${failed.sourceCheckFailed} mig=${failed.migration} cal=${bandCalories(failed, "review-u1")} state=${stateRow(context)} stored=${storedSignature(context)} mainExists=${mainFile.isFile} mainSize=${mainFile.length()}")
+            println("DIAG34 SEQ afterLoad state=${stateRow(context)} stored=${storedSignature(context)}")
+            val check = try { ActivityMigration.checkFreshness(context, storedSignature(context) ?: "") } catch (t: Throwable) { "threw ${t.javaClass.name}: ${t.message}" }
+            println("DIAG34 SEQ afterLoadCheckFreshness $check")
+            print("DIAG34 SEQ originalSize=${original.size} ")
+            mainFile.writeBytes(original)
+            ActivityMigration.resetCachesForTest()
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
 }
