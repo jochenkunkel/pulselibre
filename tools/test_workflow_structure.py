@@ -164,6 +164,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.Dashboard1418ControlReviewInstrumentedTest",
                 "de.pulselibre.DashboardIdentityContractInstrumentedTest",
                 "de.pulselibre.ReviewFollowup1436InstrumentedTest",
+                "de.pulselibre.ReviewFollowup1436CoverageInstrumentedTest",
                 "de.pulselibre.Dashboard1418CrossFileIdentityFollowupInstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
