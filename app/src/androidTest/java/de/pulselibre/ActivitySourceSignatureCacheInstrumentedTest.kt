@@ -2618,14 +2618,14 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                 if (syncHash == null) Thread.sleep(20)
             }
             assertNotNull("ActivitiesView background load must perform the synchronous source hash off-main", syncHash)
-            assertTrue("source hash should be substantial for 100k rows; was ${syncHash!!.mainHashMs}ms", syncHash!!.mainHashMs >= 50L)
-            assertTrue("heartbeat must be delivered before the long source hash finishes", heartbeatMs < syncHash!!.mainHashMs.toDouble())
+            assertTrue("source hash should be substantial for 100k rows; was ${syncHash.mainHashMs}ms", syncHash.mainHashMs >= 50L)
+            assertTrue("heartbeat must be delivered before the long source hash finishes", heartbeatMs < syncHash.mainHashMs.toDouble())
             val loaded = awaitLoadMatches(context, 10_000L, "ActivitiesView hash result") {
                 !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-ui-hash") == 160.0
             }
             assertEquals(160.0, bandCalories(loaded, "review-ui-hash"), 0.0)
             println("REVIEW_UI_SYNC_HASH mainHeartbeatMs=${"%.3f".format(Locale.ROOT, heartbeatMs)} " +
-                "syncHashMs=${syncHash!!.mainHashMs} source=ActivitiesView.refresh")
+                "syncHashMs=${syncHash.mainHashMs} source=ActivitiesView.refresh")
         } finally {
             ActivityMigration.VerificationProbe.listener = oldListener
             ActivityMigration.resetCachesForTest()
