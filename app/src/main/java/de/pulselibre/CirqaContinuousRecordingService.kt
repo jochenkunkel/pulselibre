@@ -906,7 +906,7 @@ open class CirqaContinuousRecordingService : Service() {
     private fun completeStop() {
         if (writerDrainScheduled) return
         writerDrainScheduled = true
-        recorderWritePhases.enter(RecorderWritePhase.DRAIN_WAIT)
+        recorderWritePhases.enterDrainWait()
         writer.shutdown {
             handler.post {
                 writerDrainScheduled = false
@@ -925,7 +925,7 @@ open class CirqaContinuousRecordingService : Service() {
         }
         val generation = recordingGeneration
         if (generation != null) {
-            recorderWritePhases.enter(RecorderWritePhase.DRAINED)
+            recorderWritePhases.enterDrained()
             val cleanClose = !generationHadStorageFault
             try {
                 RecorderLiveQueueDiagnosticsStore.finish(

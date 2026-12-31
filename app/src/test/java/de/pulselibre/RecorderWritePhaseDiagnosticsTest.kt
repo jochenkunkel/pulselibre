@@ -38,6 +38,44 @@ class RecorderWritePhaseDiagnosticsTest {
         assertTrue("only fixed enum phases are tracked", finished.durations.size <= RecorderWritePhase.entries.size - 1)
     }
 
+    @Test fun stopDrainWaitDoesNotOverwriteActiveWriterPhaseAndDrainedHasNoRunningTime() {
+        var nowNs = 0L
+        val tracker = RecorderWritePhaseTracker(nanoTime = { nowNs }, gateOwner = { null })
+        tracker.enter(RecorderWritePhase.APPEND_MONITOR_WAIT)
+        nowNs = 2_000_000L
+        tracker.enterDrainWait()
+        nowNs = 5_000_000L
+        val stopDuringAppend = tracker.snapshot()
+        assertEquals("stop must not overwrite the writer phase", RecorderWritePhase.APPEND_MONITOR_WAIT, stopDuringAppend.current)
+        assertEquals(5L, stopDuringAppend.activeMs)
+        assertTrue("drain wait is not finalized or overwritten into a writer phase",
+            stopDuringAppend.durations[RecorderWritePhase.DRAIN_WAIT] == null)
+
+        tracker.enter(RecorderWritePhase.EVENT_BUILD)
+        nowNs = 7_000_000L
+        tracker.finishPhase()
+        val drainedWait = tracker.snapshot()
+        assertEquals(RecorderWritePhase.DRAIN_WAIT, drainedWait.current)
+        assertEquals("drain wait runs from stop request to writer drain", 5L, drainedWait.activeMs)
+        assertEquals(5L, drainedWait.durations.getValue(RecorderWritePhase.APPEND_MONITOR_WAIT).totalMs)
+        assertEquals(2L, drainedWait.durations.getValue(RecorderWritePhase.EVENT_BUILD).totalMs)
+
+        nowNs = 9_000_000L
+        tracker.enterDrained()
+        val drained = tracker.snapshot()
+        assertEquals(RecorderWritePhase.DRAINED, drained.current)
+        assertNull("DRAINED is terminal and must not accumulate active time", drained.activeMs)
+        val wait = drained.durations.getValue(RecorderWritePhase.DRAIN_WAIT)
+        assertEquals(1L, wait.count)
+        assertEquals(7L, wait.totalMs)
+        assertEquals(7L, wait.maxMs)
+        nowNs = 500_000_000L
+        val later = tracker.snapshot()
+        assertEquals(RecorderWritePhase.DRAINED, later.current)
+        assertNull("terminal state must not grow a running duration", later.activeMs)
+        assertEquals(7L, later.durations.getValue(RecorderWritePhase.DRAIN_WAIT).maxMs)
+    }
+
     @Test fun repeatedPhasesAccumulateTotalAndMaximumWithoutUnboundedEntries() {
         var nowNs = 0L
         val tracker = RecorderWritePhaseTracker(nanoTime = { nowNs }, gateOwner = { null })
