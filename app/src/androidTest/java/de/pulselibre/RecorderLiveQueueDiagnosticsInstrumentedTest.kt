@@ -53,6 +53,43 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             RecorderWritePhase.SQLITE_BUSY_BACKOFF to RecorderPhaseDuration(2, 500, 250),
         ),
         gateOwner = CoordinatedWriteKind.FIT_IMPORT,
+        gateOwnerHistory = listOf(
+            RecorderGateOwnerHistory(CoordinatedWriteKind.FIT_IMPORT, 2, 500, 300),
+            RecorderGateOwnerHistory(null, 1, 40, 40),
+        ),
+        taskDiagnostics = RecorderTaskDiagnostics(
+            completedTasks = 12,
+            slowestTaskTotalMs = 3_100,
+            slowestTaskPhasesMs = mapOf(
+                RecorderWritePhase.WRITE_GATE_WAIT to 300,
+                RecorderWritePhase.SQLITE_AUTOCOMMIT_INSERT to 2_550,
+                RecorderWritePhase.SQLITE_BUSY_BACKOFF to 250,
+            ),
+            slowestTaskSqliteAttempts = 6,
+            slowestTaskBusyBackoffs = 5,
+            slowestTaskBusyBackoffMs = 1_250,
+            slowestTaskGateWaitMs = 300,
+            slowestTaskErrorCode = "sqlite_busy_exhausted",
+            slowestTaskExhausted = true,
+            maxSqliteAttemptsPerTask = 6,
+            maxBusyBackoffsPerTask = 5,
+            maxBusyBackoffWaitMs = 1_250,
+            lastErrorCode = "sqlite_busy_exhausted",
+            lastErrorExhausted = true,
+            exhaustedTaskCount = 2,
+            lastWaitCorrelation = RecorderWaitCorrelation(
+                CoordinatedWriteKind.BACKUP,
+                RecorderMaintenanceCorrelation.FIT_IMPORT,
+                BackupProgress.Phase.SNAPSHOT,
+                true,
+            ),
+            slowestTaskCorrelation = RecorderWaitCorrelation(
+                CoordinatedWriteKind.BACKUP,
+                RecorderMaintenanceCorrelation.FIT_IMPORT,
+                BackupProgress.Phase.SNAPSHOT,
+                true,
+            ),
+        ),
     )
 
     @Test fun activeAndCompletedGenerationsStaySeparateAndLateSamplesAreIgnored() {
@@ -78,6 +115,15 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertTrue(activeReport.contains("Store-Unterphase=WRITE_GATE_WAIT, Alter=42 ms"))
             assertTrue(activeReport.contains("Gate-Eigentümer=FIT_IMPORT"))
             assertTrue(activeReport.contains("SQLITE_BUSY_BACKOFF n=2 gesamt=500ms max=250ms"))
+            assertTrue(activeReport.contains("Gate-Eigentümer-Historie"))
+            assertTrue(activeReport.contains("FIT_IMPORT n=2 gesamt=500ms max=300ms"))
+            assertTrue(activeReport.contains("UNBEKANNT n=1 gesamt=40ms max=40ms"))
+            assertTrue(activeReport.contains("Langsamster Schreibauftrag: Dauer=3100 ms"))
+            assertTrue(activeReport.contains("SQLite-Versuche=6"))
+            assertTrue(activeReport.contains("EVENT_BUILD=UNBEKANNT"))
+            assertTrue(activeReport.contains("SQLITE_AUTOCOMMIT_INSERT=2550ms"))
+            assertTrue(activeReport.contains("letzter Fehlercode=sqlite_busy_exhausted"))
+            assertTrue(activeReport.contains("Korrelation letzte Gate-Wartezeit: Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
             assertFalse(activeReport.contains(first))
 
             RecorderLiveQueueDiagnosticsStore.finish(
