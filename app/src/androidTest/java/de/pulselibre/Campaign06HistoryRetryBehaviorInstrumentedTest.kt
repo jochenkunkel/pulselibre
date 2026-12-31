@@ -3,6 +3,7 @@ package de.pulselibre
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
@@ -122,9 +123,13 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
     /** The live recorder also opens canonical sessions on the same adapter; only syncHistory marks a history session. */
     private fun historySessions(): List<FakeHistorySession> = adapter.sessions.filter { it.listener != null }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else instrumentation.runOnMainSync(block)
+    }
+
     private fun fieldOnMain(activity: MainActivity, name: String): Any? {
         var value: Any? = null
-        instrumentation.runOnMainSync {
+        runOnMain {
             val field = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
             value = field.get(activity)
         }
@@ -132,13 +137,15 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
     }
 
     private fun setFieldOnMain(activity: MainActivity, name: String, value: Any?) {
-        instrumentation.runOnMainSync {
+        runOnMain {
             val field = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
             field.set(activity, value)
         }
     }
 
     private fun launchActivity(): MainActivity {
+        // Keep onResume's mode controller from auto-starting visible realtime before the recorder under test starts.
+        prefs.edit().putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, true).commit()
         val launched = ActivityScenario.launch(MainActivity::class.java)
         scenario = launched
         var activity: MainActivity? = null
@@ -154,8 +161,10 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
                 .setAction(CirqaContinuousRecordingService.ACTION_START))
         }
         await("recorder service did not start") {
-            AutoStartRecording.isServiceAlive(context) && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false)
+            AutoStartRecording.isServiceAlive(context) && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+                recorderStarts.get() >= 1
         }
+        assertEquals("the test recorder must start exactly one generation", 1, recorderStarts.get())
     }
 
     private fun awaitRecorderStopped(message: String) {
@@ -197,11 +206,11 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
     }
 
     private fun invokeScheduled(entry: ScheduledAction) {
-        instrumentation.runOnMainSync { entry.action() }
+        runOnMain { entry.action() }
     }
 
     private fun emitOnMain(session: FakeHistorySession, event: WearableEvent) {
-        instrumentation.runOnMainSync { session.emit(event) }
+        runOnMain { session.emit(event) }
     }
 
     private fun statusText(activity: MainActivity): String {
