@@ -1428,6 +1428,8 @@
     <string name="act_db_migrating">El índice de actividades se está creando en segundo plano; hasta entonces se muestran los datos anteriores.</string>
     <string name="act_db_failed">No se pudo actualizar el índice de actividades; los datos anteriores siguen visibles y protegidos.</string>
     <string name="act_db_incomplete">%1$d actividad(es) contienen solo datos parciales o en curso.</string>
+    <string name="act_source_check_pending">Se está comprobando si la fuente de actividades ha cambiado; hasta que termine la comprobación se muestran los últimos valores confirmados.</string>
+    <string name="act_source_check_failed">La comprobación de la fuente de actividades ha fallado; se muestran los últimos valores confirmados y se volverá a intentar.</string>
     <string name="act_type_unknown">Desconocido</string>
     <string name="act_type_walking">Caminar</string>
     <string name="act_type_running">Correr</string>

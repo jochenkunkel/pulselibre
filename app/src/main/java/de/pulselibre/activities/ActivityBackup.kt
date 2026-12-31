@@ -12,8 +12,17 @@ internal object ActivityBackup {
     private val BAND_KEY = Regex("[A-Za-z0-9:_.\\-]{1,128}")
 
     fun export(context: Context, emit: (String) -> Unit) {
+        // A standalone activity export is only COMPLETE when the archive signature matches the current source.
+        val expectedSourceSignature = try {
+            ActivityMigration.legacySignature(context).takeIf(ActivityMigration::isUsableSourceSignature)
+        } catch (_: Exception) { null }
+        export(context, expectedSourceSignature, emit)
+    }
+
+    internal fun export(context: Context, expectedSourceSignature: String?, emit: (String) -> Unit) {
         // Never create the store merely to back it up; an absent archive is an empty PENDING import.
         if (!context.getDatabasePath(ActivityDatabase.NAME).isFile) return
+        val expected = expectedSourceSignature?.takeIf(ActivityMigration::isUsableSourceSignature)
         ActivityDatabase(context).use { helper ->
             val db = helper.writableDatabase
             // Consistent snapshot across all tables: a concurrent migration commit must not pair
@@ -81,15 +90,33 @@ internal object ActivityBackup {
                 }.toString())
             }
             db.rawQuery("SELECT * FROM ${ActivityDatabase.STATE} WHERE id=1", null).use { c ->
-                if (c.moveToFirst()) emit(JSONObject().apply {
-                    put("kind", "state"); put("status", c.getString(1)); put("phase", c.getString(2))
-                    put("track_start", c.getLong(3)); put("track_id", c.getLong(4))
-                    put("band_start", c.getLong(5)); put("band_key", c.getString(6))
-                    put("bands", c.getInt(7)); put("tracks", c.getInt(8))
-                    put("error", if (c.isNull(9)) JSONObject.NULL else c.getString(9))
-                    put("signature", if (c.isNull(10)) JSONObject.NULL else c.getString(10))
-                    put("updated", c.getLong(11))
-                }.toString())
+                if (c.moveToFirst()) {
+                    val status = c.getString(1)
+                    val signature = if (c.isNull(10)) null else c.getString(10)
+                    val verified = expected != null && status == "COMPLETE" && signature == expected
+                    emit(JSONObject().apply {
+                        put("kind", "state")
+                        if (verified) {
+                            put("status", status); put("phase", c.getString(2))
+                            put("track_start", c.getLong(3)); put("track_id", c.getLong(4))
+                            put("band_start", c.getLong(5)); put("band_key", c.getString(6))
+                            put("bands", c.getInt(7)); put("tracks", c.getInt(8))
+                            put("error", if (c.isNull(9)) JSONObject.NULL else c.getString(9))
+                            put("signature", if (c.isNull(10)) JSONObject.NULL else c.getString(10))
+                            put("updated", c.getLong(11))
+                        } else {
+                            // Never claim COMPLETE when the archive could not be matched to the source snapshot.
+                            put("status", "PENDING"); put("phase", "TRACKS")
+                            put("track_start", -1L); put("track_id", -1L)
+                            put("band_start", -1L); put("band_key", "")
+                            put("bands", 0); put("tracks", 0)
+                            put("error", if (expected == null) ActivityMigration.BACKUP_SOURCE_CHECK_FAILED
+                                else ActivityMigration.BACKUP_SOURCE_CHECK_PENDING)
+                            put("signature", JSONObject.NULL)
+                            put("updated", System.currentTimeMillis())
+                        }
+                    }.toString())
+                }
             }
             db.setTransactionSuccessful()
             } finally { db.endTransaction() }

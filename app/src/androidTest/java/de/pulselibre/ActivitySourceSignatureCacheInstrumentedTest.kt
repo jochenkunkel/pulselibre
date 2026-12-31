@@ -6,8 +6,14 @@ import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.os.Debug
-import org.json.JSONObject
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.pulselibre.activities.ActivityBackup
 import de.pulselibre.activities.ActivityCatalog
@@ -17,6 +23,7 @@ import de.pulselibre.activities.ActivityMigration
 import de.pulselibre.activities.ActivityRepository
 import de.pulselibre.activities.DatabaseActivitiesReadPort
 import de.pulselibre.positiontracking.PositionPoint
+import de.pulselibre.positiontracking.PositionSession
 import de.pulselibre.positiontracking.PositionTrackStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -24,6 +31,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 import java.nio.file.Files
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +45,8 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,11 +63,18 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         private val files = File(root, "files").apply { mkdirs() }
         private val noBackup = File(root, "no_backup").apply { mkdirs() }
         private val cache = File(root, "cache").apply { mkdirs() }
+        @Volatile var failMainPathOnVerifier = false
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = files
         override fun getNoBackupFilesDir(): File = noBackup
         override fun getCacheDir(): File = cache
-        override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
+        override fun getDatabasePath(name: String): File {
+            if (failMainPathOnVerifier && name == CirqaDatabase.DATABASE_NAME &&
+                Thread.currentThread().name.contains("activity-source-verification")) {
+                throw IllegalStateException("injected verifier path failure")
+            }
+            return File(root, name).also { it.parentFile?.mkdirs() }
+        }
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
             val disk = "${prefix}_$name"
             names += disk
@@ -258,6 +275,132 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
         }
     }
+
+    private fun mainPath(context: Context): String =
+        if (context is IsolatedContext) File(context.root, CirqaDatabase.DATABASE_NAME).absolutePath
+        else context.getDatabasePath(CirqaDatabase.DATABASE_NAME).absolutePath
+
+    private fun pendingField(name: String): Any {
+        val field = ActivityMigration::class.java.getDeclaredField(name)
+        field.isAccessible = true
+        return checkNotNull(field.get(ActivityMigration))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun pendingEntry(context: Context): Any? {
+        val lock = pendingField("pendingLock")
+        val map = pendingField("pendingVerifications") as Map<*, *>
+        val prefix = mainPath(context)
+        synchronized(lock) {
+            return map.entries.firstOrNull { (it.key as String).startsWith(prefix) }?.value
+        }
+    }
+
+    private fun boolField(entry: Any?, name: String): Boolean {
+        if (entry == null) return false
+        val field = entry.javaClass.getDeclaredField(name)
+        field.isAccessible = true
+        return field.getBoolean(entry)
+    }
+
+    private fun waitPendingFlag(context: Context, name: String, expected: Boolean, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val entry = pendingEntry(context)
+            if (entry != null && boolField(entry, name) == expected) return true
+            Thread.sleep(5)
+        }
+        return false
+    }
+
+    private fun backupBytes(context: Context): ByteArray =
+        ByteArrayOutputStream().also { DatabaseBackup.write(context, it) }.toByteArray()
+
+    private fun zipLines(bytes: ByteArray, entryName: String): List<JSONObject> {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                if (entry.name == entryName) {
+                    return input.readBytes().toString(Charsets.UTF_8)
+                        .lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }.toList()
+                }
+            }
+        }
+        error("missing backup entry $entryName")
+    }
+
+    private fun backupCanonicalValue(bytes: ByteArray, device: String, metric: String): Double? =
+        zipLines(bytes, "canonical_observations.jsonl")
+            .firstOrNull { it.getString("device_id") == device && it.getString("metric") == metric }
+            ?.getDouble("value")
+
+    private fun awaitLoadMatches(
+        context: Context,
+        timeoutMs: Long = 20_000L,
+        what: String,
+        predicate: (de.pulselibre.activities.ActivityLoadResult) -> Boolean,
+    ): de.pulselibre.activities.ActivityLoadResult {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last: de.pulselibre.activities.ActivityLoadResult? = null
+        var lastError: Throwable? = null
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                last = ActivityRepository.load(context)
+                lastError = null
+                if (predicate(last)) return last
+            } catch (t: Throwable) { lastError = t }
+            Thread.sleep(60)
+        }
+        error("await failed ($what): last=$last error=$lastError")
+    }
+
+    private fun seedBulkObservations(context: Context, count: Int, startMs: Long) {
+        val sha = "c".repeat(64)
+        CirqaDatabase(context).use { helper ->
+            helper.ensureHistoricalStoreCopied()
+            val w = helper.writableDatabase
+            w.beginTransaction()
+            try {
+                w.execSQL(
+                    "INSERT OR IGNORE INTO fit_sources(source_sha256,file_bytes,relative_path,validated_at_ms,decoder_version,profile_version) VALUES(?,?,?,?,?,?)",
+                    arrayOf<Any>(sha, 4096, "verified_fit/$sha.fit", startMs, "review2-decoder", "review2-profile")
+                )
+                w.execSQL(
+                    "INSERT OR IGNORE INTO fit_decoder_generations(generation_id,source_sha256,decoder_version,profile_version,output_digest,output_count,completed_at_ms) VALUES(?,?,?,?,?,?,?)",
+                    arrayOf<Any>(sha, sha, "review2-decoder", "review2-profile", sha, count, startMs)
+                )
+                w.execSQL(
+                    "INSERT OR IGNORE INTO fit_active_generations(source_sha256,generation_id) VALUES(?,?)",
+                    arrayOf<Any>(sha, sha)
+                )
+                var offset = 0
+                while (offset < count) {
+                    val amount = minOf(5_000, count - offset)
+                    w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $amount)
+                        INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id)
+                        SELECT 'review2-bulk','heart_rate', $startMs + (i * 1000) + $offset, 70.0, 'bpm',
+                               'review2-bulk-' || ($offset + i) FROM seq""")
+                    w.execSQL("""WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < $amount)
+                        INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version)
+                        SELECT 'review2-bulk-' || ($offset + i),'review2-bulk','heart_rate', $startMs + (i * 1000) + $offset,
+                               '$sha', i, 20, 3, 'PROFILE_VALID', 'review' FROM seq""")
+                    offset += amount
+                }
+                w.setTransactionSuccessful()
+            } finally { w.endTransaction() }
+        }
+    }
+
+    private fun findTag(view: View, tagName: String): View? {
+        if (view.tag == tagName) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) findTag(view.getChildAt(i), tagName)?.let { return it }
+        }
+        return null
+    }
+
+    private fun privateField(target: Any, name: String): Any? =
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target)
 
     private fun exportArchiveLines(context: Context): List<JSONObject> {
         val lines = ArrayList<String>()
@@ -2045,6 +2188,365 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             }
         } finally {
             context.cleanup()
+        }
+    }
+
+    @Test
+    fun backupAndExportsMarkPendingSourceCheckAsIncompleteAndRestoreRecovers() {
+        val source = isolated()
+        val target = isolated()
+        try {
+            val base = 1_840_000_000_000L
+            addBand(source, "review-b1", base, 120.0)
+            PositionTrackStore(source).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(source).complete)
+            assertTrue(ActivityRepository.load(source).fromDatabase)
+            assertTrue(CirqaLocalLog(source).append("reading", mapOf("service" to 6, "bpm" to 71, "synthetic" to true)))
+            CirqaDatabase(source).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=250.0 WHERE device_id='review-b1' AND metric='activity_calories'"
+                )
+            }
+            val pending = ActivityRepository.load(source)
+            assertTrue(pending.sourceCheckPending)
+
+            val export = exportArchiveLines(source)
+            val exportState = export.single { it.optString("kind") == "state" }
+            assertEquals("PENDING", exportState.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, exportState.getString("error"))
+            assertTrue(exportState.isNull("signature"))
+            assertEquals(0, exportState.getInt("bands"))
+
+            val pendingBackup = backupBytes(source)
+            val backupActivity = zipLines(pendingBackup, ActivityBackup.ENTRY)
+            val backupState = backupActivity.single { it.optString("kind") == "state" }
+            assertEquals("PENDING", backupState.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, backupState.getString("error"))
+            assertEquals(0, backupState.getInt("bands"))
+            assertEquals(250.0, backupCanonicalValue(pendingBackup, "review-b1", "activity_calories") ?: Double.NaN, 0.0)
+
+            CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(pendingBackup)).use { DatabaseBackup.restore(target, it) }
+            val recovered = awaitLoadMatches(target, 20_000L, "restore pending backup") {
+                it.fromDatabase && !it.sourceCheckPending && !it.sourceCheckFailed &&
+                    it.entries.any { e -> e.band?.sourceDeviceId == "review-b1" && e.band.calories == 250.0 }
+            }
+            assertEquals(250.0, recovered.entries.first { it.band?.sourceDeviceId == "review-b1" }.band?.calories ?: Double.NaN, 0.0)
+            val freshExport = exportArchiveLines(target)
+            assertEquals("COMPLETE", freshExport.single { it.optString("kind") == "state" }.getString("status"))
+            val freshBackup = backupBytes(target)
+            assertEquals("COMPLETE", zipLines(freshBackup, ActivityBackup.ENTRY).single { it.optString("kind") == "state" }.getString("status"))
+            assertEquals(250.0, backupCanonicalValue(freshBackup, "review-b1", "activity_calories") ?: Double.NaN, 0.0)
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            source.cleanup()
+            target.cleanup()
+        }
+    }
+
+    @Test
+    fun failedBackgroundCheckAlsoMarksBackupIncompleteAndNextLoadRecovers() {
+        val context = isolated()
+        try {
+            val base = 1_841_000_000_000L
+            addBand(context, "review-b1-fail", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 72, "synthetic" to true)))
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=270.0 WHERE device_id='review-b1-fail' AND metric='activity_calories'"
+                )
+            }
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            context.failMainPathOnVerifier = true
+            assertTrue("background verifier must fail in injected path", waitPendingFlag(context, "failed", true, 8_000L))
+
+            val failedExport = exportArchiveLines(context)
+            val failedState = failedExport.single { it.optString("kind") == "state" }
+            assertEquals("PENDING", failedState.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, failedState.getString("error"))
+            val failedBackup = backupBytes(context)
+            val failedActivity = zipLines(failedBackup, ActivityBackup.ENTRY)
+            assertEquals("PENDING", failedActivity.single { it.optString("kind") == "state" }.getString("status"))
+            assertEquals(270.0, backupCanonicalValue(failedBackup, "review-b1-fail", "activity_calories") ?: Double.NaN, 0.0)
+
+            context.failMainPathOnVerifier = false
+            val recovered = awaitLoadMatches(context, 20_000L, "recover after failed background") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    it.entries.any { e -> e.band?.sourceDeviceId == "review-b1-fail" && e.band.calories == 270.0 }
+            }
+            assertEquals(270.0, recovered.entries.first { it.band?.sourceDeviceId == "review-b1-fail" }.band?.calories ?: Double.NaN, 0.0)
+            assertEquals("COMPLETE", exportArchiveLines(context).single { it.optString("kind") == "state" }.getString("status"))
+        } finally {
+            context.failMainPathOnVerifier = false
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun backupDuringConcurrentSourceChangeNeverClaimsCompleteMismatch() {
+        val context = isolated()
+        try {
+            val base = 1_842_000_000_000L
+            addBand(context, "review-b1-concurrent", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 73, "synthetic" to true)))
+
+            val stop = AtomicBoolean(false)
+            val failure = AtomicReference<Throwable?>()
+            val updater = Thread {
+                try {
+                    var value = 130.0
+                    while (!stop.get()) {
+                        CirqaDatabase(context).use { helper ->
+                            helper.writableDatabase.execSQL(
+                                "UPDATE observations SET value=? WHERE device_id='review-b1-concurrent' AND metric='activity_calories'",
+                                arrayOf<Any>(value)
+                            )
+                        }
+                        value = if (value >= 190.0) 130.0 else value + 10.0
+                        Thread.sleep(8)
+                    }
+                } catch (t: Throwable) { failure.set(t) }
+            }.apply { isDaemon = true; start() }
+            val statuses = ArrayList<String>()
+            repeat(3) {
+                val bytes = backupBytes(context)
+                val activity = zipLines(bytes, ActivityBackup.ENTRY)
+                val state = activity.single { it.optString("kind") == "state" }
+                val status = state.getString("status")
+                statuses += status
+                val sourceValue = backupCanonicalValue(bytes, "review-b1-concurrent", "activity_calories")
+                val band = activity.single { it.optString("kind") == "band" && it.optString("source_device") == "review-b1-concurrent" }
+                val bandValue = if (band.isNull("calories")) null else band.getDouble("calories")
+                if (status == "COMPLETE") {
+                    assertEquals("COMPLETE backup must match its own source snapshot",
+                        checkNotNull(sourceValue), checkNotNull(bandValue), 0.0)
+                } else {
+                    assertEquals("PENDING", status)
+                    assertTrue(state.getString("error") == ActivityMigration.BACKUP_SOURCE_CHECK_PENDING ||
+                        state.getString("error") == ActivityMigration.BACKUP_SOURCE_CHECK_FAILED)
+                    assertTrue(state.isNull("signature"))
+                }
+            }
+            stop.set(true)
+            updater.join(5_000L)
+            assertFalse("concurrent updater must finish", updater.isAlive)
+            assertTrue("concurrent updater failed: ${failure.get()}", failure.get() == null)
+            assertTrue("at least one snapshot must have been taken", statuses.isNotEmpty())
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun concurrentLoadDoesNotWaitForFullBackgroundHashAndStillConverges() {
+        val context = isolated()
+        val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        try {
+            val base = 1_843_000_000_000L
+            addBand(context, "review-p1", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            seedBulkObservations(context, 100_000, base + 10_000_000_000L)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            ActivityMigration.VerificationProbe.listener = { events += it }
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 74, "synthetic" to true)))
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL(
+                    "UPDATE observations SET value=140.0 WHERE device_id='review-p1' AND metric='activity_calories'"
+                )
+            }
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            addBand(context, "review-p1-trigger", base + 3_600_000L, 50.0)
+            val pending = ActivityRepository.load(context)
+            assertTrue(pending.sourceCheckPending)
+            assertTrue("background hash must start", waitPendingFlag(context, "inProgress", true, 10_000L))
+
+            val t0 = System.nanoTime()
+            val concurrent = ActivityRepository.load(context)
+            val loadMs = (System.nanoTime() - t0) / 1_000_000.0
+            assertTrue("concurrent load must stay pending while hash runs", concurrent.sourceCheckPending)
+            assertEquals("concurrent load must serve last verified value", 120.0, bandCalories(concurrent, "review-p1"))
+            assertTrue("load must not wait for full background hash (took ${loadMs}ms)", loadMs < 250.0)
+
+            val settled = awaitLoadMatches(context, 25_000L, "settle background hash") {
+                !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-p1") == 140.0 &&
+                    it.entries.any { e -> e.band?.sourceDeviceId == "review-p1-trigger" }
+            }
+            assertEquals(140.0, bandCalories(settled, "review-p1"))
+            val backgroundHashMs = events.filter { it.trigger == "background_recheck" && it.mainHashed }.sumOf { it.mainHashMs }.toDouble()
+            println("REVIEW_P1 loadDuringHashMs=${"%.3f".format(Locale.ROOT, loadMs)} backgroundHashMs=$backgroundHashMs " +
+                "loadsConcurrent=pending+lastVerified")
+            val export = exportArchiveLines(context)
+            assertEquals(140.0, export.single { it.optString("kind") == "band" && it.optString("source_device") == "review-p1" }.getDouble("calories"), 0.0)
+        } finally {
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun exportTrackPickerRunsCatalogOffMainThreadAndDropsStaleResultAfterDestroy() {
+        val originalLoader = ExportActivity.trackCatalogLoaderForTest
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val track = PositionSession(77L, 1_800_000_000_000L, 1_800_000_100_000L, null)
+        try {
+            ExportActivity.trackCatalogLoaderForTest = {
+                calls.incrementAndGet()
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                listOf(track to 2)
+            }
+            ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")
+                    assertNotNull(button)
+                    assertTrue(button!!.isEnabled)
+                    button.performClick()
+                }
+                assertTrue("catalog loader must start on worker", entered.await(5, TimeUnit.SECONDS))
+                val heartbeat = CountDownLatch(1)
+                Handler(Looper.getMainLooper()).post { heartbeat.countDown() }
+                assertTrue("main thread must stay responsive while catalog loads", heartbeat.await(1, TimeUnit.SECONDS))
+                scenario.onActivity { activity ->
+                    val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")!!
+                    assertFalse("button disabled while request runs", button.isEnabled)
+                    button.performClick()
+                }
+                Thread.sleep(100)
+                assertEquals("repeated click while loading must not start a second load", 1, calls.get())
+                release.countDown()
+                val deadline = System.currentTimeMillis() + 5_000L
+                var shown = false
+                while (System.currentTimeMillis() < deadline && !shown) {
+                    scenario.onActivity { activity -> shown = privateField(activity, "trackPickerDialog") != null }
+                    if (!shown) Thread.sleep(20)
+                }
+                assertTrue("dialog must appear after worker result", shown)
+                scenario.onActivity { activity ->
+                    val dialog = privateField(activity, "trackPickerDialog") as? android.app.AlertDialog
+                    assertNotNull(dialog)
+                    dialog!!.dismiss()
+                }
+                // Re-enable and click again after cancel: a fresh request is allowed.
+                scenario.onActivity { activity ->
+                    val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")!!
+                    assertTrue("button enabled after cancel/result", button.isEnabled)
+                    button.performClick()
+                }
+                val deadline2 = System.currentTimeMillis() + 5_000L
+                while (System.currentTimeMillis() < deadline2 && calls.get() < 2) Thread.sleep(20)
+                assertEquals("second click after cancel must start a new request", 2, calls.get())
+            }
+
+            // Lifecycle: destroy the activity while its loader is still blocked; late result must not touch it.
+            val entered2 = CountDownLatch(1)
+            val release2 = CountDownLatch(1)
+            ExportActivity.trackCatalogLoaderForTest = {
+                entered2.countDown()
+                release2.await(10, TimeUnit.SECONDS)
+                emptyList()
+            }
+            var oldActivity: ExportActivity? = null
+            val scenario2 = ActivityScenario.launch(ExportActivity::class.java)
+            scenario2.onActivity { activity ->
+                oldActivity = activity
+                findTag(activity.findViewById(android.R.id.content), "data_track_export")!!.performClick()
+            }
+            assertTrue(entered2.await(5, TimeUnit.SECONDS))
+            scenario2.close()
+            release2.countDown()
+            Thread.sleep(400)
+            assertNull("stale worker result must not open a dialog after destroy",
+                privateField(oldActivity!!, "trackPickerDialog"))
+        } finally {
+            ExportActivity.trackCatalogLoaderForTest = originalLoader
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun pendingAndFailedSourceChecksUseDedicatedStatusStringsAndNeverClaimFresh() {
+        val context = isolated()
+        try {
+            val base = 1_844_000_000_000L
+            addBand(context, "review-u1", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 75, "synthetic" to true)))
+            updateCalories(context, "review-u1", 250.0)
+            val pending = ActivityRepository.load(context)
+            assertTrue(pending.sourceCheckPending)
+            assertTrue(pending.migration.pending)
+            assertFalse(pending.migration.complete)
+            assertFalse(pending.sourceCheckFailed)
+            assertEquals(120.0, bandCalories(pending, "review-u1"))
+
+            val baseContext = ApplicationProvider.getApplicationContext<Context>()
+            for (tag in listOf("", "de", "es", "fr")) {
+                val config = android.content.res.Configuration(baseContext.resources.configuration)
+                config.setLocale(if (tag.isEmpty()) Locale.ENGLISH else Locale.forLanguageTag(tag))
+                val localized = baseContext.createConfigurationContext(config)
+                val pendingText = localized.getString(R.string.act_source_check_pending)
+                val failedText = localized.getString(R.string.act_source_check_failed)
+                val migrationText = localized.getString(R.string.act_db_migrating)
+                assertTrue(pendingText.isNotBlank() && failedText.isNotBlank())
+                assertNotEquals(migrationText, pendingText)
+                assertNotEquals(migrationText, failedText)
+                assertNotEquals(pendingText, failedText)
+                assertFalse("pending status must not claim index build/legacy data: $pendingText",
+                    pendingText.contains("index", ignoreCase = true) || pendingText.contains("índice", ignoreCase = true) ||
+                        pendingText.contains("legacy", ignoreCase = true) || pendingText.contains("bisherigen", ignoreCase = true))
+            }
+
+            val settled = awaitLoadMatches(context, 20_000L, "settle before corrupt source") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && bandCalories(it, "review-u1") == 250.0
+            }
+            assertEquals(250.0, bandCalories(settled, "review-u1"))
+            checkpointMain(context)
+            ActivityMigration.resetCachesForTest()
+            val mainFile = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+            val original = mainFile.readBytes()
+            listOf("-wal", "-shm", "-journal").forEach { File(mainFile.path + it).delete() }
+            mainFile.writeBytes("not a sqlite database".toByteArray(Charsets.UTF_8))
+            val failed = ActivityRepository.load(context)
+            assertTrue("archive remains readable on failed check", failed.fromDatabase)
+            assertTrue("failed check must be visible", failed.sourceCheckFailed)
+            assertTrue("failed check must not be complete", failed.migration.failed)
+            assertFalse(failed.sourceCheckPending)
+            assertEquals(250.0, bandCalories(failed, "review-u1"))
+            assertTrue(context.getString(R.string.act_source_check_failed).isNotBlank())
+
+            mainFile.writeBytes(original)
+            ActivityMigration.resetCachesForTest()
+            val recovered = awaitLoadMatches(context, 10_000L, "recover after corrupt source") {
+                !it.sourceCheckFailed && it.fromDatabase && bandCalories(it, "review-u1") == 250.0
+            }
+            assertEquals(250.0, bandCalories(recovered, "review-u1"))
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    private fun updateCalories(context: Context, device: String, value: Double) {
+        CirqaDatabase(context).use { helper ->
+            helper.writableDatabase.execSQL(
+                "UPDATE observations SET value=? WHERE device_id=? AND metric='activity_calories'",
+                arrayOf<Any>(value, device)
+            )
         }
     }
 }
