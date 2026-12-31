@@ -157,7 +157,7 @@ class BleCaptureOfflineStressTest {
         val single = BleCapture.snapshot(t0 + 10_002L)!!.events.single()
         assertEquals(0, single.size)
         assertEquals(BleSafetyPolicy.maximumDiagnosticBytes, single.payload!!.size)
-        assertTrue(single.payload!!.contentEquals(oversized.copyOfRange(0, BleSafetyPolicy.maximumDiagnosticBytes)))
+        assertTrue(single.payload.contentEquals(oversized.copyOfRange(0, BleSafetyPolicy.maximumDiagnosticBytes)))
         val jsonl = BleCapture.jsonLines(t0 + 10_002L)
         assertTrue(jsonl.contains("\"payloadHex\":\"01 02"))
         assertFalse(jsonl.contains(" (4096 Bytes)"))
