@@ -65,6 +65,19 @@ class LiveFirstLongRetryTest {
                 handle.contains("bleReservation = retainedReservation"))
         assertTrue("destroyed/stale retry paths release only a still-retained reservation",
             handle.contains("retainedReservation?.let(::releaseHistoryReservation)"))
+        assertTrue("logical generation is claimed after successful admission and before waits",
+            handle.contains("val gen = requestedGeneration ?: historyDownloadHeaderController.beginAttempt(1)"))
+        assertTrue("retry carries its logical generation explicitly",
+            handle.contains("logicalGeneration = gen") &&
+                Regex("logicalGeneration = gen").findAll(handle).count() >= 4)
+        assertTrue("stale logical retry is rejected before admission",
+            handle.contains("historyDownloadHeaderController.isCurrent(requestedGeneration)") &&
+                handle.contains("stale logical generation"))
+        assertTrue("stale admission wait and stale results are dropped without old callbacks",
+            handle.contains("stale before maintenance wait completed") &&
+                handle.contains("stale during owner wait") &&
+                handle.contains("fun deliverResult(message: String)") &&
+                handle.contains("if (historyDownloadHeaderController.isCurrent(gen)) onResult(message)"))
         assertNotNull(HistorySyncRetryPolicy.delayFor(
             "details=pull-rejected(result=3);pull-rejected(result=3);pull-rejected(result=3); " +
                 "Pull-Antwort nicht erfolgreich; 3 Ablehnungen in Folge, weitere Abrufe gestoppt. files=[successful=0,notSuccessful=3]",
