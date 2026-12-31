@@ -247,6 +247,7 @@ class RecorderWritePhaseDiagnosticsTest {
         assertTrue(report.contains("ausgeschöpfte Tasks=1"))
     }
 
+    @Suppress("DEPRECATION")
     @Test fun taskDiagnosticsOverheadStaysBoundedInCpuAndAllocation() {
         val tracker = RecorderWritePhaseTracker(
             nanoTime = { System.nanoTime() },
