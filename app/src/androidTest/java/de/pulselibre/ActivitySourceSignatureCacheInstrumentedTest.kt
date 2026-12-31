@@ -2525,13 +2525,335 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
+    fun checkpointMetadataChangeStaysFastPendingAndConvergesWithoutSyncHash() {
+        val context = isolated()
+        val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        try {
+            val base = 1_846_000_000_000L
+            addBand(context, "review-checkpoint", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            seedBulkObservations(context, 100_000, base + 10_000_000_000L)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 77, "synthetic" to true)))
+            val pending = ActivityRepository.load(context)
+            assertTrue(pending.sourceCheckPending)
+
+            // A checkpoint rewrites WAL pages into the main DB file without changing SQLite data_version.
+            val helper = CirqaDatabase(context)
+            var afterCheckpoint: de.pulselibre.activities.ActivityLoadResult? = null
+            var loadMs = Double.NaN
+            try {
+                helper.ensureHistoricalStoreCopied()
+                helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(PASSIVE)", null).use { it.moveToFirst() }
+                ActivityMigration.VerificationProbe.listener = { events += it }
+                val t0 = System.nanoTime()
+                afterCheckpoint = ActivityRepository.load(context)
+                loadMs = (System.nanoTime() - t0) / 1_000_000.0
+            } finally {
+                helper.close()
+            }
+            val checkpointLoaded = checkNotNull(afterCheckpoint)
+            assertTrue("checkpoint load must not run a synchronous hash; took ${loadMs}ms, events=${events.map { it.trigger }}",
+                loadMs < 250.0)
+            assertTrue("checkpoint metadata change must stay visibly pending until re-verified", checkpointLoaded.sourceCheckPending)
+            assertEquals("pending display must keep last verified archive", 120.0, bandCalories(checkpointLoaded, "review-checkpoint"), 0.0)
+            assertFalse("checkpoint metadata change must be verified in background, not synchronously on load",
+                events.any { it.trigger == "sync_source_changed" && it.mainHashed })
+
+            addBand(context, "review-checkpoint-late", base + 3_600_000L, 140.0)
+            val settled = awaitLoadMatches(context, 25_000L, "checkpoint convergence") {
+                !it.sourceCheckPending && it.fromDatabase &&
+                    it.entries.any { e -> e.band?.sourceDeviceId == "review-checkpoint-late" && e.band.calories == 140.0 }
+            }
+            assertEquals(120.0, bandCalories(settled, "review-checkpoint"), 0.0)
+            assertTrue("background verification must eventually hash the checkpointed source",
+                events.any { it.mainHashed && it.trigger != "sync_source_changed" })
+            println("REVIEW_SYNC_LOAD checkpointLoadMs=${"%.3f".format(Locale.ROOT, loadMs)} " +
+                "pendingAfter=${checkpointLoaded.sourceCheckPending} syncTrigger=${events.any { it.trigger == "sync_source_changed" && it.mainHashed }}")
+        } finally {
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun activitiesViewRefreshKeepsMainLooperResponsiveDuringSyncSourceHash() {
+        val context = isolated()
+        val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        try {
+            val base = 1_847_000_000_000L
+            addBand(context, "review-ui-hash", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            seedBulkObservations(context, 100_000, base + 10_000_000_000L)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            updateCalories(context, "review-ui-hash", 160.0)
+            ActivityMigration.VerificationProbe.listener = { events += it }
+
+            val heartbeat = CountDownLatch(1)
+            val heartbeatNs = AtomicLong(0L)
+            val startNs = AtomicLong(0L)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = de.pulselibre.activities.ActivitiesView(context)
+                startNs.set(System.nanoTime())
+                view.refresh()
+                Handler(Looper.getMainLooper()).post {
+                    heartbeatNs.set(System.nanoTime())
+                    heartbeat.countDown()
+                }
+            }
+            assertTrue("main loop must deliver heartbeat while ActivitiesView refresh runs", heartbeat.await(2, TimeUnit.SECONDS))
+            val heartbeatMs = (heartbeatNs.get() - startNs.get()) / 1_000_000.0
+            assertTrue("ActivitiesView.refresh must not run the exact source hash on the UI thread (heartbeat=${heartbeatMs}ms)",
+                heartbeatMs < 250.0)
+
+            val deadline = System.currentTimeMillis() + 15_000L
+            var syncHash: ActivityMigration.VerificationEvent? = null
+            while (System.currentTimeMillis() < deadline && syncHash == null) {
+                syncHash = events.firstOrNull { it.trigger == "sync_source_changed" && it.mainHashed }
+                if (syncHash == null) Thread.sleep(20)
+            }
+            assertNotNull("ActivitiesView background load must perform the synchronous source hash off-main", syncHash)
+            assertTrue("source hash should be substantial for 100k rows; was ${syncHash!!.mainHashMs}ms", syncHash!!.mainHashMs >= 50L)
+            assertTrue("heartbeat must be delivered before the long source hash finishes", heartbeatMs < syncHash!!.mainHashMs.toDouble())
+            val loaded = awaitLoadMatches(context, 10_000L, "ActivitiesView hash result") {
+                !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-ui-hash") == 160.0
+            }
+            assertEquals(160.0, bandCalories(loaded, "review-ui-hash"), 0.0)
+            println("REVIEW_UI_SYNC_HASH mainHeartbeatMs=${"%.3f".format(Locale.ROOT, heartbeatMs)} " +
+                "syncHashMs=${syncHash!!.mainHashMs} source=ActivitiesView.refresh")
+        } finally {
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
+    fun archiveMigrationDuringBackupEmitsPendingMarkerAndRestoreRecoversSnapshot() {
+        val source = isolated()
+        val target = isolated()
+        try {
+            val base = 1_848_000_000_000L
+            addBand(source, "review-backup-mid", base, 120.0)
+            PositionTrackStore(source).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(source).complete)
+            assertTrue(ActivityRepository.load(source).fromDatabase)
+
+            DatabaseBackup.beforeActivityBackupForTest = {
+                updateCalories(source, "review-backup-mid", 250.0)
+                ActivityMigration.resetCachesForTest()
+                assertTrue("concurrent archive migration during backup must complete", ActivityMigration.migrateAll(source).complete)
+            }
+            val pendingBackup = try { backupBytes(source) } finally { DatabaseBackup.beforeActivityBackupForTest = null }
+            val activity = zipLines(pendingBackup, ActivityBackup.ENTRY)
+            val state = activity.single { it.optString("kind") == "state" }
+            assertEquals("archive changed after the backup snapshot must not be marked COMPLETE", "PENDING", state.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, state.getString("error"))
+            assertTrue(state.isNull("signature"))
+            assertEquals(0, state.getInt("bands"))
+            val validated = ActivityBackup.validateAll(activity.map { it.toString() })
+            assertEquals("PENDING", validated.single { it.optString("kind") == "state" }.getString("status"))
+            assertEquals("backup main snapshot keeps its own pre-change source value",
+                120.0, backupCanonicalValue(pendingBackup, "review-backup-mid", "activity_calories") ?: Double.NaN, 0.0)
+
+            CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(pendingBackup)).use { DatabaseBackup.restore(target, it) }
+            val recovered = awaitLoadMatches(target, 20_000L, "restore post-snapshot archive migration") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-backup-mid") == 120.0
+            }
+            assertEquals("restored archive must converge to the backup main snapshot value",
+                120.0, bandCalories(recovered, "review-backup-mid"), 0.0)
+        } finally {
+            DatabaseBackup.beforeActivityBackupForTest = null
+            ActivityMigration.resetCachesForTest()
+            source.cleanup()
+            target.cleanup()
+        }
+    }
+
+    @Test
+    fun failedSnapshotSignatureDuringBackupEmitsFailedMarkerAndRestoreRecovers() {
+        val source = isolated()
+        val target = isolated()
+        try {
+            val base = 1_849_000_000_000L
+            addBand(source, "review-backup-signature-fail", base, 120.0)
+            PositionTrackStore(source).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(source).complete)
+            assertTrue(ActivityRepository.load(source).fromDatabase)
+
+            DatabaseBackup.beforeSourceSignatureForTest = {
+                throw IllegalStateException("injected snapshot signature failure")
+            }
+            val failedBackup = try { backupBytes(source) } finally { DatabaseBackup.beforeSourceSignatureForTest = null }
+            val activity = zipLines(failedBackup, ActivityBackup.ENTRY)
+            val state = activity.single { it.optString("kind") == "state" }
+            assertEquals("PENDING", state.getString("status"))
+            assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, state.getString("error"))
+            assertTrue(state.isNull("signature"))
+            assertEquals(0, state.getInt("bands"))
+            ActivityBackup.validateAll(activity.map { it.toString() })
+            assertEquals(120.0, backupCanonicalValue(failedBackup, "review-backup-signature-fail", "activity_calories") ?: Double.NaN, 0.0)
+
+            CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(failedBackup)).use { DatabaseBackup.restore(target, it) }
+            val recovered = awaitLoadMatches(target, 20_000L, "restore failed-signature backup") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-backup-signature-fail") == 120.0
+            }
+            assertEquals(120.0, bandCalories(recovered, "review-backup-signature-fail"), 0.0)
+        } finally {
+            DatabaseBackup.beforeSourceSignatureForTest = null
+            ActivityMigration.resetCachesForTest()
+            source.cleanup()
+            target.cleanup()
+        }
+    }
+
+    @Test
+    fun trackChangeAfterTrackSnapshotDoesNotLeakIntoBackupAndRestore() {
+        val source = isolated()
+        val target = isolated()
+        try {
+            val base = 1_850_000_000_000L
+            addBand(source, "review-split-snapshots", base, 120.0)
+            val trackId = addTrack(source, base + 10_000L, base + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(source).complete)
+            assertTrue(ActivityRepository.load(source).fromDatabase)
+
+            var mutated = false
+            DatabaseBackup.afterTrackSnapshotForTest = {
+                if (!mutated) {
+                    mutated = true
+                    SQLiteDatabase.openDatabase(source.getDatabasePath(PositionTrackStore.NAME).path,
+                        null, SQLiteDatabase.OPEN_READWRITE).use { w ->
+                        w.execSQL("UPDATE points SET lat=49.5 WHERE session_id=? AND time_ms=?",
+                            arrayOf<Any>(trackId, base + 10_000L))
+                    }
+                }
+            }
+            val backup = try { backupBytes(source) } finally { DatabaseBackup.afterTrackSnapshotForTest = null }
+            assertTrue("track snapshot hook must run", mutated)
+            val state = zipLines(backup, ActivityBackup.ENTRY).single { it.optString("kind") == "state" }
+            assertEquals("backup stays COMPLETE for its own main/track snapshots", "COMPLETE", state.getString("status"))
+            val backupPoint = zipLines(backup, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY)
+                .single { it.optString("kind") == "point" && it.getLong("session") == trackId && it.getLong("t") == base + 10_000L }
+            assertEquals("backup must contain the track snapshot taken before the live mutation",
+                48.0, backupPoint.getDouble("lat"), 0.00001)
+
+            CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
+            DatabaseBackup.prepareRestore(target, ByteArrayInputStream(backup)).use { DatabaseBackup.restore(target, it) }
+            val restored = awaitLoadMatches(target, 20_000L, "restore split snapshot backup") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase && it.entries.any { e -> e.track?.id == trackId }
+            }
+            assertEquals("restored track must use the backup track snapshot",
+                48.0, trackPoint(restored, trackId).latitude, 0.00001)
+            assertEquals(120.0, bandCalories(restored, "review-split-snapshots"), 0.0)
+
+            val live = awaitLoadMatches(source, 20_000L, "live source converges to mutated track") {
+                !it.sourceCheckPending && it.fromDatabase && it.entries.any { e -> e.track?.id == trackId } &&
+                    trackPoint(it, trackId).latitude == 49.5
+            }
+            assertEquals(49.5, trackPoint(live, trackId).latitude, 0.00001)
+        } finally {
+            DatabaseBackup.afterTrackSnapshotForTest = null
+            ActivityMigration.resetCachesForTest()
+            source.cleanup()
+            target.cleanup()
+        }
+    }
+
+    @Test
+    fun failedRestoreAndProcessAbortKeepPreviousValuesThenRecover() {
+        val context = isolated()
+        try {
+            val base = 1_851_000_000_000L
+            addBand(context, "review-failed-restore", base, 120.0)
+            val trackId = addTrack(context, base + 10_000L, base + 1_000_000L, points = 4)
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            val backup120 = backupBytes(context)
+
+            updateCalories(context, "review-failed-restore", 250.0)
+            SQLiteDatabase.openDatabase(context.getDatabasePath(PositionTrackStore.NAME).path,
+                null, SQLiteDatabase.OPEN_READWRITE).use { w ->
+                w.execSQL("UPDATE points SET lat=48.5 WHERE session_id=? AND time_ms=?",
+                    arrayOf<Any>(trackId, base + 10_000L))
+            }
+            val current250 = awaitLoadMatches(context, 20_000L, "move live source before failed restore") {
+                !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-failed-restore") == 250.0 &&
+                    trackPoint(it, trackId).latitude == 48.5
+            }
+            assertEquals(250.0, sourceValue(context, "review-failed-restore", "activity_calories") ?: Double.NaN, 0.0)
+
+            // Failure after the main DB phase must roll back every store and keep the previous live values.
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup120)).use { plan ->
+                var failed = false
+                try {
+                    DatabaseBackup.restoreWithInjectedFailure(context, plan, DatabaseBackup.RestorePhase.DATABASE)
+                } catch (_: IllegalStateException) { failed = true }
+                assertTrue("injected restore failure must be reported", failed)
+            }
+            assertEquals("source value after failed restore must equal value before",
+                250.0, sourceValue(context, "review-failed-restore", "activity_calories") ?: Double.NaN, 0.0)
+            val afterFailure = ActivityRepository.load(context)
+            assertTrue(afterFailure.fromDatabase)
+            assertEquals("archive value after failed restore must equal value before",
+                250.0, bandCalories(afterFailure, "review-failed-restore"), 0.0)
+            assertEquals("track value after failed restore must equal value before",
+                48.5, trackPoint(afterFailure, trackId).latitude, 0.00001)
+
+            // Simulated process abort leaves the restore journal pending; startup recovery restores the same before-image.
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup120)).use { plan ->
+                var aborted = false
+                try {
+                    DatabaseBackup.restoreWithInjectedFailure(context, plan, DatabaseBackup.RestorePhase.DATABASE,
+                        simulateProcessAbort = true)
+                } catch (_: DatabaseBackup.SimulatedRestoreProcessAbort) { aborted = true }
+                assertTrue("simulated restore process abort must be reported", aborted)
+            }
+            DatabaseBackup.recoverPendingRestore(context)
+            assertEquals("source value after interrupted restore recovery must equal value before",
+                250.0, sourceValue(context, "review-failed-restore", "activity_calories") ?: Double.NaN, 0.0)
+            val afterAbortRecovery = ActivityRepository.load(context)
+            assertTrue(afterAbortRecovery.fromDatabase)
+            assertEquals(250.0, bandCalories(afterAbortRecovery, "review-failed-restore"), 0.0)
+            assertEquals(48.5, trackPoint(afterAbortRecovery, trackId).latitude, 0.00001)
+
+            // A correct restore afterwards still converges to the backup values.
+            DatabaseBackup.prepareRestore(context, ByteArrayInputStream(backup120)).use { plan ->
+                DatabaseBackup.restore(context, plan)
+            }
+            val restored = awaitLoadMatches(context, 20_000L, "restore old values after failure") {
+                !it.sourceCheckPending && !it.sourceCheckFailed && it.fromDatabase &&
+                    bandCalories(it, "review-failed-restore") == 120.0 && trackPoint(it, trackId).latitude == 48.0
+            }
+            assertEquals(120.0, bandCalories(restored, "review-failed-restore"), 0.0)
+            assertEquals(48.0, trackPoint(restored, trackId).latitude, 0.00001)
+        } finally {
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
     fun exportTrackPickerShowsLoadErrorDistinctFromEmptyTrackList() {
         val originalLoader = ExportActivity.trackCatalogLoaderForTest
-        val failLoad = AtomicBoolean(true)
+        val mode = AtomicInteger(0) // 0 = load failure, 1 = genuinely empty, 2 = one synthetic track
+        val syntheticTrack = PositionSession(77L, 1_800_000_000_000L, 1_800_000_100_000L, "synthetic-export")
         try {
             ExportActivity.trackCatalogLoaderForTest = {
-                if (failLoad.get()) throw IllegalStateException("injected track catalog load failure")
-                emptyList()
+                when (mode.get()) {
+                    0 -> throw IllegalStateException("injected track catalog load failure")
+                    1 -> emptyList()
+                    else -> listOf(syntheticTrack to 2)
+                }
             }
             ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
                 fun clickExport() {
@@ -2574,8 +2896,22 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     assertTrue("button must be re-enabled after load error", button.isEnabled)
                 }
 
+                // Rotation must drop late/stale state; a fresh activity starts enabled with no error/dialog.
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val status = findTag(activity.findViewById(android.R.id.content), "track_picker_status")
+                        as? android.widget.TextView
+                    assertNotNull("track picker status view must exist after recreation", status)
+                    val recreatedStatus = status!!
+                    assertFalse("recreated activity must not keep a stale error",
+                        recreatedStatus.visibility == View.VISIBLE && recreatedStatus.text.isNotEmpty())
+                    assertNull("recreated activity must not keep a stale dialog", privateField(activity, "trackPickerDialog"))
+                    val button = findTag(activity.findViewById(android.R.id.content), "data_track_export") as View
+                    assertTrue("button must be enabled after recreation", button.isEnabled)
+                }
+
                 // The same UI must still distinguish a genuinely empty track list from a load failure.
-                failLoad.set(false)
+                mode.set(1)
                 clickExport()
                 val (emptyVisible, emptyText) = awaitStatus()
                 scenario.onActivity { activity ->
@@ -2586,9 +2922,79 @@ class ActivitySourceSignatureCacheInstrumentedTest {
                     assertTrue("empty-list message must be visible", emptyVisible)
                     assertNull("empty list must not open the track picker", privateField(activity, "trackPickerDialog"))
                 }
+
+                // Successful retry after an earlier failure opens the picker with the synthetic track and clears the error.
+                mode.set(2)
+                clickExport()
+                val deadline = System.currentTimeMillis() + 5_000L
+                var successDialog: android.app.Dialog? = null
+                while (System.currentTimeMillis() < deadline && successDialog == null) {
+                    scenario.onActivity { activity ->
+                        successDialog = privateField(activity, "trackPickerDialog") as? android.app.Dialog
+                    }
+                    if (successDialog == null) Thread.sleep(20)
+                }
+                scenario.onActivity { activity ->
+                    assertNotNull("successful retry after load error must open the picker", successDialog)
+                    val status = findTag(activity.findViewById(android.R.id.content), "track_picker_status")
+                        as? android.widget.TextView
+                    assertNotNull(status)
+                    val retryStatus = status!!
+                    assertFalse("successful retry must clear the status message",
+                        retryStatus.visibility == View.VISIBLE && retryStatus.text.isNotEmpty())
+                    successDialog!!.dismiss()
+                }
             }
         } finally {
             ExportActivity.trackCatalogLoaderForTest = originalLoader
+        }
+    }
+
+    @Test
+    fun exportTrackPickerWritesSyntheticTrackGeoJsonOffMainThread() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val base = 1_852_000_000_000L
+        val store = PositionTrackStore(app)
+        val trackId = store.startSession(base, "synthetic-export-ui")
+        repeat(3) { i ->
+            store.add(trackId, PositionPoint(base + i * 1_000L, 48.2 + i * 0.001, 11.6 + i * 0.001,
+                4f, "gps", 500.0, 1.4f, 90f))
+        }
+        store.endSession(trackId, base + 2_000L)
+        store.close()
+        val shareDir = File(app.cacheDir, "activity_share").apply { mkdirs() }
+        val out = File(shareDir, "synthetic_export_${trackId}_${System.nanoTime()}.geojson")
+        try {
+            ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".share", out)
+                    activity.javaClass.getDeclaredField("selectedTrackId").apply {
+                        isAccessible = true
+                        set(activity, trackId)
+                    }
+                    val write = activity.javaClass.getDeclaredMethod("writePositionTrack", android.net.Uri::class.java)
+                    write.isAccessible = true
+                    write.invoke(activity, uri)
+                }
+                val deadline = System.currentTimeMillis() + 10_000L
+                while (System.currentTimeMillis() < deadline && (!out.isFile || out.length() == 0L)) {
+                    Thread.sleep(25)
+                }
+                assertTrue("synthetic track export must write a non-empty GeoJSON file", out.isFile && out.length() > 0L)
+                val json = out.readText(Charsets.UTF_8)
+                assertTrue("GeoJSON FeatureCollection expected", json.contains("\"type\":\"FeatureCollection\""))
+                assertTrue("export must identify the synthetic session", json.contains("\"sessionId\":$trackId"))
+                assertTrue("export must contain all synthetic points", json.contains("\"points\":3"))
+                assertTrue("export must carry the synthetic label", json.contains("synthetic-export-ui"))
+                assertTrue("export must include a LineString geometry", json.contains("\"type\":\"LineString\""))
+            }
+        } finally {
+            try {
+                val loaded = ActivityRepository.load(app)
+                loaded.entries.firstOrNull { it.track?.id == trackId }?.let { ActivityRepository.delete(app, it) }
+            } catch (_: Exception) { }
+            PositionTrackStore(app).use { it.deleteSession(trackId) }
+            out.delete()
         }
     }
 
@@ -2738,6 +3144,13 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             context.cleanup()
         }
     }
+
+    private fun sourceValue(context: Context, device: String, metric: String): Double? =
+        CirqaDatabase(context).use { helper ->
+            helper.readableDatabase.rawQuery(
+                "SELECT value FROM observations WHERE device_id=? AND metric=?", arrayOf(device, metric)
+            ).use { c -> if (c.moveToFirst()) c.getDouble(0) else null }
+        }
 
     private fun updateCalories(context: Context, device: String, value: Double) {
         CirqaDatabase(context).use { helper ->

@@ -596,6 +596,8 @@ internal object ActivityMigration {
             val connection: SQLiteDatabase,
             val generation: Long,
             var version: Long,
+            /** Distinguishes SQLite checkpoint metadata changes from a normal commit without changing generation. */
+            var metadataEpoch: Long = 0L,
         )
         private val entries = LinkedHashMap<String, Entry>(4, 0.75f, true)
         private var nextGeneration = 0L
@@ -609,8 +611,13 @@ internal object ActivityMigration {
                 }
             } catch (_: Exception) { -1L }
 
+        private fun token(entry: Entry): String =
+            if (entry.metadataEpoch == 0L) "${entry.generation}:${entry.version}"
+            else "${entry.generation}:${entry.version}:${entry.metadataEpoch}"
+
         fun snapshot(file: File): Snapshot {
             val path = file.absolutePath
+            val walPresentAtStart = File(path + "-wal").isFile
             if (!file.isFile) {
                 drop(path)
                 return Snapshot(true, null, "absent")
@@ -648,18 +655,30 @@ internal object ActivityMigration {
                         entry.fileModified != fileModified ||
                         entry.contentToken != contentToken
                     if (metadataChanged && version == entry.version) {
-                        // Same inode, changed bytes, but SQLite did not observe a commit: external in-place overwrite.
+                        if (walPresentAtStart) {
+                            // A SQLite checkpoint can rewrite the main file while data_version stays unchanged.
+                            // Keep the connection/generation, but rotate the metadata epoch so caches never treat
+                            // the changed metadata as verified without a previous exact hash.
+                            entry.fileSize = fileSize
+                            entry.fileModified = fileModified
+                            entry.contentToken = contentToken
+                            entry.metadataEpoch++
+                            return Snapshot(true, entry.connection, token(entry))
+                        }
+                        // Same inode, changed bytes, no WAL, and SQLite did not observe a commit:
+                        // external in-place overwrite (or replacement) must reopen at a new generation.
                         drop(path)
                         entry = null
                     } else {
-                        // A SQLite commit/checkpoint may change the main file metadata/content while the existing
+                        // A SQLite commit may change the main file metadata/content while the existing
                         // read-only connection and generation stay valid; keep the generation stable so the cached
                         // source hash is not invalidated just because WAL pages were checkpointed.
                         entry.fileSize = fileSize
                         entry.fileModified = fileModified
                         entry.contentToken = contentToken
+                        if (version != entry.version) entry.metadataEpoch = 0L
                         entry.version = version
-                        return Snapshot(true, entry.connection, "${entry.generation}:$version")
+                        return Snapshot(true, entry.connection, token(entry))
                     }
                 }
             }
@@ -681,7 +700,7 @@ internal object ActivityMigration {
             entry = Entry(fileKey, fileSize, fileModified, contentToken, connection, ++nextGeneration, version)
             entries[path] = entry
             trim()
-            return Snapshot(true, entry.connection, "${entry.generation}:$version")
+            return Snapshot(true, entry.connection, token(entry))
         }
 
         private fun contentToken(path: String, size: Long): Long {
@@ -932,7 +951,8 @@ internal object ActivityMigration {
     } catch (_: Exception) { null }
 
     private fun tokenGeneration(token: String): Long? = token.substringBefore(':').toLongOrNull()
-    private fun tokenVersion(token: String): Long? = token.substringAfter(':').toLongOrNull()
+    private fun tokenVersion(token: String): Long? =
+        token.substringAfter(':').substringBefore(':').toLongOrNull()
 
     private fun hashMainFresh(main: File, trigger: String): MainHashResult {
         if (!main.isFile) {
@@ -1115,6 +1135,7 @@ internal object ActivityMigration {
         var migratingCheck = false
         var migratingSignature: String? = null
         var candidate: PendingCandidate? = null
+        var metadataOnlyRecheck = false
         synchronized(stateLock) {
             val mainSnapshot = sourceMonitor.snapshot(main)
             val trackSnapshot = sourceMonitor.snapshot(track)
@@ -1136,6 +1157,10 @@ internal object ActivityMigration {
                 } else {
                     val sameGeneration = tokenGeneration(mainSnapshot.token) != null &&
                         tokenGeneration(mainSnapshot.token) == tokenGeneration(cached.mainToken)
+                    val metadataOnly = sameGeneration &&
+                        tokenVersion(mainSnapshot.token) != null &&
+                        tokenVersion(mainSnapshot.token) == tokenVersion(cached.mainToken) &&
+                        mainSnapshot.token != cached.mainToken
                     if (sameGeneration && mainSnapshot.connection != null) {
                         val generation = tokenGeneration(mainSnapshot.token)!!
                         val probe = try {
@@ -1149,7 +1174,8 @@ internal object ActivityMigration {
                         if (probe != null && probe.token != cached.mainToken &&
                             cached.mainEventsMaxId >= 0L &&
                             probe.schemaVersion == cached.mainSchemaVersion &&
-                            (liveHistory || liveAdvanced)) {
+                            (liveHistory || liveAdvanced || metadataOnly)) {
+                            metadataOnlyRecheck = metadataOnly
                             candidate = PendingCandidate(cached, probe, cacheKey)
                         } else {
                             exactTrigger = "sync_source_changed"
@@ -1181,7 +1207,7 @@ internal object ActivityMigration {
             val markerChanged = pendingCandidate.probe.obsMaxRowId != pendingCandidate.cached.mainObsMaxRowId ||
                 pendingCandidate.probe.provMaxRowId != pendingCandidate.cached.mainProvMaxRowId
             val liveAdvanced = pendingCandidate.probe.eventsMaxId > pendingCandidate.cached.mainEventsMaxId
-            val immediate = markerChanged || !liveAdvanced
+            val immediate = markerChanged || !liveAdvanced || metadataOnlyRecheck
             val pendingState = synchronized(pendingLock) {
                 val existing = pendingVerifications[pendingCandidate.cacheKey]
                 if (existing?.failed == true) {

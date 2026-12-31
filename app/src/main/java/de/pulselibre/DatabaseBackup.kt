@@ -169,6 +169,11 @@ class PreparedDatabaseRestore internal constructor(
 
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
+    /** Test-only synchronization points for snapshot/lifecycle fault injection; null in production. */
+    @Volatile internal var afterTrackSnapshotForTest: (() -> Unit)? = null
+    @Volatile internal var beforeSourceSignatureForTest: (() -> Unit)? = null
+    @Volatile internal var beforeActivityBackupForTest: (() -> Unit)? = null
+
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
     private val coreJsonLinesCodec = de.pulselibre.backup.BackupCoreJsonLinesCodec()
     private val deviceMetadataCodec = de.pulselibre.backup.BackupDeviceMetadataCodec()
@@ -827,6 +832,7 @@ object DatabaseBackup {
         var avatarBytes = 0L
         val trackSnapshot = openTrackSnapshot(context)
         try {
+        afterTrackSnapshotForTest?.invoke()
         ZipOutputStream(BufferedOutputStream(FileOutputStream(target))).use { zip ->
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
@@ -834,6 +840,7 @@ object DatabaseBackup {
                 database.readStoredSnapshot { db ->
                     progress.update(BackupProgress.Phase.WRITE, 0, entriesTotal)
                     val backupSourceSignature = try {
+                        beforeSourceSignatureForTest?.invoke()
                         ActivityMigration.sourceSignatureForBackup(db, trackSnapshot.db)
                     } catch (_: Exception) { null }
                     val events = writeJsonLines(zip, EVENTS_ENTRY) { emit ->
@@ -1308,6 +1315,7 @@ object DatabaseBackup {
                     val rollups = writeJsonLines(zip, RollupBackup.ENTRY) { emit -> RollupBackup.export(db, emit) }
                     metadata.put(RollupBackup.ENTRY, entryMetadata(rollups))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    beforeActivityBackupForTest?.invoke()
                     val activityDatabase = writeJsonLines(zip, de.pulselibre.activities.ActivityBackup.ENTRY) { emit ->
                         de.pulselibre.activities.ActivityBackup.export(context, backupSourceSignature, emit)
                     }
