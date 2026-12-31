@@ -1835,8 +1835,15 @@ class MainActivity : AppCompatActivity() {
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); requestStreakSummaryRefresh(force = true); syncPositionTrackWithBand() } }
             val delay = HistorySyncRetryPolicy.delayFor(message, attempt)
-            // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
-            val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS
+            // A quick retry (8 s) keeps the recording paused and the BLE reservation; before a long wait
+            // or at the end it runs again. Long waits release the reservation so live can reconnect and
+            // re-enter normal History admission when the retry becomes due.
+            val keepPaused = HistorySyncRetryPolicy.keepsPausedAndReservation(delay)
+            val retainedReservation = if (keepPaused) acceptedReservation else null
+            if (delay != null && !keepPaused) {
+                releaseHistoryReservation(acceptedReservation)
+                syncLog("retry reservation released for long wait delayMs=$delay")
+            }
             syncLog("retry delayMs=$delay keepPaused=$keepPaused")
             if (!keepPaused) runOnUiThread { resumeRecordingAfterHistoryTransport(recordingWasPaused = paused) }
             if (delay != null) {
@@ -1856,14 +1863,14 @@ class MainActivity : AppCompatActivity() {
                     pausedRetryPending = false
                     when {
                         destroyed -> {
-                            releaseHistoryReservation(acceptedReservation)
+                            retainedReservation?.let(::releaseHistoryReservation)
                             onResult(message)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         !historyDownloadHeaderController.isCurrent(gen) -> {
                             // #803/8: another download started meanwhile and owns the band and the probe
                             syncLog("retry dropped: newer download")
-                            releaseHistoryReservation(acceptedReservation)
+                            retainedReservation?.let(::releaseHistoryReservation)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         HistorySyncRetryPolicy.waitForForeground(activityInForeground, paused && keepPaused) -> {
@@ -1873,16 +1880,16 @@ class MainActivity : AppCompatActivity() {
                                 if (historyDownloadHeaderController.isCurrent(gen))
                                     runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                                         recordingPaused = false, maintenanceWasBusy = maintenanceWasBusy,
-                                        bleReservation = acceptedReservation, onResult = onResult)
+                                        bleReservation = retainedReservation, onResult = onResult)
                                 else {
-                                    releaseHistoryReservation(acceptedReservation)
+                                    retainedReservation?.let(::releaseHistoryReservation)
                                     syncLog("retry dropped: newer download")
                                 }
                             }
                         }
                         else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                             recordingPaused = paused && keepPaused, maintenanceWasBusy = maintenanceWasBusy,
-                            bleReservation = acceptedReservation, onResult = onResult)
+                            bleReservation = retainedReservation, onResult = onResult)
                     }
                 }, delay)
             } else {
