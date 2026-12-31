@@ -2656,7 +2656,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_PENDING, state.getString("error"))
             assertTrue(state.isNull("signature"))
             assertEquals(0, state.getInt("bands"))
-            val validated = ActivityBackup.validateAll(activity.map { it.toString() })
+            val validated = ActivityBackup.validateAll(activity.map { it.toString() }.asSequence())
             assertEquals("PENDING", validated.single { it.optString("kind") == "state" }.getString("status"))
             assertEquals("backup main snapshot keeps its own pre-change source value",
                 120.0, backupCanonicalValue(pendingBackup, "review-backup-mid", "activity_calories") ?: Double.NaN, 0.0)
@@ -2698,7 +2698,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertEquals(ActivityMigration.BACKUP_SOURCE_CHECK_FAILED, state.getString("error"))
             assertTrue(state.isNull("signature"))
             assertEquals(0, state.getInt("bands"))
-            ActivityBackup.validateAll(activity.map { it.toString() })
+            ActivityBackup.validateAll(activity.map { it.toString() }.asSequence())
             assertEquals(120.0, backupCanonicalValue(failedBackup, "review-backup-signature-fail", "activity_calories") ?: Double.NaN, 0.0)
 
             CirqaDatabase(target).use { it.ensureHistoricalStoreCopied() }
