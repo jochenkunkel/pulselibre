@@ -203,6 +203,7 @@
     <string name="main_hist_running">Historischer Download läuft …</string>
     <string name="main_hist_waiting_for_transport">Historischer Download angenommen; wartet auf Bluetooth.</string>
     <string name="main_hist_waiting_for_database">Historischer Download angenommen; wartet auf lokale Datenbank-Wartung.</string>
+    <string name="main_hist_already_requested">Ein historischer Download wurde bereits angefordert oder läuft.</string>
     <string name="main_rec_off">Aufzeichnung aus</string>
     <string name="main_rec_on">Aufzeichnung läuft</string>
     <string name="main_rec_stopping">CIRQA-Sammlung wird beendet …</string>

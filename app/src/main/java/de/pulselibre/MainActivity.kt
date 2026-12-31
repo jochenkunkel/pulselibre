@@ -1745,7 +1745,10 @@ class MainActivity : AppCompatActivity() {
         )
         if (acceptedReservation == null) {
             if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-            onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-job-already-reserved")
+            // A history request that was already admitted keeps ownership; never force a second parallel
+            // session or surface the internal BLE reservation as a technical error to the user.
+            syncLog("history request already admitted/running: keep existing request")
+            onResult(getString(R.string.main_hist_already_requested))
             return
         }
         // A new logical request claims its generation as soon as its admission reservation succeeds,
