@@ -3,6 +3,7 @@ package de.pulselibre
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.CancellationSignal
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import java.io.File
@@ -31,7 +32,7 @@ internal object DiagnosticsCollector {
         context: Context,
         nowMs: Long = System.currentTimeMillis(),
         databaseReadTimeoutMs: Long = DEFAULT_DATABASE_READ_TIMEOUT_MS,
-        databaseRead: (() -> DatabaseDiagnosticsData)? = null,
+        databaseRead: ((CancellationSignal) -> DatabaseDiagnosticsData)? = null,
     ): DiagnosticsSnapshot {
         // Explicit worker-thread flush points before exporting counters; failures stay visible in summary.
         GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context)
@@ -86,36 +87,59 @@ internal object DiagnosticsCollector {
     private fun readBoundedDatabaseDiagnostics(
         context: Context,
         timeoutMs: Long,
-        databaseRead: (() -> DatabaseDiagnosticsData)?,
+        databaseRead: ((CancellationSignal) -> DatabaseDiagnosticsData)?,
     ): DatabaseDiagnosticsData {
         if (timeoutMs <= 0L) return databaseUnavailable("Datenbankprüfung nicht verfügbar (Zeitbudget deaktiviert)")
         if (!databaseReadBusy.compareAndSet(false, true)) {
             return databaseUnavailable("Datenbankprüfung nicht verfügbar (vorherige Prüfung läuft noch oder ist blockiert)")
         }
-        val read = databaseRead ?: { DatabaseSqliteDiagnosticsReadPort(context).read() }
-        val future = FutureTask { read() }
+        val signal = CancellationSignal()
+        val read = databaseRead ?: { activeSignal ->
+            DatabaseSqliteDiagnosticsReadPort(context).read(activeSignal)
+        }
+        val future = FutureTask { read(signal) }
         databaseReadExecutor.execute {
             try {
                 future.run()
             } finally {
+                // Only the real task end releases the single worker; timeout/cancel never does this early.
                 databaseReadBusy.set(false)
             }
         }
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
+            // Marking the Future is not an interrupt; the signal asks SQLite to interrupt the active query.
             future.cancel(false)
+            cancelSignalQuietly(signal)
             databaseUnavailable(
                 "Datenbankprüfung nicht verfügbar (Zeitbudget ${timeoutMs} ms überschritten; Datenbank blockiert oder langsam)"
             )
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             future.cancel(false)
+            cancelSignalQuietly(signal)
             databaseUnavailable("Datenbankprüfung abgebrochen (Thread unterbrochen)")
         } catch (_: ExecutionException) {
-            databaseUnavailable("Datenbankprüfung nicht verfügbar (Prüfung fehlgeschlagen)")
+            if (signal.isCanceled) {
+                databaseUnavailable("Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)")
+            } else {
+                databaseUnavailable("Datenbankprüfung nicht verfügbar (Prüfung fehlgeschlagen)")
+            }
         } catch (_: Exception) {
-            databaseUnavailable("Datenbankprüfung nicht verfügbar")
+            if (signal.isCanceled) {
+                databaseUnavailable("Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)")
+            } else {
+                databaseUnavailable("Datenbankprüfung nicht verfügbar")
+            }
+        }
+    }
+
+    private fun cancelSignalQuietly(signal: CancellationSignal) {
+        try {
+            signal.cancel()
+        } catch (_: Exception) {
+            // Cancel is best effort and must not turn a bounded export into a failure.
         }
     }
 
