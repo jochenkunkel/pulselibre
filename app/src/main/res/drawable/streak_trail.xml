@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native VectorDrawable derived from docs/design/assets/streak-trail.svg (local asset, no runtime SVG parser). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="200dp"
+    android:viewportWidth="320"
+    android:viewportHeight="200">
+    <path android:pathData="M20,0 H300 A20,20 0 0 1 320,20 V180 A20,20 0 0 1 300,200 H20 A20,20 0 0 1 0,180 V20 A20,20 0 0 1 20,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="0"
+                android:endY="200">
+                <item android:offset="0" android:color="#FF25183F"/>
+                <item android:offset="1" android:color="#FF805997"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#CCF5C4B6"
+        android:pathData="M238,52 A20,20 0 1 0 238,92 A20,20 0 1 0 238,52 Z"/>
+    <path
+        android:fillColor="#FF44305E"
+        android:pathData="M0,130 L63,83 L105,115 L151,73 L213,122 L259,91 L320,132 L320,200 L0,200 Z"/>
+    <path
+        android:fillColor="#FF30264B"
+        android:pathData="M0,150 L56,117 L107,147 L165,111 L221,145 L277,119 L320,148 L320,200 L0,200 Z"/>
+    <path android:pathData="M66,200 C106,172 150,174 165,157 C177,143 153,140 166,128 C178,118 203,114 221,112 C208,118 184,124 185,131 C187,140 208,141 201,155 C192,174 159,176 139,200 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="66"
+                android:startY="112"
+                android:endX="221"
+                android:endY="200">
+                <item android:offset="0" android:color="#E6D2A9DC"/>
+                <item android:offset="1" android:color="#E67E60A4"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#B3718C79"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M0,176 Q25,163 49,173 M245,171 Q279,153 320,163"/>
+</vector>

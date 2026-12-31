@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="settings_language_heading">Langue</string>
     <string name="language_system">Langue du système</string>
     <string name="settings_language_hint">Par défaut, la langue du système. L’app recharge ses écrans lors du changement. Certains textes sont encore en cours de traduction et apparaissent provisoirement en allemand.</string>
@@ -2031,7 +2031,7 @@
     <string name="gm_streak_longest">Plus longue série</string>
     <string name="gm_streak_total">Jours réussis au total</string>
     <string name="gm_streak_today">Aujourd’hui</string>
-    <string name="gm_streak_today_reached">Atteint aujourd’hui</string>
+    <string name="gm_streak_today_reached">Objectif quotidien atteint</string>
     <string name="gm_streak_today_open">Encore ouvert aujourd’hui</string>
     <string name="gm_streak_today_under">Sous l’objectif aujourd’hui – le jour en cours ne rompt pas la série</string>
     <string name="gm_streak_today_unknown">Inconnu aujourd’hui – synchronisation en attente</string>
@@ -2041,10 +2041,38 @@
     <string name="gm_streak_paused">Pause de récupération</string>
     <string name="gm_streak_goal">Objectif quotidien : %1$s</string>
     <string name="gm_streak_progress_today">Aujourd’hui : %1$s / %2$s</string>
-    <string name="gm_streak_record">Record personnel : %1$d jours</string>
+    <plurals name="gm_streak_record">
+        <item quantity="one">Record personnel : %d jour</item>
+        <item quantity="many">Record personnel : %d jours</item>
+        <item quantity="other">Record personnel : %d jours</item>
+    </plurals>
     <string name="gm_streak_next_badge">Prochain badge : %1$d jours</string>
     <string name="gm_streak_badge_earned">Badge %1$d jours – obtenu le %2$s</string>
     <string name="gm_streak_badge_open">Badge %1$d jours</string>
+    <string name="gm_streak_day">jour</string>
+    <plurals name="gm_streak_day_unit" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour</item>
+        <item quantity="many">jours</item>
+        <item quantity="other">jours</item>
+    </plurals>
+    <string name="gm_streak_subtitle_steps">Pas quotidiens</string>
+    <plurals name="gm_streak_phrase_in_a_row" tools:ignore="ImpliedQuantity">
+        <item quantity="one">d’affilée</item>
+        <item quantity="many">d’affilée</item>
+        <item quantity="other">d’affilée</item>
+    </plurals>
+    <string name="gm_streak_phrase_success_day">jour réussi</string>
+    <string name="gm_streak_phrase_success_days">jours réussis</string>
+    <string name="gm_streak_phrase_record">meilleur record</string>
+    <string name="gm_streak_phrase_paused">avec pause de récupération</string>
+    <string name="gm_streak_day_reached">Objectif atteint</string>
+    <string name="gm_streak_day_open">Ouvert</string>
+    <string name="gm_streak_legend">✓ atteint · – inconnu · ✕ non atteint · ○ ouvert · Ⅱ en pause</string>
+    <string name="gm_streak_no_next_badge">Aucun autre badge</string>
+    <string name="gm_streak_ring_goal">Objectif %1$s</string>
+    <string name="gm_streak_unit_steps">pas</string>
+    <string name="gm_streak_unit_calories">kcal</string>
+    <string name="gm_streak_unit_minutes">min</string>
     <string name="gm_streak_last_seven">7 derniers jours</string>
     <string name="gm_streak_provisional">Provisoire – jours inconnus ou synchronisation en attente</string>
     <string name="gm_streak_retroactive">Évaluation rétroactive avec un objectif fixe choisi</string>
@@ -2071,13 +2099,37 @@
     <string name="gm_streak_value_calories">au moins %1$s kcal actives</string>
     <string name="gm_streak_value_minutes">au moins %1$s minutes actives</string>
     <string name="gm_streak_value_energy">Objectif de niveau d’énergie de l’évaluation existante</string>
-    <string name="gm_streak_headline_in_follow">jours d’affilée</string>
-    <string name="gm_streak_headline_success">Jours réussis</string>
+    <plurals name="gm_streak_headline_in_follow" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour d’affilée</item>
+        <item quantity="many">jours d’affilée</item>
+        <item quantity="other">jours d’affilée</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success" tools:ignore="ImpliedQuantity">
+        <item quantity="one">Jour réussi</item>
+        <item quantity="many">Jours réussis</item>
+        <item quantity="other">Jours réussis</item>
+    </plurals>
     <string name="gm_streak_headline_record">jours – record personnel</string>
-    <string name="gm_streak_share_unbroken">jours d’affilée – au moins %1$s chaque jour</string>
-    <string name="gm_streak_share_paused">jours réussis avec une pause de récupération volontaire</string>
-    <string name="gm_streak_share_variable">jours réussis selon l’objectif quotidien respectif</string>
-    <string name="gm_streak_share_retroactive">jours réussis rétroactivement avec objectif fixe %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">jour d’affilée – au moins %1$s chaque jour</item>
+        <item quantity="many">jours d’affilée – au moins %1$s chaque jour</item>
+        <item quantity="other">jours d’affilée – au moins %1$s chaque jour</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour réussi avec une pause de récupération volontaire</item>
+        <item quantity="many">jours réussis avec une pause de récupération volontaire</item>
+        <item quantity="other">jours réussis avec une pause de récupération volontaire</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour réussi selon l’objectif quotidien respectif</item>
+        <item quantity="many">jours réussis selon l’objectif quotidien respectif</item>
+        <item quantity="other">jours réussis selon l’objectif quotidien respectif</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">jour réussi rétroactivement avec objectif fixe %1$s</item>
+        <item quantity="many">jours réussis rétroactivement avec objectif fixe %1$s</item>
+        <item quantity="other">jours réussis rétroactivement avec objectif fixe %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">Aucune série manifestement ininterrompue disponible</string>
     <string name="gm_streak_share_unknown_note">Les jours inconnus ne comptent ni comme réussite ni comme zéro.</string>
     <string name="gm_streak_share_paused_note">Contient des pauses de récupération volontaires – pas une série ininterrompue.</string>

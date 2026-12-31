@@ -443,7 +443,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestStreakSummaryRefresh(force: Boolean) {
         val view = streakSummaryView ?: return
-        if (!view.isShown || view.windowVisibility != android.view.View.VISIBLE) return
+        if (!view.tabShown || view.windowVisibility != android.view.View.VISIBLE) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (!force && now - lastStreakSummaryRefreshAtMs < STREAK_SUMMARY_POLL_MIN_MS) return
         lastStreakSummaryRefreshAtMs = now
@@ -917,6 +917,8 @@ class MainActivity : AppCompatActivity() {
         val deviceGroups = DeviceGroupBuilder(this, root, tabContent.deviceViews, tabContent.deviceGroupBodies, groupPrefs)
         val streakController = streakControllerFactoryForTest?.invoke(applicationContext)
         val streakCard = if (streakController != null) StreakSummaryView(this, streakController) else StreakSummaryView(this)
+        // MainTabController owns the overview visibility; never let an async render override another tab.
+        streakCard.tabShown = false
         streakSummaryView = streakCard
         val profileCard = BodyProfileCardBuilder(
             context = this,
@@ -952,7 +954,6 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.action_close, null)
                     .show()
             },
-            streakSummaryView = streakCard,
         ).build()
         val bodyCard = profileCard.view
         bodyBatteryAvatar = profileCard.avatar
@@ -963,6 +964,7 @@ class MainActivity : AppCompatActivity() {
             DesignTokens.heading(this, DesignTokens.TAB_TITLE_SP, ink)
         }, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(bodyCard, DesignTokens.GROUP_GAP_DP)
+        tabContent.addOverview(streakCard, DesignTokens.GROUP_GAP_DP)
         tabContent.addOverview(buildGamificationEntryCard(this, palette, ::dp) {
             startActivity(android.content.Intent(this@MainActivity, ChallengesActivity::class.java))
         }, DesignTokens.GROUP_GAP_DP)
