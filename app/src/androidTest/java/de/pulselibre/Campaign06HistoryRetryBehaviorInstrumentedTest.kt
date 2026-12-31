@@ -9,6 +9,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import de.pulselibre.wearable.core.WearableAdapter
 import de.pulselibre.wearable.core.WearableAdapterRegistry
 import de.pulselibre.wearable.core.WearableCapability
@@ -250,7 +251,8 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         WearableAdapters.registryFactoryForTest = { WearableAdapterRegistry(listOf(adapter)) }
         MainActivity.handlerScheduleForTest = { delay, action ->
             schedulerLog += ScheduledAction(delay, action)
-            { }
+            val cancel: () -> Unit = { }
+            cancel
         }
         MainActivity.historyRetrySchedulerForTest = { delay, action ->
             schedulerLog += ScheduledAction(delay, action)
