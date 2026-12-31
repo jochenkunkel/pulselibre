@@ -76,6 +76,66 @@ class RecorderWritePhaseDiagnosticsTest {
         assertEquals(7L, later.durations.getValue(RecorderWritePhase.DRAIN_WAIT).maxMs)
     }
 
+    @Test fun concurrentStopDrainWaitDoesNotOverwriteActiveWriterTransition() {
+        val tracker = RecorderWritePhaseTracker(nanoTime = { System.nanoTime() }, gateOwner = { null })
+        val writerEntered = CountDownLatch(1)
+        val releaseWriter = CountDownLatch(1)
+        val stopEntered = CountDownLatch(1)
+        val writerFailure = AtomicReference<Throwable?>(null)
+        val stopFailure = AtomicReference<Throwable?>(null)
+        val writer = Thread({
+            try {
+                tracker.enter(RecorderWritePhase.APPEND_MONITOR_WAIT)
+                writerEntered.countDown()
+                releaseWriter.await(5, TimeUnit.SECONDS)
+                tracker.enter(RecorderWritePhase.EVENT_BUILD)
+                tracker.finishPhase()
+            } catch (t: Throwable) {
+                writerFailure.set(t)
+            }
+        }, "phase-writer-concurrent-stop")
+        val stopper = Thread({
+            try {
+                tracker.enterDrainWait()
+                stopEntered.countDown()
+            } catch (t: Throwable) {
+                stopFailure.set(t)
+            }
+        }, "phase-main-concurrent-stop")
+        writer.start()
+        try {
+            assertTrue(writerEntered.await(5, TimeUnit.SECONDS))
+            stopper.start()
+            assertTrue(stopEntered.await(5, TimeUnit.SECONDS))
+            val duringWriter = tracker.snapshot()
+            assertEquals("main-thread DRAIN_WAIT must not overwrite the active writer phase",
+                RecorderWritePhase.APPEND_MONITOR_WAIT, duringWriter.current)
+            assertTrue("drain wait must not be finalized before the writer drains",
+                duringWriter.durations[RecorderWritePhase.DRAIN_WAIT] == null)
+            releaseWriter.countDown()
+            writer.join(5_000)
+            stopper.join(5_000)
+            assertTrue("writer failed/alive: ${writerFailure.get()}", !writer.isAlive && writerFailure.get() == null)
+            assertTrue("stopper failed: ${stopFailure.get()}", stopFailure.get() == null)
+            val afterWriter = tracker.snapshot()
+            assertEquals("writer finished, now drain wait is the reported stop state",
+                RecorderWritePhase.DRAIN_WAIT, afterWriter.current)
+            assertTrue("active writer durations must stay attributed to writer phases",
+                afterWriter.durations.getValue(RecorderWritePhase.APPEND_MONITOR_WAIT).count >= 1L &&
+                    afterWriter.durations.getValue(RecorderWritePhase.EVENT_BUILD).count >= 1L)
+            tracker.enterDrained()
+            val drained = tracker.snapshot()
+            assertEquals(RecorderWritePhase.DRAINED, drained.current)
+            assertNull("DRAINED is terminal and must not accumulate active time", drained.activeMs)
+            assertTrue("DRAIN_WAIT must be finalized exactly once on entering DRAINED",
+                drained.durations.getValue(RecorderWritePhase.DRAIN_WAIT).count == 1L)
+        } finally {
+            releaseWriter.countDown()
+            writer.join(5_000)
+            stopper.join(5_000)
+        }
+    }
+
     @Test fun repeatedPhasesAccumulateTotalAndMaximumWithoutUnboundedEntries() {
         var nowNs = 0L
         val tracker = RecorderWritePhaseTracker(nanoTime = { nowNs }, gateOwner = { null })
