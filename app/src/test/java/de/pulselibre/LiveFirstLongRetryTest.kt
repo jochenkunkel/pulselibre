@@ -106,7 +106,7 @@ class LiveFirstLongRetryTest {
             "app/src/main/res/values-es/strings.xml",
             "app/src/main/res/values-fr/strings.xml",
         ).forEach { path ->
-            val resource = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+            val resource = listOf(File(path), File(path.removePrefix("app/"))).first { it.isFile }.readText()
             assertTrue("missing localized already-requested string in $path",
                 resource.contains("name=\"main_hist_already_requested\""))
         }
