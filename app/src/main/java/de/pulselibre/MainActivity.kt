@@ -1772,15 +1772,14 @@ class MainActivity : AppCompatActivity() {
             val readiness = de.pulselibre.wearable.core.WearableSessionCoordinator
                 .whenReservationOwnerReleased(acceptedReservation) {
                     runOnUiThread {
-                        if (destroyed || pendingHistoryReservation !== acceptedReservation ||
-                            !historyDownloadHeaderController.isCurrent(gen)) {
+                        if (destroyed || pendingHistoryReservation !== acceptedReservation) {
                             maintenanceLease.release()
                             releaseHistoryReservation(acceptedReservation)
-                            if (!historyDownloadHeaderController.isCurrent(gen)) {
-                                syncLog("history request dropped: stale during owner wait attempt=$attempt")
-                            } else {
-                                deliverResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
-                            }
+                            deliverResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                        } else if (!historyDownloadHeaderController.isCurrent(gen)) {
+                            maintenanceLease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                            syncLog("history request dropped: stale during owner wait attempt=$attempt")
                         } else {
                             runHistoricalDownload(
                                 progress = progress,
