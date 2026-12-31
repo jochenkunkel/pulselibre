@@ -2525,6 +2525,74 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
+    fun exportTrackPickerShowsLoadErrorDistinctFromEmptyTrackList() {
+        val originalLoader = ExportActivity.trackCatalogLoaderForTest
+        val failLoad = AtomicBoolean(true)
+        try {
+            ExportActivity.trackCatalogLoaderForTest = {
+                if (failLoad.get()) throw IllegalStateException("injected track catalog load failure")
+                emptyList()
+            }
+            ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
+                fun clickExport() {
+                    scenario.onActivity { activity ->
+                        val button = findTag(activity.findViewById(android.R.id.content), "data_track_export")
+                        assertNotNull("track export button must exist", button)
+                        assertTrue("track export button must be enabled", button!!.isEnabled)
+                        button.performClick()
+                    }
+                }
+                fun awaitStatus(timeoutMs: Long = 5_000L): Pair<Boolean, String> {
+                    val deadline = System.currentTimeMillis() + timeoutMs
+                    var visible = false
+                    var text = ""
+                    while (System.currentTimeMillis() < deadline) {
+                        scenario.onActivity { activity ->
+                            val status = findTag(activity.findViewById(android.R.id.content), "track_picker_status")
+                                as? android.widget.TextView
+                            assertNotNull("track picker status view must exist", status)
+                            visible = status!!.visibility == View.VISIBLE
+                            text = status.text.toString()
+                        }
+                        if (visible && text.isNotBlank()) return true to text
+                        Thread.sleep(20)
+                    }
+                    return visible to text
+                }
+
+                clickExport()
+                val (errorVisible, errorText) = awaitStatus()
+                scenario.onActivity { activity ->
+                    val errorExpected = activity.getString(R.string.pos_export_load_failed)
+                    val emptyExpected = activity.getString(R.string.pos_export_none)
+                    assertTrue("load error must be visible to the user", errorVisible)
+                    assertEquals("load error must use its own message", errorExpected, errorText)
+                    assertNotEquals("load error must not masquerade as an empty track list", emptyExpected, errorText)
+                    assertFalse("load error message must not be blank", errorText.isBlank())
+                    assertNull("load error must not open the track picker", privateField(activity, "trackPickerDialog"))
+                    val button = findTag(activity.findViewById(android.R.id.content), "data_track_export") as View
+                    assertTrue("button must be re-enabled after load error", button.isEnabled)
+                }
+
+                // The same UI must still distinguish a genuinely empty track list from a load failure.
+                failLoad.set(false)
+                clickExport()
+                val (emptyVisible, emptyText) = awaitStatus()
+                scenario.onActivity { activity ->
+                    assertEquals("empty list must show the dedicated empty message",
+                        activity.getString(R.string.pos_export_none), emptyText)
+                    assertNotEquals("empty list must not show the load error message",
+                        activity.getString(R.string.pos_export_load_failed), emptyText)
+                    assertTrue("empty-list message must be visible", emptyVisible)
+                    assertNull("empty list must not open the track picker", privateField(activity, "trackPickerDialog"))
+                }
+            }
+        } finally {
+            ExportActivity.trackCatalogLoaderForTest = originalLoader
+        }
+    }
+
+    @Test
     fun exportTrackPickerRunsCatalogOffMainThreadAndDropsStaleResultAfterDestroy() {
         val originalLoader = ExportActivity.trackCatalogLoaderForTest
         val entered = CountDownLatch(1)

@@ -1402,6 +1402,7 @@
     <string name="pos_state_on">Band activity running · %1$d positions stored</string>
     <string name="pos_export">Export track (GeoJSON)</string>
     <string name="pos_export_none">No finished track yet.</string>
+    <string name="pos_export_load_failed">Track list could not be loaded. Please try again.</string>
     <string name="pos_export_done">Track exported.</string>
     <string name="pos_export_failed">Export failed.</string>
     <string name="pos_permission_denied">Without location permission no track is recorded.</string>

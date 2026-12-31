@@ -1408,6 +1408,7 @@
     <string name="pos_state_on">Activité du bracelet en cours · %1$d positions enregistrées</string>
     <string name="pos_export">Exporter une trace (GeoJSON)</string>
     <string name="pos_export_none">Aucune trace terminée.</string>
+    <string name="pos_export_load_failed">Impossible de charger les traces. Veuillez réessayer.</string>
     <string name="pos_export_done">Trace exportée.</string>
     <string name="pos_export_failed">Échec de l\'export.</string>
     <string name="pos_permission_denied">Sans autorisation de localisation, aucune trace n\'est enregistrée.</string>

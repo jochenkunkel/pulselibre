@@ -270,6 +270,7 @@ class ExportActivity : AppCompatActivity() {
     private var trackPickerLoading = false
     private var trackPickerGeneration = 0
     private var trackPickerButton: View? = null
+    private var trackPickerStatus: TextView? = null
     private val createPositionTrack = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/geo+json")
     ) { uri -> uri?.let { writePositionTrack(it) } }
@@ -281,22 +282,43 @@ class ExportActivity : AppCompatActivity() {
             .map { it to de.pulselibre.activities.ActivityRepository.points(this, it.id).size }
     }
 
+    private fun showTrackPickerMessage(text: String) {
+        trackPickerStatus?.apply {
+            this.text = text
+            visibility = View.VISIBLE
+        }
+    }
+
+    private fun clearTrackPickerMessage() {
+        trackPickerStatus?.apply {
+            text = ""
+            visibility = View.GONE
+        }
+    }
+
     private fun pickPositionTrack() {
         if (isFinishing || isDestroyed || trackPickerLoading) return
         trackPickerLoading = true
         val generation = ++trackPickerGeneration
         val button = trackPickerButton
         button?.isEnabled = false
+        clearTrackPickerMessage()
         executor.execute {
-            val tracks = try { loadPositionTrackCatalog() } catch (_: Exception) { emptyList() }
+            val loaded = runCatching { loadPositionTrackCatalog() }
             runOnUiThread {
                 if (generation != trackPickerGeneration || isFinishing || isDestroyed) return@runOnUiThread
                 trackPickerLoading = false
                 button?.isEnabled = true
-                if (tracks.isEmpty()) {
-                    android.widget.Toast.makeText(this, R.string.pos_export_none, android.widget.Toast.LENGTH_SHORT).show()
+                val tracks = loaded.getOrElse {
+                    // A failed load must never be presented as a genuinely empty track list.
+                    showTrackPickerMessage(getString(R.string.pos_export_load_failed))
                     return@runOnUiThread
                 }
+                if (tracks.isEmpty()) {
+                    showTrackPickerMessage(getString(R.string.pos_export_none))
+                    return@runOnUiThread
+                }
+                clearTrackPickerMessage()
                 val zone = ZoneId.systemDefault()
                 val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
                 val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
@@ -505,6 +527,13 @@ class ExportActivity : AppCompatActivity() {
         }
         trackPickerButton = trackExportAction
         trackPanel.addView(trackExportAction)
+        val trackPickerStatusView = label("", 12f, muted).apply {
+            visibility = View.GONE
+            tag = "track_picker_status"
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        trackPickerStatus = trackPickerStatusView
+        trackPanel.addView(trackPickerStatusView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         val dataPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1027,6 +1056,7 @@ class ExportActivity : AppCompatActivity() {
         trackPickerDialog?.dismiss()
         trackPickerDialog = null
         trackPickerButton = null
+        trackPickerStatus = null
         operationHandler.removeCallbacksAndMessages(null)
         pendingQuiescenceToken?.let { RestoreQuiescenceGate.release(it) }
         pendingQuiescenceToken = null
