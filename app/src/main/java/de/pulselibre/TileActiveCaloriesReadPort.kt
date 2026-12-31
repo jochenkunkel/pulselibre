@@ -44,12 +44,29 @@ internal class DatabaseTileActiveCaloriesReadPort(
     override fun read(request: TileActiveCaloriesReadRequest): TileActiveCaloriesSnapshot =
         helperFactory(context).use { db ->
             queryObserver()
-            val samples = readSamples(db.readableDatabase, request.dayStartMs, request.endMs)
+            read(db.readableDatabase, request, readSamples)
+        }
+
+    companion object {
+        internal fun read(
+            db: SQLiteDatabase,
+            request: TileActiveCaloriesReadRequest,
+            readSamples: (SQLiteDatabase, Long, Long) -> List<MonitoringDailyTotals.Sample> =
+                { sqlite, startMs, endMs -> MonitoringDailyTotals.readActiveCalories(sqlite, startMs, endMs) },
+        ): TileActiveCaloriesSnapshot {
+            val samples = readSamples(db, request.dayStartMs, request.endMs)
                 .filter { MonitoringDailyTotals.dayOf(it.timeMs, request.zone) == request.day }
-            TileActiveCaloriesSnapshot(
+            return TileActiveCaloriesSnapshot(
                 dayTotal = MonitoringDailyTotals.totals(samples, request.zone, MonitoringDailyTotals.Reset.LOCAL_MIDNIGHT)[request.day]
                     ?.takeIf { it.monotonic },
                 latestMs = samples.maxOfOrNull { it.timeMs }
             )
         }
+    }
+}
+
+/** Active-calories read port bound to a caller-owned database session (batch reader). */
+internal class SessionTileActiveCaloriesReadPort(private val db: SQLiteDatabase) : TileActiveCaloriesReadPort {
+    override fun read(request: TileActiveCaloriesReadRequest): TileActiveCaloriesSnapshot =
+        DatabaseTileActiveCaloriesReadPort.read(db, request)
 }

@@ -546,8 +546,15 @@ internal object TrendCache {
         storedSequence = -1L
     }
 
-    /** Targeted invalidation called only after an authorized data-changing transaction committed successfully. */
-    fun invalidateAfterSuccessfulCommit() = invalidate()
+    /**
+     * Targeted invalidation called only after an authorized data-changing transaction committed successfully.
+     * Dashboard tile statistics share the same committed-data boundary (aggregation, retention, import, restore),
+     * so they are invalidated in the same step (N1/B2) instead of waiting for the 60 s cache TTL.
+     */
+    fun invalidateAfterSuccessfulCommit() {
+        invalidate()
+        DashboardTileStatisticsCache.invalidate()
+    }
 
     fun fresh(
         now: Long = System.currentTimeMillis(),

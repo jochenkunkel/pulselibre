@@ -132,6 +132,17 @@ on:
           - de.pulselibre.gamification.GamificationG810Q2InstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q4SettingsLocaleInstrumentedTest
           - de.pulselibre.gamification.GamificationG810Q7InstrumentedTest
+          - de.pulselibre.Dashboard1418L3ReviewInstrumentedTest
+          - de.pulselibre.Dashboard1418L3ReviewScreenshotInstrumentedTest
+          - de.pulselibre.Dashboard1418FollowupInstrumentedTest
+          - de.pulselibre.Dashboard1418RereviewInstrumentedTest
+          - de.pulselibre.Dashboard1418Followup2InstrumentedTest
+          - de.pulselibre.Dashboard1418Review2InstrumentedTest
+          - de.pulselibre.Dashboard1418Followup3InstrumentedTest
+          - de.pulselibre.Dashboard1418ControlReviewInstrumentedTest
+          - de.pulselibre.DashboardIdentityContractInstrumentedTest
+          - de.pulselibre.ReviewFollowup1436InstrumentedTest
+          - de.pulselibre.Dashboard1418CrossFileIdentityFollowupInstrumentedTest
           - de.pulselibre.RetentionSafetyInstrumentedTest
           - de.pulselibre.ActivityDatabaseInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewInstrumentedTest
@@ -371,6 +382,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/reports/gamification-screenshots/
+            app/build/reports/dashboard-review-screenshots/
           if-no-files-found: warn
           retention-days: 7
       - name: Upload combined JVM/emulator coverage (#6)

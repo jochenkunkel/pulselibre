@@ -13,6 +13,19 @@ import java.time.ZoneId
  */
 internal object DailyAggregation {
     /**
+     * Canonical single-day value rule shared by trend cards, the day reader and the #1418 tile statistics:
+     * cumulative daily counters use the day's maximum (a mid-day reset never lowers an already recorded day),
+     * resting pulse uses the median of the day's device-reported values, and other gauges use the sample mean.
+     * Finite filtering and duplicate/conflict handling stay with the callers that own the raw rows.
+     */
+    fun aggregate(metric: DashboardMeasurement, values: List<Double>): Double = when {
+        values.isEmpty() -> Double.NaN
+        metric in TileInsightCalc.CUMULATIVE -> values.max()
+        metric == DashboardMeasurement.RESTING_PULSE -> TrendAnalysis.median(values)
+        else -> values.average()
+    }
+
+    /**
      * An exact repeat of one reading (same reception time, same value, e.g. replayed after a reconnect) counts once,
      * as in the day view ([DashboardDayReader]); otherwise it would weigh twice in the resting-pulse median.
      */

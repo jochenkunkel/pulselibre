@@ -51,6 +51,7 @@ internal object ActivityDataDeletion {
         ensureSchema(db)
         db.execSQL("INSERT OR IGNORE INTO $TABLE(source_sha256) VALUES(?)", arrayOf(sha))
         purgeRows(db, sha)
+        DashboardTileStatisticsCache.invalidate()
     }
 
     fun clear(db: SQLiteDatabase) { ensureSchema(db); db.execSQL("DELETE FROM $TABLE") }
@@ -114,6 +115,7 @@ internal object ActivityDataDeletion {
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         }
+        DashboardTileStatisticsCache.invalidate()
 
         if (!fitDir.exists()) fitDir.mkdirs()
         val marker = File(fitDir, "$sha.fit.discarded")

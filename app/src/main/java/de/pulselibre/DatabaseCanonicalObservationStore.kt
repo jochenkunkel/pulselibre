@@ -334,7 +334,9 @@ internal class DatabaseCanonicalObservationStore(
                     else CanonicalObservationWriteOutcome.StorageFailure(0, "write", record = observation)
                 }
             }
-            outcome ?: CanonicalObservationWriteOutcome.StorageFailure(null, "closed")
+            (outcome ?: CanonicalObservationWriteOutcome.StorageFailure(null, "closed")).also {
+                if (it is CanonicalObservationWriteOutcome.Inserted) DashboardTileStatisticsCache.invalidate()
+            }
         } catch (_: SQLiteException) {
             CanonicalObservationWriteOutcome.StorageFailure(null, "open_or_write")
         }
@@ -565,9 +567,9 @@ internal class DatabaseCanonicalObservationStore(
                     )
                 }
             }
-            report ?: CanonicalObservationWriteContract.rolledBackReport(
+            (report ?: CanonicalObservationWriteContract.rolledBackReport(
                 preliminary, "storage_failure", failedOperation = "closed",
-            )
+            )).also { if (it.committed) DashboardTileStatisticsCache.invalidate() }
         } finally {
             if (gateAcquired) phaseObserver?.invoke(AtomicWritePhase.GATE_RELEASED)
         }
