@@ -2525,6 +2525,48 @@ class ActivitySourceSignatureCacheInstrumentedTest {
     }
 
     @Test
+    fun schemaChangeDuringLiveHistoryStaysPendingInsteadOfSyncBlocking() {
+        val context = isolated()
+        val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()
+        val oldListener = ActivityMigration.VerificationProbe.listener
+        try {
+            val base = 1_845_500_000_000L
+            addBand(context, "review-schema", base, 120.0)
+            PositionTrackStore(context).use { it.sessions() }
+            assertTrue(ActivityMigration.migrateAll(context).complete)
+            assertTrue(ActivityRepository.load(context).fromDatabase)
+            assertTrue(CirqaLocalLog(context).append("reading", mapOf("service" to 6, "bpm" to 76, "synthetic" to true)))
+            assertTrue(ActivityRepository.load(context).sourceCheckPending)
+            // Let one background verification succeed so the cached signature knows about live history.
+            assertTrue(awaitLoadMatches(context, 10_000L, "live history warmed") {
+                !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-schema") == 120.0
+            }.fromDatabase)
+
+            ActivityMigration.VerificationProbe.listener = { events += it }
+            CirqaDatabase(context).use { helper -> ObservationRollups.ensureSchema(helper.writableDatabase) }
+            val t0 = System.nanoTime()
+            val afterSchema = ActivityRepository.load(context)
+            val loadMs = (System.nanoTime() - t0) / 1_000_000.0
+            assertTrue("schema change with live history must not hash synchronously; took ${loadMs}ms", loadMs < 250.0)
+            assertTrue("schema change must be visibly pending until background verification completes", afterSchema.sourceCheckPending)
+            assertFalse("schema change must not trigger synchronous sync_source_changed hash on a load",
+                events.any { it.trigger == "sync_source_changed" && it.mainHashed })
+            val settled = awaitLoadMatches(context, 10_000L, "schema change convergence") {
+                !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-schema") == 120.0
+            }
+            assertEquals(120.0, bandCalories(settled, "review-schema"), 0.0)
+            assertTrue("background verifier must eventually hash the schema-changed source",
+                events.any { it.mainHashed && it.trigger != "sync_source_changed" })
+            println("REVIEW_SYNC_LOAD schemaChangeLoadMs=${"%.3f".format(Locale.ROOT, loadMs)} " +
+                "pendingAfter=${afterSchema.sourceCheckPending} syncTrigger=${events.any { it.trigger == "sync_source_changed" && it.mainHashed }}")
+        } finally {
+            ActivityMigration.VerificationProbe.listener = oldListener
+            ActivityMigration.resetCachesForTest()
+            context.cleanup()
+        }
+    }
+
+    @Test
     fun checkpointMetadataChangeStaysFastPendingAndConvergesWithoutSyncHash() {
         val context = isolated()
         val events = CopyOnWriteArrayList<ActivityMigration.VerificationEvent>()

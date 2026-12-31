@@ -1168,7 +1168,6 @@ internal object ActivityMigration {
                         val liveAdvanced = probe != null && probe.eventsMaxId > cached.mainEventsMaxId
                         if (probe != null && mainSnapshot.token != cached.mainToken &&
                             cached.mainEventsMaxId >= 0L &&
-                            probe.schemaVersion == cached.mainSchemaVersion &&
                             (liveHistory || liveAdvanced)) {
                             metadataOnlyRecheck = metadataOnly
                             candidate = PendingCandidate(cached, probe, cacheKey)
