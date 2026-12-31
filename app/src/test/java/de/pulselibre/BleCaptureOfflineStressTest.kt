@@ -91,15 +91,15 @@ class BleCaptureOfflineStressTest {
         assertTrue("format must stay bounded, was ${format.length} chars", format.length <= 512 * 1024)
 
         // Overflow is counted, never replaces or corrupts accepted events.
-        repeat(10) { BleCapture.record(BleCapture.Kind.ERROR, size = 1, nowMs = t0 + 2_000_000L + it) }
-        val overflow = BleCapture.snapshot(t0 + 3_000_000L)!!
+        repeat(10) { BleCapture.record(BleCapture.Kind.ERROR, size = 1, nowMs = t0 + 10_000L + it) }
+        val overflow = BleCapture.snapshot(t0 + 20_000L)!!
         assertEquals(BleCapture.MAX_EVENTS, overflow.events.size)
         assertEquals(10L, overflow.dropped)
         assertEquals(snapshot.captureId, overflow.captureId)
         assertEquals(snapshot.events.last().sequence, overflow.events.last().sequence)
         // Returned payloads are copies and cannot mutate the ring buffer.
         overflow.events.first().payload!![0] = 0x7f
-        assertEquals(raw[0], BleCapture.snapshot(t0 + 3_000_000L)!!.events.first().payload!![0])
+        assertEquals(raw[0], BleCapture.snapshot(t0 + 20_000L)!!.events.first().payload!![0])
         // Expired captures fail closed for new events without leaking more memory.
         repeat(20) { BleCapture.record(BleCapture.Kind.ERROR, nowMs = t0 + BleCapture.MAX_DURATION_MS + it) }
         assertFalse(BleCapture.isRecording(t0 + BleCapture.MAX_DURATION_MS + 1L))
@@ -152,7 +152,7 @@ class BleCaptureOfflineStressTest {
         assertTrue(snapshot.events.last().sequence == expectedEvents.toLong())
 
         BleCapture.start(BleCapture.Profile.HISTORY_ALL, BleCapture.Level.PAYLOAD, nowMs = t0 + 10_000L)
-        val oversized = ByteArray(4_096) { (it % 127).toByte() }
+        val oversized = ByteArray(4_096) { ((it + 1) % 127).toByte() }
         BleCapture.record(BleCapture.Kind.NOTIFICATION, size = -5, payload = oversized, nowMs = t0 + 10_001L)
         val single = BleCapture.snapshot(t0 + 10_002L)!!.events.single()
         assertEquals(0, single.size)
