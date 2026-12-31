@@ -24,6 +24,9 @@ internal class MainDashboardPollingController(
     private val onDashboardRefresh: () -> Unit,
     private val onHistoryRefresh: () -> Unit,
     private val onDailyFreshnessRefresh: () -> Unit,
+    private val summaryReader: (Boolean) -> CirqaDashboardReader.Summary = { includeTotals ->
+        CirqaDashboardReader(context).read(includeTotals = includeTotals)
+    },
 ) {
     private var polling = false
     private var dashboardLastEventId = -1L
@@ -33,12 +36,19 @@ internal class MainDashboardPollingController(
     private var pollInFlight = false
     private var readingDashboard = false
     private var pendingDashboard: ((CirqaDashboardReader.Summary) -> Unit)? = null
+    private var latestDashboardRequestSequence = 0L
+    private var dashboardRequestSequence = 0L
 
     fun readDashboard(
         includeTotals: Boolean = false,
         show: (CirqaDashboardReader.Summary) -> Unit,
     ) {
         if (worker.isShutdown) return
+        val sequence = if (includeTotals) 0L else {
+            val next = ++dashboardRequestSequence
+            latestDashboardRequestSequence = next
+            next
+        }
         if (!includeTotals && readingDashboard) {
             pendingDashboard = show
             return
@@ -46,19 +56,21 @@ internal class MainDashboardPollingController(
         if (!includeTotals) readingDashboard = true
         worker.execute {
             val summary = try {
-                CirqaDashboardReader(context).read(includeTotals = includeTotals)
+                summaryReader(includeTotals)
             } catch (_: SQLiteException) {
                 null
             }
             handler.post {
                 if (!includeTotals) readingDashboard = false
                 if (!isFinishing() && !isDestroyed()) {
-                    if (summary != null) show(summary)
+                    if (summary != null && (includeTotals || sequence == latestDashboardRequestSequence)) show(summary)
                     if (!includeTotals) {
                         val pending = pendingDashboard
                         pendingDashboard = null
                         if (pending != null) readDashboard(show = pending)
                     }
+                } else if (!includeTotals) {
+                    pendingDashboard = null
                 }
             }
         }
