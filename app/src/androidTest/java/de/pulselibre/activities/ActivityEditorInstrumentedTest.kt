@@ -426,6 +426,7 @@ class ActivityEditorInstrumentedTest {
             var list: ActivitiesView? = null
             instrumentation.runOnMainSync {
                 val created = ActivitiesView(ctx)
+                created.renderDetachedForTest = true
                 list = created
                 created.refresh()
             }

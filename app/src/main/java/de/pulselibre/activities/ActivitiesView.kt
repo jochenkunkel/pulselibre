@@ -52,8 +52,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         addView(list)
     }
 
-    /** #803/12: results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
+    /** Results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
     private var generation = 0
+    /** Test seam for isolated rendering without an attached Activity window; production stays false. */
+    @Volatile internal var renderDetachedForTest = false
 
     /** Activities whose deletion is still running; deletion can wait minutes on a busy database (S10, 05.12.). */
     private val deleting = mutableSetOf<String>()
@@ -69,7 +71,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val loaded = try { Result.success(de.pulselibre.CirqaSqliteBusyRetry.runPatiently { load() }) }
                 catch (e: Exception) { Result.failure(e) }
             main.post {
-                if (gen != generation || !isShown) return@post
+                if (gen != generation || (!isShown && !renderDetachedForTest)) return@post
                 loaded.fold({ render(it.items, it.storage) }, { renderLoadError(it) })
             }
         }.start()
