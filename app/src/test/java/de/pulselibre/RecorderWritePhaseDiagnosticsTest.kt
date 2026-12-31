@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -180,6 +181,8 @@ class RecorderWritePhaseDiagnosticsTest {
         stage = ""
         backup = null
         tracker.beginTask()
+        tracker.enter(RecorderWritePhase.WRITE_GATE_WAIT)
+        nowNs += 1_000_000L
         tracker.enter(RecorderWritePhase.EVENT_BUILD)
         nowNs += 20_000_000L
         tracker.finishPhase()
@@ -241,6 +244,8 @@ class RecorderWritePhaseDiagnosticsTest {
         assertTrue(report.contains("SQLITE_AUTOCOMMIT_INSERT=2000ms"))
         assertTrue(report.contains("Gate-Eigentümer-Historie"))
         assertTrue(report.contains("BACKUP n=1 gesamt=100ms max=100ms"))
+        assertFalse("uncontended acquisition must not add an unknown-owner history row",
+            report.contains("UNBEKANNT n=1"))
         assertTrue(report.contains("KEIN Nachweis des tatsächlichen nativen SQLite-Lock-Halters"))
         assertTrue(report.contains("Korrelation letzte Gate-Wartezeit: Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
         assertTrue(report.contains("sqlite_busy_exhausted"))

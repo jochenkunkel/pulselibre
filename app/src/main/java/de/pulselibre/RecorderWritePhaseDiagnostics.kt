@@ -534,9 +534,21 @@ internal class RecorderWritePhaseTracker(
         }
         if (phase == RecorderWritePhase.WRITE_GATE_WAIT) {
             val ownerIndex = waitOwnerIndex.coerceIn(0, kindSlots - 1)
-            if (gateOwnerCounts[ownerIndex] != Long.MAX_VALUE) gateOwnerCounts[ownerIndex]++
-            gateOwnerTotalsNs[ownerIndex] = saturatingAdd(gateOwnerTotalsNs[ownerIndex], elapsed)
-            if (elapsed > gateOwnerMaxNs[ownerIndex]) gateOwnerMaxNs[ownerIndex] = elapsed
+            // Uncontended acquisitions have no observed gate holder and no correlated environment; they must
+            // neither inflate the unknown-owner history nor overwrite the last meaningful wait correlation.
+            val ownerObserved = waitOwnerIndex != unknownKindIndex
+            val environmentObserved = (waitMaintenance != RecorderMaintenanceCorrelation.NOT_RUNNING &&
+                waitMaintenance != RecorderMaintenanceCorrelation.UNKNOWN) || waitBackupPhaseOrdinal >= 0
+            if (ownerObserved || environmentObserved) {
+                if (gateOwnerCounts[ownerIndex] != Long.MAX_VALUE) gateOwnerCounts[ownerIndex]++
+                gateOwnerTotalsNs[ownerIndex] = saturatingAdd(gateOwnerTotalsNs[ownerIndex], elapsed)
+                if (elapsed > gateOwnerMaxNs[ownerIndex]) gateOwnerMaxNs[ownerIndex] = elapsed
+                hasLastWait = true
+                lastWaitOwnerIndex = waitOwnerIndex
+                lastWaitMaintenance = waitMaintenance
+                lastWaitBackupPhaseOrdinal = waitBackupPhaseOrdinal
+                lastWaitFitImport = waitFitImport
+            }
             if (taskActive && elapsed > taskMaxGateWaitNs) {
                 taskMaxGateWaitNs = elapsed
                 taskMaxGateOwnerIndex = waitOwnerIndex
@@ -544,11 +556,6 @@ internal class RecorderWritePhaseTracker(
                 taskMaxGateBackupPhaseOrdinal = waitBackupPhaseOrdinal
                 taskMaxGateFitImport = waitFitImport
             }
-            hasLastWait = true
-            lastWaitOwnerIndex = waitOwnerIndex
-            lastWaitMaintenance = waitMaintenance
-            lastWaitBackupPhaseOrdinal = waitBackupPhaseOrdinal
-            lastWaitFitImport = waitFitImport
         }
     }
 
