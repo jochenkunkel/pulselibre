@@ -583,6 +583,10 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                 writer.execSQL("CREATE TABLE fit_device_metadata(id INTEGER PRIMARY KEY)")
                 writer.execSQL("CREATE TABLE raw_device_metadata(id INTEGER PRIMARY KEY)")
                 writer.execSQL("CREATE TABLE fit_unmapped_fields(id INTEGER PRIMARY KEY)")
+                writer.execSQL("CREATE INDEX idx_obs_key ON observations(device_id,metric,measured_at_ms,sample_id)")
+                writer.execSQL("CREATE INDEX idx_source_sha ON fit_sources(source_sha256)")
+                writer.execSQL("CREATE INDEX idx_prov_obs ON fit_observation_provenance(device_id,metric,measured_at_ms,sample_id)")
+                writer.execSQL("CREATE INDEX idx_prov_source ON fit_observation_provenance(source_sha256)")
                 writer.execSQL(
                     "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) " +
                         "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) " +
