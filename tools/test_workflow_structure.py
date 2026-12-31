@@ -175,6 +175,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest",
                 "de.pulselibre.ActivitySourceCacheReviewContractInstrumentedTest",
                 "de.pulselibre.ActivitySourceCacheApiBelow35ReviewInstrumentedTest",
+                "de.pulselibre.ActivityCorruptSourceApi34DiagTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewFixInstrumentedTest",
                 "de.pulselibre.GarminDeviceBoundaryInstrumentedTest",
