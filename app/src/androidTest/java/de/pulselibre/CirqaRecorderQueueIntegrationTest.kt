@@ -1212,6 +1212,7 @@ class CirqaRecorderQueueIntegrationTest {
             val totalReadingRows = CirqaDatabase(context).use { db ->
                 db.writableDatabase.rawQuery(
                     "SELECT COUNT(*) FROM events WHERE kind = 'reading'",
+                    null,
                 ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else -1 }
             }
             assertEquals("SQLite contains exactly one reading row for this isolated run",
