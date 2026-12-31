@@ -530,11 +530,25 @@ class WriteGateMixedLoadInstrumentedTest {
         val historyGatePhases = ConcurrentLinkedQueue<Pair<DatabaseCanonicalObservationStore.AtomicWritePhase, Long>>()
         val backupPhaseTimes = ConcurrentLinkedQueue<Pair<BackupProgress.Phase, Long>>()
         val drain = CountDownLatch(1)
+        val historyGateHeld = CountDownLatch(1)
+        val releaseBackup = CountDownLatch(1)
+        val backupStarted = CountDownLatch(1)
         val now = System.currentTimeMillis()
         try {
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            // Backup may acquire the fair write gate before either concurrent worker. Seed one stable
+            // synthetic row so the non-empty snapshot assertion tests backup contents rather than task
+            // scheduling order; the concurrent live/history operations are still measured independently.
+            val seedReport = DatabaseCanonicalObservationStore(context).use { store ->
+                store.appendAtomic(listOf(historyRecord(199, 1, now - 900_000L)))
+            }
+            assertTrue("synthetic backup seed must commit", seedReport.committed)
+            assertEquals(1, seedReport.persistedCount)
             DatabaseCanonicalObservationStore.atomicWritePhaseForTest = { phase ->
                 historyGatePhases.add(phase to System.nanoTime())
+                if (phase == DatabaseCanonicalObservationStore.AtomicWritePhase.GATE_ACQUIRED) {
+                    historyGateHeld.countDown()
+                }
             }
             val history = maintenance.submit<LongArray> {
                 val started = System.nanoTime()
@@ -551,7 +565,10 @@ class WriteGateMixedLoadInstrumentedTest {
                 longArrayOf(report.persistedCount.toLong(), (System.nanoTime() - started) / 1_000_000L)
             }
             val backup = maintenance.submit<LongArray> {
-                Thread.sleep(200)
+                // Deterministic overlap: the live burst releases the backup after it has started and
+                // the history writer holds the fair gate, replacing the former wall-clock 200 ms delay.
+                assertTrue("backup start gate", releaseBackup.await(10, TimeUnit.SECONDS))
+                backupStarted.countDown()
                 val archive = ByteArrayOutputStream()
                 val started = System.nanoTime()
                 val observedPhases = java.util.concurrent.atomic.AtomicReference<BackupProgress.Phase?>(null)
@@ -565,7 +582,10 @@ class WriteGateMixedLoadInstrumentedTest {
                     report.canonicalReadings,
                 )
             }
+            assertTrue("history writer must hold the fair gate before the live burst starts",
+                historyGateHeld.await(10, TimeUnit.SECONDS))
             for (sequence in 0 until offersTotal) {
+                if (sequence == 4) releaseBackup.countDown()
                 val submittedNs = System.nanoTime()
                 val result = queue.submit(
                     onComplete = { completion ->
@@ -596,6 +616,7 @@ class WriteGateMixedLoadInstrumentedTest {
             val historyPersisted = historyResult[0].toInt()
             val historyMs = historyResult[1]
             val backupResult = backup.get(20, TimeUnit.SECONDS)
+            assertTrue("backup must have started during the live burst", backupStarted.await(5, TimeUnit.SECONDS))
             val backupMs = backupResult[0]
             val backupBytes = backupResult[1]
             val backupEvents = backupResult[2]
@@ -630,8 +651,8 @@ class WriteGateMixedLoadInstrumentedTest {
             assertTrue("concurrent backup must capture a non-empty archive snapshot", backupBytes > 0)
             assertNotNull("backup snapshot/VACUUM phase must be timed", backupSnapshotMs)
             assertNotNull("backup archive phase must be timed", backupArchiveMs)
-            assertTrue("concurrent backup must capture persisted live events or canonical history",
-                backupEvents + backupCanonical > 0)
+            assertTrue("concurrent backup must capture the seeded canonical row",
+                backupCanonical > 0)
             println(
                 "WRITEGATE_BURST_PROFILE offers=$offersTotal accepted=${accepted.get()} " +
                     "rejected=${rejected.get()} persisted=${persisted.get()} failed=${failed.get()} " +

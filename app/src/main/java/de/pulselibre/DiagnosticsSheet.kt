@@ -81,6 +81,7 @@ internal object DiagnosticsSheet {
             "Ausdrücklich starten, max. ${CommunicationTrace.MAX_WINDOW_MS / 60_000} min, Bytes nur nach Opt-in", traceControls)
         tile("sync", PlIcon.DATA, "D · Synchronisation", "FIT-Inventur und lokaler Datenbankabgleich")
         tile("export", PlIcon.STORAGE, "E · Diagnosepaket", "Vorschau, dann bewusst teilen")
+        tile("recorder", PlIcon.SIGNAL, "F · Live-Recorder-Queue", "Payload-freie Zähler aktiver und zuletzt abgeschlossener Generationen")
         val traceBody = details.getValue("trace")
         fun refreshTrace() {
             val now = System.currentTimeMillis()
@@ -209,6 +210,7 @@ internal object DiagnosticsSheet {
                 details.getValue("app").text = DiagnosticsFormat.app(snapshot)
                 details.getValue("bluetooth").text = DiagnosticsFormat.bluetooth(snapshot)
                 details.getValue("sync").text = DiagnosticsFormat.sync(snapshot)
+                details.getValue("recorder").text = DiagnosticsFormat.recorderQueue(snapshot)
                 details.getValue("export").text = "Vorschau (so wird es geteilt):\n\n$report"
                 share.visibility = View.VISIBLE
                 share.setOnClickListener {

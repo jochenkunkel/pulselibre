@@ -6,18 +6,42 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import java.io.File
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Gathers [DiagnosticsSnapshot] without any BLE access or side effects. Call on a worker thread. */
 internal object DiagnosticsCollector {
-    fun collect(context: Context, nowMs: Long = System.currentTimeMillis()): DiagnosticsSnapshot {
+    internal const val DEFAULT_DATABASE_READ_TIMEOUT_MS = 1_500L
+
+    /**
+     * Single daemon worker for the database portion. A blocked SQLite call cannot hold the whole export: the
+     * export returns bounded recorder/SharedPreferences data and marks database fields unavailable. While a
+     * previous database read is still stuck, later exports do not queue additional database work.
+     */
+    private val databaseReadExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "diagnostics-database-read").apply { isDaemon = true }
+    }
+    private val databaseReadBusy = AtomicBoolean(false)
+
+    fun collect(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        databaseReadTimeoutMs: Long = DEFAULT_DATABASE_READ_TIMEOUT_MS,
+        databaseRead: (() -> DatabaseDiagnosticsData)? = null,
+    ): DiagnosticsSnapshot {
         // Explicit worker-thread flush points before exporting counters; failures stay visible in summary.
         GenericProvenanceMigrationDiagnostics.retryPendingPersistence(context)
         WearableCanonicalDiagnostics.flush(context)
         val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
         val flagFresh = RecorderStatus.isRunning(prefs, nowMs)
+        val serviceAlive = AutoStartRecording.isServiceAlive(context)
         val lastReading = prefs.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, -1L).takeIf { it in 0..nowMs }
         val heartbeat = prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it in 0..nowMs }
-        val diagnostics = DatabaseSqliteDiagnosticsReadPort(context).read()
+        val diagnostics = readBoundedDatabaseDiagnostics(context, databaseReadTimeoutMs, databaseRead)
         val fitDir = File(context.filesDir, "verified_fit")
         val importDiagnostics = FitImportDiagnosticsReader.collect(
             journalDir = File(context.filesDir, "fit_import_queue"),
@@ -41,7 +65,7 @@ internal object DiagnosticsCollector {
             androidRelease = Build.VERSION.RELEASE, sdkInt = Build.VERSION.SDK_INT, deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
             dbIntegrity = diagnostics.integrity, dbBytes = diagnostics.databaseBytes, tableCounts = diagnostics.tableCounts,
             verifiedFitFiles = fitFiles.size, verifiedFitBytes = fitFiles.sumOf { it.length() },
-            recorderFlagFresh = flagFresh, serviceAlive = AutoStartRecording.isServiceAlive(context),
+            recorderFlagFresh = flagFresh, serviceAlive = serviceAlive,
             lastReadingAgeSeconds = lastReading?.let { (nowMs - it) / 1000 }, heartbeatAgeSeconds = heartbeat?.let { (nowMs - it) / 1000 },
             bluetoothEnabled = bt,
             permissionConnect = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT),
@@ -51,8 +75,49 @@ internal object DiagnosticsCollector {
             lastStall = DashboardWorkerWatch.lastStall(context),
             provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
             canonicalIntegration = WearableCanonicalDiagnostics.summary(context),
+            recorderQueue = RecorderLiveQueueDiagnosticsFormat.report(
+                RecorderLiveQueueDiagnosticsStore.read(context, recorderServiceAlive = flagFresh && serviceAlive)
+            ),
             fitImport = importDiagnostics,
             capturedAtMs = nowMs
         )
     }
+
+    private fun readBoundedDatabaseDiagnostics(
+        context: Context,
+        timeoutMs: Long,
+        databaseRead: (() -> DatabaseDiagnosticsData)?,
+    ): DatabaseDiagnosticsData {
+        if (timeoutMs <= 0L) return databaseUnavailable("Datenbankprüfung nicht verfügbar (Zeitbudget deaktiviert)")
+        if (!databaseReadBusy.compareAndSet(false, true)) {
+            return databaseUnavailable("Datenbankprüfung nicht verfügbar (vorherige Prüfung läuft noch oder ist blockiert)")
+        }
+        val read = databaseRead ?: { DatabaseSqliteDiagnosticsReadPort(context).read() }
+        val future = FutureTask { read() }
+        databaseReadExecutor.execute {
+            try {
+                future.run()
+            } finally {
+                databaseReadBusy.set(false)
+            }
+        }
+        return try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(false)
+            databaseUnavailable(
+                "Datenbankprüfung nicht verfügbar (Zeitbudget ${timeoutMs} ms überschritten; Datenbank blockiert oder langsam)"
+            )
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            future.cancel(false)
+            databaseUnavailable("Datenbankprüfung abgebrochen (Thread unterbrochen)")
+        } catch (_: ExecutionException) {
+            databaseUnavailable("Datenbankprüfung nicht verfügbar (Prüfung fehlgeschlagen)")
+        } catch (_: Exception) {
+            databaseUnavailable("Datenbankprüfung nicht verfügbar")
+        }
+    }
+
+    private fun databaseUnavailable(integrity: String) = DatabaseDiagnosticsData(integrity = integrity)
 }

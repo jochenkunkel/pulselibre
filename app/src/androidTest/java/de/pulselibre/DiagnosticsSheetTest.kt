@@ -10,19 +10,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** #172 stage 1: hidden diagnostics sheet with five read-only areas. */
+/** #172/#1447: hidden diagnostics sheet with read-only app, sync, and recorder queue areas. */
 @RunWith(AndroidJUnit4::class)
 class DiagnosticsSheetTest {
     private fun all(v: View): List<View> =
         listOf(v) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { all(g.getChildAt(it)) } } ?: emptyList())
 
-    @Test fun showsFiveAreasLoadsReadOnlyDataAndKeepsAdvancedEntry() {
+    @Test fun showsSixAreasLoadsReadOnlyDataAndKeepsAdvancedEntry() {
         androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
             .getSharedPreferences("communication_trace", 0).edit().clear().commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { DiagnosticsSheet.show(it) }
             val dialog = DialogTestSupport.awaitDialog("Testlabor")
-            listOf("A · App-Diagnose", "B · Bluetooth-Diagnose", "C · Kommunikationsaufzeichnung", "D · Synchronisation", "E · Diagnosepaket")
+            listOf("A · App-Diagnose", "B · Bluetooth-Diagnose", "C · Kommunikationsaufzeichnung", "D · Synchronisation", "E · Diagnosepaket", "F · Live-Recorder-Queue")
                 .forEach { assertTrue("Bereich fehlt: $it", DialogTestSupport.containsText(dialog, it)) }
             assertTrue(DialogTestSupport.containsText(dialog, "Erweitertes Testlabor"))
             assertTrue(DialogTestSupport.containsText(dialog, "Nur lesende Diagnose"))
@@ -38,17 +38,19 @@ class DiagnosticsSheetTest {
                 Thread.sleep(200)
             }
             assertTrue("App-Abschnitt geladen: $app", app.contains("App-Version:") && app.contains("quick_check"))
-            var sync = ""; var trace = ""; var export = ""
+            var sync = ""; var trace = ""; var export = ""; var recorder = ""
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val tv = all(dialog.window!!.decorView).filterIsInstance<android.widget.TextView>()
                 sync = tv.first { it.tag == "diagnostics_body_sync" }.text.toString()
                 trace = tv.first { it.tag == "diagnostics_body_trace" }.text.toString()
                 export = tv.first { it.tag == "diagnostics_body_export" }.text.toString()
+                recorder = tv.first { it.tag == "diagnostics_body_recorder" }.text.toString()
             }
             assertTrue("Sync-Abschnitt: $sync", sync.contains("FIT-Import-Journal") && sync.contains("Abgleich (nur Zähler"))
             assertTrue(trace, trace.contains("Keine Aufzeichnung gestartet") && trace.contains("keine eigene Bluetooth-Verbindung"))
             assertTrue(export.contains("Vorschau"))
             assertFalse("keine MAC im Export", Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").containsMatchIn(export))
+            assertTrue("absent generation data is not invented", recorder.contains("UNBEKANNT"))
         }
     }
 

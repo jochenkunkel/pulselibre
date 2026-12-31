@@ -29,6 +29,8 @@ internal data class DiagnosticsSnapshot(
     val provenanceMigration: String? = null,
     /** Fixed counters-only summary of the productive canonical wearable integration, or null when no event occurred. */
     val canonicalIntegration: String? = null,
+    /** Payload-free current/last-completed recorder queue snapshots; absent values render as unknown. */
+    val recorderQueue: String? = null,
     /** Read-only aggregate FIT import journal / SQLite correspondence, or null when not collected. */
     val fitImport: FitImportDiagnostics? = null,
     /** Capture time of this diagnostics snapshot in epoch milliseconds. */
@@ -90,6 +92,8 @@ internal object DiagnosticsFormat {
         append("Nur lesende Prüfung; ein Sync wird hier nicht gestartet.")
     }
 
+    fun recorderQueue(s: DiagnosticsSnapshot): String = s.recorderQueue
+        ?: "Recorder-Queue-Diagnostik: UNBEKANNT (kein Snapshot verfügbar)."
     fun fitImport(s: DiagnosticsSnapshot): String =
         s.fitImport?.let(::formatFitImport) ?: "FIT-Importdiagnose: unbekannt"
 
@@ -144,6 +148,7 @@ internal object DiagnosticsFormat {
         appendLine()
         appendLine("[App]"); appendLine(app(s)); appendLine()
         appendLine("[Bluetooth]"); appendLine(bluetooth(s)); appendLine()
+        appendLine("[Recorder-Queue]"); appendLine(recorderQueue(s)); appendLine()
         appendLine("[Synchronisation]"); appendLine(sync(s))
     }
 }
