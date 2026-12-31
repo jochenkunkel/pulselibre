@@ -458,6 +458,8 @@ class MainActivity : AppCompatActivity() {
         if (RestoreGeneration.changedSince(builtForRestoreGeneration)) { recreate(); return }
         // A newly saved local avatar must appear immediately when returning from the editor.
         bodyBatteryAvatar?.avatar?.reloadAvatar()
+        // A saved activity correction must be visible when returning from the activity editor (#1419).
+        if (selectedMainTab == 2) activitiesRefresh?.invoke()
         requestStreakSummaryRefresh(force = true)
         activityInForeground = true
         if (::deviceStatusRefresh.isInitialized) deviceStatusRefresh.foreground()

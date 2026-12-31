@@ -33,12 +33,39 @@ internal data class ActivityLoadResult(
     val profilesByKey: Map<String, ActivityProfileSamples>,
     val incompleteKeys: Set<String>,
     val migration: ActivityMigrationInfo,
-    val fromDatabase: Boolean
+    val fromDatabase: Boolean,
+    /** Applied non-destructive corrections keyed by the stable activity key (#1419). */
+    val correctionsByKey: Map<String, ActivityEditWindow> = emptyMap(),
+)
+
+/** Original raw entry/points plus the effective visibility of all entries for the editor (#1419). */
+internal data class ActivityEditContext(
+    val originalEntry: ActivityEntry,
+    val rawPoints: List<PositionPoint>,
+    val effectiveEntries: List<ActivityEntry>,
+    val correction: ActivityEditWindow?,
+    val correctionsByKey: Map<String, ActivityEditWindow>,
 )
 
 /** Reads activity views from the separate activity database; falls back to legacy stores while migration is open. */
 internal object ActivityRepository {
-    fun load(context: Context): ActivityLoadResult {
+    fun load(context: Context): ActivityLoadResult =
+        ActivityEditApplication.applyToLoad(context, loadInternal(context))
+
+    fun loadForEditor(context: Context, key: String): ActivityEditContext? {
+        val raw = loadInternal(context)
+        val original = raw.entries.firstOrNull { it.key == key } ?: return null
+        val effective = ActivityEditApplication.applyToLoad(context, raw)
+        return ActivityEditContext(
+            originalEntry = original,
+            rawPoints = raw.pointsByKey[key].orEmpty(),
+            effectiveEntries = effective.entries,
+            correction = ActivityEditStore.get(context, key),
+            correctionsByKey = effective.correctionsByKey,
+        )
+    }
+
+    private fun loadInternal(context: Context): ActivityLoadResult {
         if (context.getDatabasePath(ActivityDatabase.NAME).isFile) {
             var stale = false
             try {
@@ -254,10 +281,11 @@ internal object ActivityRepository {
             entry.band?.let { helper.deleteActivity(it.sessionKey) }
             entry.track?.let {
                 helper.deleteTrack(it.id)
-                helper.deleteActivity(ActivityKeys.trackKey(it.startMs))
+                helper.deleteActivity(ActivityKeys.trackKey(entry.originalStartMs ?: it.startMs))
             }
             if (entry.band == null) helper.deleteActivity(entry.key)
         }
+        ActivityEditStore.restoreOriginal(context, entry.key)
     }
 
     /** Synchronizes a stale complete archive in bounded steps; returns the current migration status. */
@@ -325,7 +353,7 @@ internal object ActivityRepository {
         val status = synchronizeIfStale(context)
         if (!status.complete) null
         else {
-            ActivityDatabase(context).use { helper ->
+            val raw = ActivityDatabase(context).use { helper ->
                 val where = if (startMs != null && endMs != null) "WHERE start_ms>=? AND start_ms<?" else ""
                 val args = if (startMs != null && endMs != null) arrayOf(startMs.toString(), endMs.toString()) else null
                 helper.readableDatabase.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
@@ -348,6 +376,7 @@ internal object ActivityRepository {
                     } }
                 }
             }
+            ActivityEditApplication.applyToBands(context, raw)
         }
     } catch (_: Exception) { null }
 
@@ -359,8 +388,9 @@ internal object ActivityRepository {
             readInternal(startMs, endMs, excluded)
         private fun readInternal(startMs: Long?, endMs: Long?, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot {
             val sessions = bandSessions(context, startMs, endMs)
-                ?: return if (startMs != null && endMs != null) legacy.readRange(startMs, endMs, excluded) else legacy.read(excluded)
-            return ActivitiesReadSnapshot(sessions = sessions)
+            if (sessions != null) return ActivitiesReadSnapshot(sessions = sessions)
+            val snapshot = if (startMs != null && endMs != null) legacy.readRange(startMs, endMs, excluded) else legacy.read(excluded)
+            return snapshot.copy(sessions = ActivityEditApplication.applyToBands(context, snapshot.sessions))
         }
     }
 }

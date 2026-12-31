@@ -30,7 +30,7 @@ import org.maplibre.geojson.Point
  * offline [TrackView] is shown instead.
  */
 @SuppressLint("ViewConstructor")
-class MapTrackView(context: Context, private val points: List<PositionPoint>) : FrameLayout(context) {
+class MapTrackView(context: Context, private val points: List<PositionPoint>, private val selection: TrackSelection? = null) : FrameLayout(context) {
     private val palette = AppPalette.of(context)
     private val density = resources.displayMetrics.density
     private val map: MapView
@@ -69,7 +69,18 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
         val pts = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
         if (pts.size < 2) return
         fun p(x: PositionPoint) = Point.fromLngLat(x.longitude, x.latitude)
-        val lines = if (scale != null) segments.map { s ->
+        val excludedColor = if (palette.dark) "#77738A" else "#9A96AA"
+        val lines = if (selection != null) {
+            TrackSpeeds.segments(points).map { s ->
+                val selected = (s.from.timeMs + s.to.timeMs) / 2 in selection.startMs..selection.endMs
+                val color = when {
+                    !selected -> excludedColor
+                    scale != null -> hex(TrackSpeeds.color(s.speedMps, scale))
+                    else -> hex(palette.accent)
+                }
+                Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to)))).apply { addStringProperty("color", color) }
+            }
+        } else if (scale != null) segments.map { s ->
             Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to)))).apply { addStringProperty("color", hex(TrackSpeeds.color(s.speedMps, scale))) }
         } else listOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { p(it) })).apply { addStringProperty("color", hex(palette.accent)) })
         style.addSource(GeoJsonSource("pl-track", FeatureCollection.fromFeatures(lines)))
@@ -82,9 +93,16 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
                 PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(fill),
                 PropertyFactory.circleStrokeColor(ring), PropertyFactory.circleStrokeWidth(3f)))
         }
-        marker("finish", pts.last(), "#111111", "#FFFFFF")
-        marker("start", pts.first(), "#2EBD59", "#FFFFFF")
-        val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.latitude, it.longitude) }).build()
+        val selectedPts = if (selection != null) pts.filter { it.timeMs in selection.startMs..selection.endMs } else pts
+        if (selection != null) {
+            selectedPts.firstOrNull()?.let { marker("start", it, "#2EBD59", "#FFFFFF") }
+            selectedPts.lastOrNull()?.let { marker("finish", it, "#7C3AED", "#FFFFFF") }
+        } else {
+            marker("finish", pts.last(), "#111111", "#FFFFFF")
+            marker("start", pts.first(), "#2EBD59", "#FFFFFF")
+        }
+        val boundsPts = if (pts.isNotEmpty()) pts else points
+        val bounds = LatLngBounds.Builder().includes(boundsPts.map { LatLng(it.latitude, it.longitude) }).build()
         m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
     }
 
@@ -95,7 +113,7 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>) : 
         fallbackShown = true
         releaseMap() // #803/4: a failed map is shut down like a closed one
         removeAllViews()
-        addView(TrackView(context, points), LayoutParams(-1, -1))
+        addView(TrackView(context, points, selection), LayoutParams(-1, -1))
     }
 
     /** Stops rendering and network use when the entry is closed or the list is rebuilt. */
