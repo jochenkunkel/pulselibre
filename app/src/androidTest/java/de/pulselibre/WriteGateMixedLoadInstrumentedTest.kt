@@ -1092,9 +1092,12 @@ class WriteGateMixedLoadInstrumentedTest {
             startBackup.countDown()
             releaseBackupAfterSnapshotCreated.countDown()
             queue.shutdown()
-            maintenance.shutdownNow()
             offerProducer.shutdownNow()
+            maintenance.shutdownNow()
             liveExecutor.shutdownNow()
+            offerProducer.awaitTermination(5, TimeUnit.SECONDS)
+            maintenance.awaitTermination(5, TimeUnit.SECONDS)
+            liveExecutor.awaitTermination(5, TimeUnit.SECONDS)
             try { liveStore.close() } catch (_: Throwable) { }
             context.clearPrefs()
             root.deleteRecursively()
