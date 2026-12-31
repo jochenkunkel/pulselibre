@@ -59,11 +59,12 @@ class CirqaRecorderQueueIntegrationTest {
     private class FakeLink(
         private val started: CountDownLatch,
         private val emitReading: Boolean = false,
+        private val bpm: Int = 72,
     ) : RecorderLink {
         override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
         override fun startContinuousAllMetrics(result: (String) -> Unit) {
             started.countDown()
-            if (emitReading) onReading?.invoke(6, GarminRealtime.Reading.HeartRate(72, null))
+            if (emitReading) onReading?.invoke(6, GarminRealtime.Reading.HeartRate(bpm, null))
             result("ML-Test: Verbinde")
         }
         override fun close() = Unit
@@ -1160,6 +1161,69 @@ class CirqaRecorderQueueIntegrationTest {
             executor.awaitTermination(2, TimeUnit.SECONDS)
             RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
             RecorderStorageRecoveryGate.completeCleanClose(prefs)
+        }
+    }
+
+    @Test
+    fun uniqueSyntheticReadingPersistsExactlyOnceInSqliteAfterBlockedDrain() {
+        val executor = PausingExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 8)
+        val linkStarted = CountDownLatch(1)
+        val markerBpm = 179
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        CirqaContinuousRecordingService.writerQueueFactory = { queue }
+        CirqaContinuousRecordingService.linkFactory = {
+            FakeLink(linkStarted, emitReading = true, bpm = markerBpm)
+        }
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START),
+            )
+            assertTrue("blocked writer starts", executor.firstStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("synthetic link starts", linkStarted.await(3, TimeUnit.SECONDS))
+            assertTrue("session, attempt and uniquely marked reading are admitted",
+                await(3_000) { queue.snapshot().inFlight >= 3 })
+
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            assertTrue("stop closes admission while writer is blocked",
+                await(2_000) { !queue.snapshot().accepting })
+            executor.releaseFirst.countDown()
+            assertTrue("accepted writes and stop drain",
+                await(5_000) {
+                    !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        queue.snapshot().inFlight == 0 &&
+                        RestoreQuiescenceGate.awaitWritersIdle(20L)
+                })
+
+            val storedLines = events()
+            assertEquals("exactly one uniquely marked synthetic reading is stored in event lines",
+                1, storedLines.count { it.optString("type") == "reading" && it.optInt("bpm") == markerBpm })
+            val sqliteCount = CirqaDatabase(context).use { db ->
+                db.writableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM events WHERE payload_json LIKE ?",
+                    arrayOf("%\"bpm\":$markerBpm%"),
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else -1 }
+            }
+            assertEquals("direct SQLite row count for the unique reading marker is exactly one",
+                1, sqliteCount)
+            val totalReadingRows = CirqaDatabase(context).use { db ->
+                db.writableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM events WHERE kind = 'reading'",
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else -1 }
+            }
+            assertEquals("SQLite contains exactly one reading row for this isolated run",
+                1, totalReadingRows)
+        } finally {
+            executor.releaseFirst.countDown()
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+            await(3_000) { !AutoStartRecording.isServiceAlive(context) }
+            queue.shutdown()
+            executor.shutdown()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
         }
     }
 }
