@@ -1,5 +1,6 @@
 package de.pulselibre.activities
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
@@ -8,6 +9,9 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -71,12 +75,46 @@ class ActivityEditorScreenshotInstrumentedTest {
 
     private fun screenshotDir(): File = File(appBase.filesDir, "activity_editor_screenshots").apply { mkdirs() }
 
+    private fun publicRelativePath(): String =
+        Environment.DIRECTORY_DOWNLOADS + "/PulseLibreActivityEditorScreenshots"
+
+    private fun clearPublicScreenshots() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        try {
+            appBase.contentResolver.delete(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf(publicRelativePath() + "/%"),
+            )
+        } catch (_: Exception) {
+            // Best-effort cleanup of stale public copies; assertions cover the new files.
+        }
+    }
+
+    private fun publishPublicCopy(name: String, file: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val mime = if (name.endsWith(".png")) "image/png" else "text/plain"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, publicRelativePath())
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = appBase.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw AssertionError("could not create public screenshot entry $name")
+        appBase.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+        } ?: throw AssertionError("could not open public screenshot stream $name")
+        appBase.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+    }
+
     @Before fun setUp() {
         val prefs = appBase.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
         oldLanguagePresent = prefs.contains("language")
         oldLanguage = prefs.getString("language", null)
         prefs.edit().putString("language", "de").commit()
         screenshotDir().listFiles { f -> f.name.endsWith(".png") || f.name == "manifest.txt" }?.forEach { it.delete() }
+        clearPublicScreenshots()
     }
 
     @After fun tearDown() {
@@ -191,6 +229,7 @@ class ActivityEditorScreenshotInstrumentedTest {
             val file = File(screenshotDir(), "$name.png")
             FileOutputStream(file).use { bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
             assertTrue("$name: screenshot empty", file.length() > 10_000)
+            publishPublicCopy("$name.png", file)
             bitmap!!.recycle()
             instrumentation.runOnMainSync { editor?.release() }
         } finally {
@@ -209,6 +248,8 @@ class ActivityEditorScreenshotInstrumentedTest {
             listOf("editor_dark_de.png", "editor_large_font_de.png", "editor_light_de.png", "editor_no_gps_en.png"),
             files,
         )
-        File(screenshotDir(), "manifest.txt").writeText(files.joinToString("\n"))
+        val manifest = File(screenshotDir(), "manifest.txt")
+        manifest.writeText(files.joinToString("\n"))
+        publishPublicCopy("manifest.txt", manifest)
     }
 }
