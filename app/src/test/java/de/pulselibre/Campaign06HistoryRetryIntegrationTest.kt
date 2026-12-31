@@ -147,4 +147,123 @@ class Campaign06HistoryRetryIntegrationTest {
         ).first { it.isFile }.readText()
         assertTrue(planner.contains("storageRecoveryRequired"))
     }
+
+    @Test fun boundedOwnerWaitTimeoutKeepsForeignOwnerAndLateReleaseOnlyWakesReAdmission() {
+        val coordinator = WearableSessionCoordinator
+        val reservations = mutableListOf<WearableSessionCoordinator.Reservation>()
+        val owners = mutableListOf<Any>()
+        try {
+            val foreignOwner = Any()
+            assertTrue(coordinator.acquire(foreignOwner, kind = WearableSessionCoordinator.JobKind.DEVICE_STATUS))
+            owners += foreignOwner
+            val first = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.HISTORY))
+            reservations += first
+            var firstScheduled: (() -> Unit)? = null
+            var firstCancelled = false
+            var firstReleases = 0
+            var firstTimeouts = 0
+            val firstWaiter = HistoryTransportOwnerWaiter(120_000L) { _, action ->
+                firstScheduled = action
+                firstCancelled = false
+                { firstCancelled = true }
+            }
+            assertEquals(
+                WearableSessionCoordinator.ReservationReadiness.WAITING,
+                firstWaiter.awaitOwnerRelease(first, { firstReleases++ }, { firstTimeouts++ }),
+            )
+            requireNotNull(firstScheduled).invoke()
+            assertEquals("bounded wait times out exactly once", 1, firstTimeouts)
+            assertEquals("timed-out wait must not resume", 0, firstReleases)
+            assertEquals("timeout must not release a foreign BLE owner",
+                WearableSessionCoordinator.JobKind.DEVICE_STATUS, coordinator.snapshot().ownerKind)
+            assertTrue("foreign BLE owner remains held", coordinator.holder() != null)
+            coordinator.releaseReservation(first)
+            reservations.remove(first)
+
+            // A fresh retry/re-admission after timeout must reserve anew and still wait for the foreign owner.
+            val second = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.MANUAL_SYNC))
+            reservations += second
+            var secondScheduled: (() -> Unit)? = null
+            var secondReleases = 0
+            var secondTimeouts = 0
+            val secondWaiter = HistoryTransportOwnerWaiter(120_000L) { _, action ->
+                secondScheduled = action
+                { }
+            }
+            assertEquals(
+                WearableSessionCoordinator.ReservationReadiness.WAITING,
+                secondWaiter.awaitOwnerRelease(second, { secondReleases++ }, { secondTimeouts++ }),
+            )
+            coordinator.release(foreignOwner)
+            owners.remove(foreignOwner)
+            assertEquals("foreign release wakes only the current re-admitted attempt", 1, secondReleases)
+            assertEquals(0, firstReleases)
+            assertEquals(0, firstTimeouts)
+            assertEquals("cancelled timeout handle of first attempt was invoked manually", false, firstCancelled)
+            assertTrue("fresh attempt scheduled its own bound", secondScheduled != null)
+        } finally {
+            reservations.forEach { try { coordinator.releaseReservation(it) } catch (_: Exception) { } }
+            owners.forEach { try { coordinator.release(it) } catch (_: Exception) { } }
+        }
+    }
+
+    @Test fun cancelledReservationWaitWakesOnceCancelsTimeoutAndStaleGenerationCannotReAdmit() {
+        val coordinator = WearableSessionCoordinator
+        val reservations = mutableListOf<WearableSessionCoordinator.Reservation>()
+        val owners = mutableListOf<Any>()
+        try {
+            val header = HistoryDownloadHeaderController()
+            val oldGeneration = header.beginAttempt(1)
+            val foreignOwner = Any()
+            assertTrue(coordinator.acquire(foreignOwner, kind = WearableSessionCoordinator.JobKind.DEVICE_STATUS))
+            owners += foreignOwner
+            val canceled = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.HISTORY))
+            reservations += canceled
+            var scheduled: (() -> Unit)? = null
+            var cancelledTimer = false
+            var releases = 0
+            var timeouts = 0
+            val waiter = HistoryTransportOwnerWaiter(120_000L) { _, action ->
+                scheduled = action
+                cancelledTimer = false
+                { cancelledTimer = true }
+            }
+            assertEquals(
+                WearableSessionCoordinator.ReservationReadiness.WAITING,
+                waiter.awaitOwnerRelease(canceled, { releases++ }, { timeouts++ }),
+            )
+            // Abort/cancel path releases the pending reservation while the wait is active.
+            coordinator.releaseReservation(canceled)
+            reservations.remove(canceled)
+            assertEquals("cancel wakes owner-wait exactly once", 1, releases)
+            assertEquals("cancel must not time out", 0, timeouts)
+            assertTrue("cancel must cancel the scheduled timeout handle", cancelledTimer)
+            requireNotNull(scheduled).invoke()
+            coordinator.release(foreignOwner)
+            owners.remove(foreignOwner)
+            assertEquals(0, timeouts)
+            assertEquals(1, releases)
+
+            val freshReservation = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.MANUAL_SYNC))
+            reservations += freshReservation
+            val freshGeneration = header.beginAttempt(1)
+            assertTrue("new logical request gets a fresh generation", freshGeneration > oldGeneration)
+            assertFalse("old retry generation is stale for re-admission", header.isCurrent(oldGeneration))
+            assertTrue(header.isCurrent(freshGeneration))
+            var liveResumes = 0
+            val liveOwner = Any()
+            coordinator.whenAvailable {
+                liveResumes++
+                assertTrue(coordinator.acquire(liveOwner, kind = WearableSessionCoordinator.JobKind.LIVE))
+            }
+            assertEquals("live waits while fresh reservation is held", 0, liveResumes)
+            coordinator.releaseReservation(freshReservation)
+            reservations.remove(freshReservation)
+            assertEquals("release after fresh attempt resumes live exactly once", 1, liveResumes)
+            owners += liveOwner
+        } finally {
+            reservations.forEach { try { coordinator.releaseReservation(it) } catch (_: Exception) { } }
+            owners.forEach { try { coordinator.release(it) } catch (_: Exception) { } }
+        }
+    }
 }
