@@ -117,6 +117,7 @@ class CirqaRecorderQueueIntegrationTest {
         val faultPosted = CountDownLatch(1)
         val linkCalls = AtomicInteger(0)
         val insertAttempts = AtomicInteger(0)
+        val readerCallback = AtomicReference<((Int, GarminRealtime.Reading) -> Unit)?>(null)
         val rawLockFailure = AtomicReference<Throwable?>(null)
         val gateFailure = AtomicReference<Throwable?>(null)
         val rawLockThread = Thread({
@@ -152,29 +153,16 @@ class CirqaRecorderQueueIntegrationTest {
             prefs.edit().clear().commit()
             RecorderStorageRecoveryGate.resetProcessStateForTest()
             CirqaDatabase(context).use { it.ensureHistoricalStoreCopied(); it.writableDatabase.execSQL("DELETE FROM events") }
-            rawLockThread.start()
-            assertTrue("raw SQLite write lock must be held", rawLockHeld.await(5, TimeUnit.SECONDS))
-            gateHolder.start()
-            assertTrue("coordinated BACKUP gate must be held", gateHeld.await(5, TimeUnit.SECONDS))
-
             CirqaContinuousRecordingService.writerQueueFactory = { queue }
-            // First task performs all six bounded SQLite attempts against the raw lock. On the first insert
-            // attempt of the next accepted task (attempt 7), release the raw lock and wait until its connection
-            // is closed; this deterministically yields one exhausted task and subsequent successful writes.
-            CirqaDatabaseEventLineStore.beforeInsertForTest = {
-                if (insertAttempts.incrementAndGet() == 7) {
-                    releaseRawLock.countDown()
-                    check(rawLockReleased.await(5, TimeUnit.SECONDS)) { "raw lock was not released" }
-                }
-            }
             CirqaContinuousRecordingService.linkFactory = {
                 linkCalls.incrementAndGet()
                 object : RecorderLink {
                     override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
                     override fun startContinuousAllMetrics(result: (String) -> Unit) {
+                        readerCallback.set(onReading)
                         linkStarted.countDown()
-                        readings.forEach { bpm -> onReading?.invoke(6, GarminRealtime.Reading.HeartRate(bpm, null)) }
-                        result("connected")
+                        // Keep the probe open so no reconnect attempt adds control writes while the lock is held.
+                        result("ML-Test: Verbinde")
                     }
                     override fun close() = Unit
                 }
@@ -186,11 +174,32 @@ class CirqaRecorderQueueIntegrationTest {
                 Intent(context, CirqaContinuousRecordingService::class.java).setAction(CirqaContinuousRecordingService.ACTION_START),
             )
             assertTrue("link must start", linkStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("recorder session start/attempt must persist and open the store handle before the lock",
+                await(5_000) {
+                    val snapshot = queue.snapshot()
+                    snapshot.persisted >= 2L && snapshot.inFlight == 0 && snapshot.failed == 0L &&
+                        linkCalls.get() == 1
+                })
+            rawLockThread.start()
+            assertTrue("raw SQLite write lock must be held", rawLockHeld.await(5, TimeUnit.SECONDS))
+            gateHolder.start()
+            assertTrue("coordinated BACKUP gate must be held", gateHeld.await(5, TimeUnit.SECONDS))
+            // First reading task performs all six bounded SQLite attempts against the raw lock. On the first
+            // insert attempt of the next accepted task (attempt 7), release the raw lock and wait until its
+            // connection is closed; this yields exactly one exhausted task and successful subsequent inserts.
+            CirqaDatabaseEventLineStore.beforeInsertForTest = {
+                if (insertAttempts.incrementAndGet() == 7) {
+                    releaseRawLock.countDown()
+                    check(rawLockReleased.await(5, TimeUnit.SECONDS)) { "raw lock was not released" }
+                }
+            }
+            val onReading = requireNotNull(readerCallback.get())
+            readings.forEach { bpm -> onReading(6, GarminRealtime.Reading.HeartRate(bpm, null)) }
             assertTrue("queue must saturate at capacity with explicit admission rejection",
                 await(5_000) {
                     val snapshot = queue.snapshot()
                     snapshot.peakInFlight == capacity && snapshot.inFlight == capacity &&
-                        snapshot.admissionRejected >= 1L && snapshot.persisted == 0L
+                        snapshot.admissionRejected >= 1L && snapshot.persisted >= 2L
                 })
             assertTrue("storage fault handler must be posted", faultPosted.await(5, TimeUnit.SECONDS))
             val holdUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
@@ -207,17 +216,16 @@ class CirqaRecorderQueueIntegrationTest {
 
             val fault = RecorderStorageFaultStore.read(prefs)
             assertTrue("storage fault must be active", fault.active)
-            assertEquals("rejected readings must be counted independently", 18, fault.droppedReadings)
+            assertEquals("16 rejected plus 1 failed reading must be counted independently", 17, fault.droppedReadings)
             assertTrue("fault history must contain the real SQLite busy exhaustion",
                 fault.eventHistory.any { it.cause == "sqlite_busy_exhausted" } || fault.cause == "sqlite_busy_exhausted")
             val queueSnapshot = queue.snapshot()
             assertEquals(capacity, queueSnapshot.peakInFlight)
-            assertEquals(capacity.toLong(), queueSnapshot.admissionAccepted)
+            assertEquals("two control tasks plus 64 admitted readings", (capacity + 2).toLong(), queueSnapshot.admissionAccepted)
             assertEquals(queueSnapshot.admissionAccepted, queueSnapshot.persisted + queueSnapshot.failed)
             assertEquals("one accepted task must fail after exhausted BUSY retries", 1L, queueSnapshot.failed)
-            assertEquals("all other accepted tasks must persist", 63L, queueSnapshot.persisted)
-            assertTrue("admission rejections must exceed dropped readings due to control writes",
-                queueSnapshot.admissionRejected >= fault.droppedReadings.toLong())
+            assertEquals("all other accepted tasks must persist", 65L, queueSnapshot.persisted)
+            assertTrue("at least 16 readings must be explicitly rejected", queueSnapshot.admissionRejected >= 16L)
             val persistedReadings = CirqaDatabase(context).use { db -> db.readingLines().map { JSONObject(it).getInt("bpm") } }
             assertEquals("independent SQLite reading count must equal accepted readings",
                 emittedReadings - fault.droppedReadings, persistedReadings.size)
