@@ -694,7 +694,7 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             Log.i(PROBE_TAG, "lock_contention elapsedMs=$elapsed integrity=${contended.dbIntegrity} counts=${contended.tableCounts}")
             assertTrue("export under lock contention must stay bounded, took ${elapsed}ms", elapsed < 1_000L)
             assertFalse("lock contention must never report a complete successful read: ${contended.dbIntegrity}",
-                contended.dbIntegrity == "ok" && contended.databaseAvailable)
+                contended.dbIntegrity == "ok")
             assertTrue("lock contention stays typed unknown/timeout or failed check: ${contended.dbIntegrity}",
                 contended.dbIntegrity.contains("Zeitbudget") || contended.dbIntegrity.contains("Prüfung fehlgeschlagen") ||
                     contended.dbIntegrity.contains("nicht lesbar"))
