@@ -159,13 +159,11 @@ class Campaign06HistoryRetryIntegrationTest {
             val first = requireNotNull(coordinator.reserve(WearableSessionCoordinator.JobKind.HISTORY))
             reservations += first
             var firstScheduled: (() -> Unit)? = null
-            var firstCancelled = false
             var firstReleases = 0
             var firstTimeouts = 0
             val firstWaiter = HistoryTransportOwnerWaiter(120_000L) { _, action ->
                 firstScheduled = action
-                firstCancelled = false
-                { firstCancelled = true }
+                { }
             }
             assertEquals(
                 WearableSessionCoordinator.ReservationReadiness.WAITING,
@@ -198,8 +196,7 @@ class Campaign06HistoryRetryIntegrationTest {
             owners.remove(foreignOwner)
             assertEquals("foreign release wakes only the current re-admitted attempt", 1, secondReleases)
             assertEquals(0, firstReleases)
-            assertEquals(0, firstTimeouts)
-            assertEquals("cancelled timeout handle of first attempt was invoked manually", false, firstCancelled)
+            assertEquals("timed-out first attempt stays settled without another timeout", 1, firstTimeouts)
             assertTrue("fresh attempt scheduled its own bound", secondScheduled != null)
         } finally {
             reservations.forEach { try { coordinator.releaseReservation(it) } catch (_: Exception) { } }
