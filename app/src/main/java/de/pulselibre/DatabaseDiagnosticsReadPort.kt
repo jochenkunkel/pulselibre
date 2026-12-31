@@ -7,19 +7,41 @@ import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import java.io.File
 
+/** Typed result for an export whose caller budget expired before the read finished. */
+internal const val DATABASE_DIAGNOSTICS_CANCELLED = "Datenbankprüfung abgebrochen"
+
+internal enum class DatabaseDiagnosticsState {
+    NOT_REQUESTED,
+    OK,
+    INTEGRITY_PROBLEM,
+    TIMEOUT,
+    CANCELLED,
+    BUSY,
+    UNAVAILABLE,
+}
+
+internal fun databaseDiagnosticsStateFor(integrity: String): DatabaseDiagnosticsState = when (integrity) {
+    "ok" -> DatabaseDiagnosticsState.OK
+    DATABASE_DIAGNOSTICS_CANCELLED -> DatabaseDiagnosticsState.CANCELLED
+    "nicht geprüft" -> DatabaseDiagnosticsState.NOT_REQUESTED
+    "Datenbank nicht lesbar", "Prüfung fehlgeschlagen", "keine Antwort" ->
+        DatabaseDiagnosticsState.UNAVAILABLE
+    else -> DatabaseDiagnosticsState.INTEGRITY_PROBLEM
+}
+
 internal data class DatabaseDiagnosticsData(
     val integrity: String = "nicht geprüft",
     val tableCounts: Map<String, Long?> = emptyMap(),
-    val databaseBytes: Long = 0L,
+    /** Measured file length in bytes; null means unknown (never 0 as a stand-in for unknown). */
+    val databaseBytes: Long? = null,
     val sampleIds: Set<String> = emptySet(),
     val sourceHashes: Set<String> = emptySet(),
     val databaseAvailable: Boolean = false,
     val sourceHashesAvailable: Boolean = false,
-    val fitReferenceAnomalies: Long? = null
+    val fitReferenceAnomalies: Long? = null,
+    val state: DatabaseDiagnosticsState = databaseDiagnosticsStateFor(integrity),
+    val tableCountsKnown: Boolean = tableCounts.isNotEmpty(),
 )
-
-/** Typed result for an export whose caller budget expired before the read finished. */
-internal const val DATABASE_DIAGNOSTICS_CANCELLED = "Datenbankprüfung abgebrochen"
 
 /**
  * Typed read boundary for read-only database integrity/count/id diagnostics.
@@ -49,7 +71,8 @@ internal class DatabaseSqliteDiagnosticsReadPort(
 
         var integrity = "nicht geprüft"
         val counts = LinkedHashMap<String, Long?>()
-        var dbBytes = 0L
+        var dbBytes: Long? = null
+        var tableCountsKnown = false
         var sampleIds = emptySet<String>()
         var sourceHashes = emptySet<String>()
         var databaseAvailable = false
@@ -94,8 +117,9 @@ internal class DatabaseSqliteDiagnosticsReadPort(
                         activeQuery("SELECT COUNT(*) FROM $table").use { if (it.moveToFirst()) it.getLong(0) else null }
                     }
                 }
+                tableCountsKnown = true
                 checkCancelled()
-                dbBytes = try { File(db.path).length() } catch (_: Exception) { 0L }
+                dbBytes = try { File(db.path).length() } catch (_: Exception) { null }
                 if ("observations" in availableTables && "fit_sources" in availableTables) {
                     val sampleIdsReadable = try {
                         activeQuery(
@@ -153,11 +177,21 @@ internal class DatabaseSqliteDiagnosticsReadPort(
         } catch (_: Exception) {
             if (cancellationSignal?.isCanceled == true) return cancelled()
             integrity = "Datenbank nicht lesbar"
+            tableCountsKnown = false
+            counts.clear()
         }
         if (cancellationSignal?.isCanceled == true) return cancelled()
         return DatabaseDiagnosticsData(
-            integrity, counts, dbBytes, sampleIds, sourceHashes, databaseAvailable,
-            sourceHashesAvailable, fitReferenceAnomalies
+            integrity = integrity,
+            tableCounts = counts,
+            databaseBytes = dbBytes,
+            sampleIds = sampleIds,
+            sourceHashes = sourceHashes,
+            databaseAvailable = databaseAvailable,
+            sourceHashesAvailable = sourceHashesAvailable,
+            fitReferenceAnomalies = fitReferenceAnomalies,
+            state = databaseDiagnosticsStateFor(integrity),
+            tableCountsKnown = tableCountsKnown,
         )
     }
 

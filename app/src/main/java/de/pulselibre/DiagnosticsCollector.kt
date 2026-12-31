@@ -65,6 +65,7 @@ internal object DiagnosticsCollector {
             appVersion = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?" } catch (_: Exception) { "?" },
             androidRelease = Build.VERSION.RELEASE, sdkInt = Build.VERSION.SDK_INT, deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
             dbIntegrity = diagnostics.integrity, dbBytes = diagnostics.databaseBytes, tableCounts = diagnostics.tableCounts,
+            dbStatus = diagnostics.state, tableCountsKnown = diagnostics.tableCountsKnown,
             verifiedFitFiles = fitFiles.size, verifiedFitBytes = fitFiles.sumOf { it.length() },
             recorderFlagFresh = flagFresh, serviceAlive = serviceAlive,
             lastReadingAgeSeconds = lastReading?.let { (nowMs - it) / 1000 }, heartbeatAgeSeconds = heartbeat?.let { (nowMs - it) / 1000 },
@@ -89,9 +90,16 @@ internal object DiagnosticsCollector {
         timeoutMs: Long,
         databaseRead: ((CancellationSignal) -> DatabaseDiagnosticsData)?,
     ): DatabaseDiagnosticsData {
-        if (timeoutMs <= 0L) return databaseUnavailable("Datenbankprüfung nicht verfügbar (Zeitbudget deaktiviert)")
+        if (timeoutMs <= 0L) {
+            return databaseUnavailable(
+                "Datenbankprüfung nicht verfügbar (Zeitbudget deaktiviert)", DatabaseDiagnosticsState.TIMEOUT,
+            )
+        }
         if (!databaseReadBusy.compareAndSet(false, true)) {
-            return databaseUnavailable("Datenbankprüfung nicht verfügbar (vorherige Prüfung läuft noch oder ist blockiert)")
+            return databaseUnavailable(
+                "Datenbankprüfung nicht verfügbar (vorherige Prüfung läuft noch oder ist blockiert)",
+                DatabaseDiagnosticsState.BUSY,
+            )
         }
         val signal = CancellationSignal()
         val read = databaseRead ?: { activeSignal ->
@@ -113,24 +121,36 @@ internal object DiagnosticsCollector {
             future.cancel(false)
             cancelSignalQuietly(signal)
             databaseUnavailable(
-                "Datenbankprüfung nicht verfügbar (Zeitbudget ${timeoutMs} ms überschritten; Datenbank blockiert oder langsam)"
+                "Datenbankprüfung nicht verfügbar (Zeitbudget ${timeoutMs} ms überschritten; Datenbank blockiert oder langsam)",
+                DatabaseDiagnosticsState.TIMEOUT,
             )
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             future.cancel(false)
             cancelSignalQuietly(signal)
-            databaseUnavailable("Datenbankprüfung abgebrochen (Thread unterbrochen)")
+            databaseUnavailable("Datenbankprüfung abgebrochen (Thread unterbrochen)", DatabaseDiagnosticsState.CANCELLED)
         } catch (_: ExecutionException) {
             if (signal.isCanceled) {
-                databaseUnavailable("Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)")
+                databaseUnavailable(
+                    "Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)",
+                    DatabaseDiagnosticsState.TIMEOUT,
+                )
             } else {
-                databaseUnavailable("Datenbankprüfung nicht verfügbar (Prüfung fehlgeschlagen)")
+                databaseUnavailable(
+                    "Datenbankprüfung nicht verfügbar (Prüfung fehlgeschlagen)",
+                    DatabaseDiagnosticsState.UNAVAILABLE,
+                )
             }
         } catch (_: Exception) {
             if (signal.isCanceled) {
-                databaseUnavailable("Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)")
+                databaseUnavailable(
+                    "Datenbankprüfung abgebrochen (Zeitbudget ${timeoutMs} ms überschritten)",
+                    DatabaseDiagnosticsState.TIMEOUT,
+                )
             } else {
-                databaseUnavailable("Datenbankprüfung nicht verfügbar")
+                databaseUnavailable(
+                    "Datenbankprüfung nicht verfügbar", DatabaseDiagnosticsState.UNAVAILABLE,
+                )
             }
         }
     }
@@ -143,5 +163,8 @@ internal object DiagnosticsCollector {
         }
     }
 
-    private fun databaseUnavailable(integrity: String) = DatabaseDiagnosticsData(integrity = integrity)
+    private fun databaseUnavailable(
+        integrity: String,
+        state: DatabaseDiagnosticsState,
+    ) = DatabaseDiagnosticsData(integrity = integrity, state = state, tableCountsKnown = false, databaseBytes = null)
 }

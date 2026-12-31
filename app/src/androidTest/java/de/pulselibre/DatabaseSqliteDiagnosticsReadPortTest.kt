@@ -35,8 +35,10 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         try {
             val data = DatabaseSqliteDiagnosticsReadPort(IsolatedContext(base, root)).read(null)
             assertEquals("Datenbank nicht lesbar", data.integrity)
+            assertEquals(DatabaseDiagnosticsState.UNAVAILABLE, data.state)
             assertTrue(data.tableCounts.isEmpty())
-            assertEquals(0L, data.databaseBytes)
+            assertFalse(data.tableCountsKnown)
+            assertNull(data.databaseBytes)
             assertTrue(data.sampleIds.isEmpty())
             assertTrue(data.sourceHashes.isEmpty())
             assertFalse(data.databaseAvailable)
@@ -180,7 +182,13 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             assertTrue("entered blocking database read", entered.await(1, TimeUnit.SECONDS))
             assertTrue("export must be bounded despite blocked database read, took ${elapsedMs}ms", elapsedMs < 1_000L)
             assertTrue("blocked database read marked unknown: ${snapshot.dbIntegrity}", snapshot.dbIntegrity.contains("Zeitbudget"))
+            assertEquals(DatabaseDiagnosticsState.TIMEOUT, snapshot.dbStatus)
+            assertNull(snapshot.dbBytes)
+            assertFalse(snapshot.tableCountsKnown)
             assertTrue(snapshot.tableCounts.isEmpty())
+            val formattedTimeout = DiagnosticsFormat.app(snapshot)
+            assertTrue(formattedTimeout.contains("Datenbankgröße: unbekannt"))
+            assertFalse(formattedTimeout.contains("Datenbankgröße: 0 B"))
             assertNotNull(snapshot.recorderQueue)
             assertTrue(snapshot.recorderQueue!!.contains("UNBEKANNT"))
             assertEquals(1, calls.get())
@@ -196,6 +204,9 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             assertTrue("second export must not queue behind stuck database read, took ${secondMs}ms", secondMs < 1_000L)
             assertTrue("previously stuck check stays visible: ${second.dbIntegrity}",
                 second.dbIntegrity.contains("vorherige Prüfung") || second.dbIntegrity.contains("Zeitbudget"))
+            assertEquals(DatabaseDiagnosticsState.BUSY, second.dbStatus)
+            assertNull(second.dbBytes)
+            assertFalse(second.tableCountsKnown)
             assertEquals("no second database read while previous one is blocked", 1, calls.get())
         } finally {
             release.countDown()
@@ -461,6 +472,9 @@ class DatabaseSqliteDiagnosticsReadPortTest {
             assertTrue("timeout export must stay bounded, took ${elapsed}ms", elapsed < 1_000L)
             assertTrue("timeout is visible and not classified as corruption: ${timedOut.dbIntegrity}",
                 timedOut.dbIntegrity.contains("Zeitbudget") && !timedOut.dbIntegrity.contains("nicht lesbar"))
+            assertEquals(DatabaseDiagnosticsState.TIMEOUT, timedOut.dbStatus)
+            assertNull(timedOut.dbBytes)
+            assertFalse(timedOut.tableCountsKnown)
             assertTrue("signal must be cancelled on timeout", cancelObserved.await(1, TimeUnit.SECONDS))
             assertTrue("per-request signal is canceled", signalSeen.get()?.isCanceled == true)
             assertFalse("worker thread must not be interrupted", workerInterrupted.get())
@@ -549,6 +563,87 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         }
     }
 
+    @Test fun activeSqliteQueryCancellationReleasesResourcesAndAllowsReaccess() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-active-cancel-").toFile()
+        val context = IsolatedContext(base, root)
+        val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+        val writer = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            val mode = writer.rawQuery("PRAGMA journal_mode=WAL", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else "unknown"
+            }
+            assertEquals("wal", mode.lowercase())
+            writer.beginTransaction()
+            try {
+                writer.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY, payload_json TEXT)")
+                writer.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, measured_at_ms INTEGER, value REAL, unit TEXT, sample_id TEXT)")
+                writer.execSQL("CREATE TABLE fit_sources(source_sha256 TEXT)")
+                writer.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT, device_id TEXT, metric TEXT, measured_at_ms INTEGER, source_sha256 TEXT)")
+                writer.execSQL("CREATE TABLE fit_device_metadata(id INTEGER PRIMARY KEY)")
+                writer.execSQL("CREATE TABLE raw_device_metadata(id INTEGER PRIMARY KEY)")
+                writer.execSQL("CREATE TABLE fit_unmapped_fields(id INTEGER PRIMARY KEY)")
+                writer.execSQL(
+                    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) " +
+                        "INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) " +
+                        "SELECT 'd','heart_rate', a.x + (b.x-1)*1000, 70, 'bpm', " +
+                        "'sample-' || printf('%064d', a.x + (b.x-1)*1000) " +
+                        "FROM n a CROSS JOIN n b WHERE a.x + (b.x-1)*1000 <= 200000"
+                )
+                writer.execSQL(
+                    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000) " +
+                        "INSERT INTO fit_sources(source_sha256) SELECT 'sha-' || printf('%060d', a.x + (b.x-1)*1000) " +
+                        "FROM n a CROSS JOIN n b WHERE a.x + (b.x-1)*1000 <= 10000"
+                )
+                writer.execSQL(
+                    "INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256) " +
+                        "SELECT sample_id,'d','heart_rate',measured_at_ms,'sha-' || printf('%060d', ((rowid - 1) % 10000) + 1) " +
+                        "FROM observations"
+                )
+                writer.setTransactionSuccessful()
+            } finally {
+                writer.endTransaction()
+            }
+
+            val signal = CancellationSignal()
+            val started = CountDownLatch(1)
+            val result = AtomicReference<DatabaseDiagnosticsData?>(null)
+            val reader = Thread({
+                started.countDown()
+                result.set(DatabaseSqliteDiagnosticsReadPort(context).read(signal))
+            }, "diagnostics-active-query-cancel")
+            reader.start()
+            assertTrue("reader thread must start", started.await(2, TimeUnit.SECONDS))
+            Thread.sleep(20)
+            signal.cancel()
+            reader.join(20_000)
+            assertFalse("reader thread must finish after cancellation", reader.isAlive)
+            val cancelled = requireNotNull(result.get())
+            assertCancelled(cancelled)
+            // The diagnostic connection must be closed before a checkpoint/re-access.
+            writer.execSQL("INSERT INTO events(payload_json) VALUES('after-cancel')")
+            writer.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("no read-only diagnostic snapshot may keep WAL checkpoint busy", 0, cursor.getInt(0))
+            }
+            val reaccessSignal = CancellationSignal()
+            val normal = DatabaseSqliteDiagnosticsReadPort(context).read(reaccessSignal)
+            assertEquals("ok", normal.integrity)
+            assertEquals(DatabaseDiagnosticsState.OK, normal.state)
+            assertTrue(normal.tableCountsKnown)
+            assertEquals(200000L, normal.tableCounts["observations"])
+            assertEquals(1L, normal.tableCounts["events"])
+            assertTrue("normal read must report a measured size", (normal.databaseBytes ?: -1L) > 0L)
+            assertTrue("normal read must survive cancellation of the previous export", !reaccessSignal.isCanceled)
+            writer.close()
+            assertEquals("no diagnostic connection descriptors may remain after cancel and re-access",
+                0, openDatabaseDescriptors(dbFile))
+        } finally {
+            try { writer.close() } catch (_: Exception) { }
+            root.deleteRecursively()
+        }
+    }
+
     private fun createSmallDiagnosticDatabase(root: File) {
         val context = IsolatedContext(ApplicationProvider.getApplicationContext(), root)
         CirqaDatabase(context).use { helper ->
@@ -565,8 +660,10 @@ class DatabaseSqliteDiagnosticsReadPortTest {
 
     private fun assertCancelled(data: DatabaseDiagnosticsData) {
         assertEquals(DATABASE_DIAGNOSTICS_CANCELLED, data.integrity)
+        assertEquals(DatabaseDiagnosticsState.CANCELLED, data.state)
         assertTrue(data.tableCounts.isEmpty())
-        assertEquals(0L, data.databaseBytes)
+        assertFalse(data.tableCountsKnown)
+        assertNull(data.databaseBytes)
         assertTrue(data.sampleIds.isEmpty())
         assertTrue(data.sourceHashes.isEmpty())
         assertFalse(data.databaseAvailable)
