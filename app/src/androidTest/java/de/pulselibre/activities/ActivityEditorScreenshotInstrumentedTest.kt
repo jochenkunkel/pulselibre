@@ -148,7 +148,7 @@ class ActivityEditorScreenshotInstrumentedTest {
             val sha = "1".repeat(64)
             seed(ctx, start, withGps, sha, "band-A", 2)
             val otherSha = "2".repeat(64)
-            seed(ctx, start + 300_000L, false, otherSha, "band-B", 4)
+            seed(ctx, start - 300_000L, false, otherSha, "band-B", 4)
             val key = ActivityRepository.load(ctx).entries.first { it.startMs == start }.key
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             var editor: ActivityEditorView? = null

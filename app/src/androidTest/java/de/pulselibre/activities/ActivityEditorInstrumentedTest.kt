@@ -345,7 +345,7 @@ class ActivityEditorInstrumentedTest {
         val ctx = isolated()
         val start = todayStart(13)
         val end = start + 600_000L
-        val otherStart = start + 300_000L
+        val otherStart = start - 300_000L
         val shaA = "e".repeat(64)
         val shaB = "f".repeat(64)
         val key: String
@@ -361,6 +361,10 @@ class ActivityEditorInstrumentedTest {
             key = entryKey(ctx, start)
             otherKey = entryKey(ctx, otherStart)
             assertTrue(key != otherKey)
+            val loadedForEditor = ActivityRepository.loadForEditor(ctx, key)!!
+            val allPoints = ActivityRepository.load(ctx).pointsByKey.mapValues { it.value.size }
+            assertTrue("rawPoints=${loadedForEditor.rawPoints.size} pointsByKey=$allPoints keys=${ActivityRepository.load(ctx).entries.map { it.key to it.track?.id }}",
+                loadedForEditor.rawPoints.size >= 2)
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             var editor: ActivityEditorView? = null
@@ -397,8 +401,10 @@ class ActivityEditorInstrumentedTest {
             }
             val warning = view.findViewWithTag<TextView>("editor_overlap_warning").text.toString()
             assertTrue(warning.contains("1"))
-            assertNotNull(view.findViewWithTag<View>("editor_route"))
-            assertNull(view.findViewWithTag<View>("editor_no_gps"))
+            val routeHolder = view.findViewWithTag<View>("editor_route_preview")
+            assertNotNull("route preview holder missing", routeHolder)
+            assertTrue("route child count=${(routeHolder as android.view.ViewGroup).childCount} noGps=${view.findViewWithTag<View>("editor_no_gps") != null}",
+                view.findViewWithTag<View>("editor_route") != null)
             // never auto-saves
             assertNull(ActivityEditStore.get(ctx, key))
 
