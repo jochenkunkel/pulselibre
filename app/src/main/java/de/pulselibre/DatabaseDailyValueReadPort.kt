@@ -9,7 +9,7 @@ import java.time.Instant
 internal class DatabaseDailyValueReadPort(
     private val context: Context,
     private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
-) : DailyValueReadPort {
+) : DailyValueReadPort, DashboardObservationReadPort {
     override fun read(
         metric: DashboardMeasurement,
         startInclusive: Instant,
@@ -18,7 +18,32 @@ internal class DatabaseDailyValueReadPort(
         readEvents(db.readableDatabase, metric, startInclusive, endExclusive)
     }
 
+    override fun readObserved(
+        metric: DashboardMeasurement,
+        startInclusive: Instant,
+        endExclusive: Instant,
+    ): List<DashboardObservation> = helperFactory(context).use { db ->
+        readObservedEvents(db.readableDatabase, metric, startInclusive, endExclusive)
+    }
+
     companion object {
+        private inline fun scanPayloads(
+            db: SQLiteDatabase,
+            metric: DashboardMeasurement,
+            startInclusive: Instant,
+            endExclusive: Instant,
+            consume: (String) -> Unit,
+        ) {
+            db.rawQuery(
+                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ?
+                   AND dashboard_time >= ? AND dashboard_time < ? AND payload_json LIKE ?""",
+                arrayOf(metric.service.toString(), CirqaDatabase.timeKey(startInclusive), CirqaDatabase.timeKey(endExclusive),
+                    "%\"${metric.key}\"%")
+            ).use { cursor ->
+                while (cursor.moveToNext()) consume(cursor.getString(0))
+            }
+        }
+
         /** Shared SQL/JSON contract for the typed daily-value reader and batched trend-card adapter. */
         internal fun readEvents(
             db: SQLiteDatabase,
@@ -27,17 +52,34 @@ internal class DatabaseDailyValueReadPort(
             endExclusive: Instant
         ): List<Pair<Instant, Double>> {
             val rows = ArrayList<Pair<Instant, Double>>()
-            db.rawQuery(
-                """SELECT payload_json FROM events WHERE kind = 'reading' AND service = ?
-                   AND dashboard_time >= ? AND dashboard_time < ? AND payload_json LIKE ?""",
-                arrayOf(metric.service.toString(), CirqaDatabase.timeKey(startInclusive), CirqaDatabase.timeKey(endExclusive),
-                    "%\"${metric.key}\"%")
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val event = runCatching { JSONObject(cursor.getString(0)) }.getOrNull() ?: continue
-                    val time = runCatching { Instant.parse(event.getString("received_at_utc")) }.getOrNull() ?: continue
-                    val value = metric.value(event) ?: continue
-                    if (time >= startInclusive && time < endExclusive) rows += time to value.toDouble()
+            scanPayloads(db, metric, startInclusive, endExclusive) { payload ->
+                val event = runCatching { JSONObject(payload) }.getOrNull() ?: return@scanPayloads
+                val time = runCatching { Instant.parse(event.getString("received_at_utc")) }.getOrNull() ?: return@scanPayloads
+                val value = metric.value(event) ?: return@scanPayloads
+                if (time >= startInclusive && time < endExclusive) rows += time to value.toDouble()
+            }
+            return rows
+        }
+
+        /** Same event scan, preserving each event's stable payload/line identity (#1418 B6/N14). */
+        internal fun readObservedEvents(
+            db: SQLiteDatabase,
+            metric: DashboardMeasurement,
+            startInclusive: Instant,
+            endExclusive: Instant,
+        ): List<DashboardObservation> {
+            val rows = ArrayList<DashboardObservation>()
+            scanPayloads(db, metric, startInclusive, endExclusive) { payload ->
+                val event = runCatching { JSONObject(payload) }.getOrNull() ?: return@scanPayloads
+                val time = runCatching { Instant.parse(event.getString("received_at_utc")) }.getOrNull() ?: return@scanPayloads
+                val value = metric.value(event) ?: return@scanPayloads
+                if (time >= startInclusive && time < endExclusive) {
+                    rows += DashboardObservation(
+                        source = DashboardObservationSource.LIVE,
+                        time = time,
+                        value = value.toDouble(),
+                        identity = dashboardPayloadIdentity(payload),
+                    )
                 }
             }
             return rows

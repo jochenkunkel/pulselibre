@@ -28,4 +28,10 @@ internal data class DashboardDay(val date: LocalDate, val zone: ZoneId) {
     fun includes(time: Instant, now: Instant): Boolean = time >= start && time < end && time <= now
 }
 
-internal data class DayObservation(val time: Instant, val value: Long)
+internal data class DayObservation(
+    val time: Instant,
+    val value: Long,
+    /** Source/record identity when the caller has one; legacy chart fixtures leave both null. */
+    val source: DashboardObservationSource? = null,
+    val identity: String? = null,
+)

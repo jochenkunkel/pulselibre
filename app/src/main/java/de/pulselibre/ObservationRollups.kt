@@ -192,6 +192,7 @@ object ObservationRollups {
             for (s in sources) db.execSQL("INSERT OR REPLACE INTO $THINNING_TABLE(source_sha256, before_ms) VALUES(?, ?)", arrayOf<Any>(s, cutoff))
             db.execSQL("INSERT OR REPLACE INTO $STATE_TABLE(key, value) VALUES(?, ?)", arrayOf<Any>(CUTOFF_KEY, cutoff))
             db.setTransactionSuccessful()
+            if (removed > 0) DashboardTileStatisticsCache.invalidate()
             return removed
         } finally { db.endTransaction() }
         }

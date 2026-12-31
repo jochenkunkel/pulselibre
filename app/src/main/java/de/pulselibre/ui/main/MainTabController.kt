@@ -36,10 +36,10 @@ internal class MainTabController(
         navigation.select(index)
         callbacks.onTabSelected(index)
 
-        overviewViews.forEach { it.visibility = visibility(index == OVERVIEW) }
-        historyViews.forEach { it.visibility = visibility(index == HISTORY) }
-        analysisViews.forEach { it.visibility = visibility(index == MainNavigationView.ANALYSEN) }
-        activityViews.forEach { it.visibility = visibility(index == MainNavigationView.ACTIVITIES) }
+        applyTabVisibility(overviewViews, index == OVERVIEW)
+        applyTabVisibility(historyViews, index == HISTORY)
+        applyTabVisibility(analysisViews, index == MainNavigationView.ANALYSEN)
+        applyTabVisibility(activityViews, index == MainNavigationView.ACTIVITIES)
 
         if (index == MainNavigationView.ACTIVITIES) callbacks.onActivitiesShown()
         else callbacks.onActivitiesHidden()
@@ -51,8 +51,7 @@ internal class MainTabController(
         }
         deviceViews.forEach { view ->
             val shown = index == DEVICE && (isDebugDevicesVisible() || view !in debugDeviceViews)
-            if (view is TabAwareVisibility) view.tabShown = shown
-            else view.visibility = visibility(shown)
+            applyTabVisibility(view, shown)
         }
 
         when (index) {
@@ -63,6 +62,15 @@ internal class MainTabController(
         callbacks.applyVisibleConnectionMode()
         scroll.scrollTo(0, 0)
         updateTitleBar(0)
+    }
+
+    private fun applyTabVisibility(views: List<View>, shown: Boolean) {
+        views.forEach { applyTabVisibility(it, shown) }
+    }
+
+    private fun applyTabVisibility(view: View, shown: Boolean) {
+        if (view is TabAwareVisibility) view.tabShown = shown
+        else view.visibility = visibility(shown)
     }
 
     private fun visibility(shown: Boolean) = if (shown) View.VISIBLE else View.GONE

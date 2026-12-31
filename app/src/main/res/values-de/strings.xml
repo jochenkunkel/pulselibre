@@ -2018,7 +2018,7 @@
     <string name="gm_streak_longest">Längste Serie</string>
     <string name="gm_streak_total">Erfolgreiche Tage gesamt</string>
     <string name="gm_streak_today">Heute</string>
-    <string name="gm_streak_today_reached">Heute erreicht</string>
+    <string name="gm_streak_today_reached">Tagesziel erreicht</string>
     <string name="gm_streak_today_open">Heute noch offen</string>
     <string name="gm_streak_today_under">Heute unter Ziel – laufender Tag unterbricht nicht</string>
     <string name="gm_streak_today_unknown">Heute unbekannt – Synchronisation ausstehend</string>
@@ -2028,10 +2028,35 @@
     <string name="gm_streak_paused">Erholungspause</string>
     <string name="gm_streak_goal">Tagesziel: %1$s</string>
     <string name="gm_streak_progress_today">Heute: %1$s / %2$s</string>
-    <string name="gm_streak_record">Persönlicher Rekord: %1$d Tage</string>
+    <plurals name="gm_streak_record">
+        <item quantity="one">Persönlicher Rekord: %d Tag</item>
+        <item quantity="other">Persönlicher Rekord: %d Tage</item>
+    </plurals>
     <string name="gm_streak_next_badge">Nächstes Abzeichen: %1$d Tage</string>
     <string name="gm_streak_badge_earned">Abzeichen %1$d Tage – erreicht am %2$s</string>
     <string name="gm_streak_badge_open">Abzeichen %1$d Tage</string>
+    <string name="gm_streak_day">Tag</string>
+    <plurals name="gm_streak_day_unit">
+        <item quantity="one">Tag</item>
+        <item quantity="other">Tage</item>
+    </plurals>
+    <string name="gm_streak_subtitle_steps">Tägliche Schritte</string>
+    <plurals name="gm_streak_phrase_in_a_row">
+        <item quantity="one">in Folge</item>
+        <item quantity="other">in Folge</item>
+    </plurals>
+    <string name="gm_streak_phrase_success_day">erfolgreicher Tag</string>
+    <string name="gm_streak_phrase_success_days">erfolgreiche Tage</string>
+    <string name="gm_streak_phrase_record">Bestwert</string>
+    <string name="gm_streak_phrase_paused">mit Erholungspause</string>
+    <string name="gm_streak_day_reached">Ziel erreicht</string>
+    <string name="gm_streak_day_open">Offen</string>
+    <string name="gm_streak_legend">✓ erreicht · – unbekannt · ✕ nicht erreicht · ○ offen · Ⅱ pausiert</string>
+    <string name="gm_streak_no_next_badge">Kein weiteres Abzeichen</string>
+    <string name="gm_streak_ring_goal">Ziel %1$s</string>
+    <string name="gm_streak_unit_steps">Schritte</string>
+    <string name="gm_streak_unit_calories">kcal</string>
+    <string name="gm_streak_unit_minutes">Min.</string>
     <string name="gm_streak_last_seven">Letzte 7 Tage</string>
     <string name="gm_streak_provisional">Vorläufig – unbekannte Tage oder ausstehende Synchronisation</string>
     <string name="gm_streak_retroactive">Rückwirkende Auswertung mit gewähltem festen Ziel</string>
@@ -2058,13 +2083,31 @@
     <string name="gm_streak_value_calories">mindestens %1$s aktive kcal</string>
     <string name="gm_streak_value_minutes">mindestens %1$s Bewegungsminuten</string>
     <string name="gm_streak_value_energy">Energielevelziel der vorhandenen Auswertung</string>
-    <string name="gm_streak_headline_in_follow">Tage in Folge</string>
-    <string name="gm_streak_headline_success">Erfolgreiche Tage</string>
+    <plurals name="gm_streak_headline_in_follow">
+        <item quantity="one">Tag in Folge</item>
+        <item quantity="other">Tage in Folge</item>
+    </plurals>
+    <plurals name="gm_streak_headline_success">
+        <item quantity="one">Erfolgreicher Tag</item>
+        <item quantity="other">Erfolgreiche Tage</item>
+    </plurals>
     <string name="gm_streak_headline_record">Tage – persönlicher Rekord</string>
-    <string name="gm_streak_share_unbroken">Tage in Folge – jeden Tag mindestens %1$s</string>
-    <string name="gm_streak_share_paused">erfolgreiche Tage mit freiwilliger Erholungspause</string>
-    <string name="gm_streak_share_variable">erfolgreiche Tage im jeweiligen Tagesziel</string>
-    <string name="gm_streak_share_retroactive">erfolgreiche Tage rückwirkend mit festem Ziel %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">Tag in Folge – jeden Tag mindestens %1$s</item>
+        <item quantity="other">Tage in Folge – jeden Tag mindestens %1$s</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused">
+        <item quantity="one">erfolgreicher Tag mit freiwilliger Erholungspause</item>
+        <item quantity="other">erfolgreiche Tage mit freiwilliger Erholungspause</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable">
+        <item quantity="one">erfolgreicher Tag im jeweiligen Tagesziel</item>
+        <item quantity="other">erfolgreiche Tage im jeweiligen Tagesziel</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">erfolgreicher Tag rückwirkend mit festem Ziel %1$s</item>
+        <item quantity="other">erfolgreiche Tage rückwirkend mit festem Ziel %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">Keine nachweislich lückenlose Serie vorhanden</string>
     <string name="gm_streak_share_unknown_note">Unbekannte Tage werden weder als Erfolg noch als Null gewertet.</string>
     <string name="gm_streak_share_paused_note">Enthält freiwillige Erholungspausen – keine lückenlose Serie.</string>

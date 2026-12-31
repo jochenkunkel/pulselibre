@@ -96,5 +96,6 @@ internal object MeasurementDeviceSelectionStore {
     private fun invalidateDependentCaches() {
         TrendCache.invalidate()
         SleepStageInvalidation.invalidate()
+        DashboardTileStatisticsCache.invalidate()
     }
 }
