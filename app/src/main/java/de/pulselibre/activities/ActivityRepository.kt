@@ -1338,11 +1338,13 @@ internal object ActivityMigration {
         try {
             val signature = exactSignature(context, "background_recheck")
             if (isErrorSignature(signature)) throw IllegalStateException("background source verification failed")
-            val stored = readStoredSignature(context)
-            if (stored != null && stored != signature) {
-                if (restoreInProgress()) {
-                    deferred = true
-                } else {
+            if (restoreInProgress()) {
+                // A restore/reset may have acquired the exclusive gate while the hash was running.
+                // Do not even read/modify archive state; release the writer lease and retry later.
+                deferred = true
+            } else {
+                val stored = readStoredSignature(context)
+                if (stored != null && stored != signature) {
                     VerificationProbe.emit(VerificationEvent(
                         trigger = "background_mismatch_migration", mainHashed = false, trackHashed = false,
                         mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,

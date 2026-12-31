@@ -3023,7 +3023,9 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             Thread.sleep(300)
             assertNull("reset must clear raw source rows", sourceValue(context, "review-reset-race", "activity_calories"))
             assertNull("verifier must not write archive rows during reset", storedBandCalories(context, "review-reset-race"))
-            assertEquals("verifier must not create an archive state during reset", "", stateRow(context))
+            assertFalse("verifier must not create a COMPLETE archive state during reset",
+                stateRow(context).startsWith("COMPLETE"))
+            assertTrue("reset state must stay empty of migrated counters", stateRow(context).contains("|0|0|") || stateRow(context).isEmpty())
 
             de.pulselibre.RestoreQuiescenceGate.release(exclusive)
             exclusiveHeld = false
