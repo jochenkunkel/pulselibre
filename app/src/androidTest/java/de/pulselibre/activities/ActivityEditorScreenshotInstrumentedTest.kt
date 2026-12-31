@@ -212,7 +212,9 @@ class ActivityEditorScreenshotInstrumentedTest {
                 instrumentation.runOnMainSync {
                     val v = editor!!
                     val warning = v.findViewWithTag<TextView>("editor_overlap_warning")
-                    if (warning?.visibility == View.VISIBLE && v.findViewWithTag<TextView>("editor_compare_duration") != null) {
+                    val compare = v.findViewWithTag<TextView>("editor_compare_duration")?.text?.toString().orEmpty()
+                    if (warning?.visibility == View.VISIBLE && compare.contains("00:06:00") &&
+                        v.findViewWithTag<TextView>("editor_preview_status")?.visibility == View.GONE) {
                         val width = 1080
                         v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                         val height = v.measuredHeight.coerceIn(800, 7200)

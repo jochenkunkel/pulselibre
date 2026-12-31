@@ -53,6 +53,7 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(zone)
     private val dateTimeFormat = DateTimeFormatter.ofPattern("dd.MM. HH:mm:ss").withZone(zone)
+    private val mediumFormat = DateTimeFormatter.ofPattern("dd.MM. HH:mm").withZone(zone)
 
     private var dataset: ActivityEditDataset? = null
     private var selectionStartMs = 0L
@@ -75,10 +76,10 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
         0xFF7C3AED.toInt(), 0xFF0E7490.toInt(), 0xFFBE185D.toInt(), 0xFF4D7C0F.toInt(), 0xFF6B7280.toInt(),
     )
 
-    private val left: Float get() = 54f * density
+    private val left: Float get() = 68f * density
     private val right: Float get() = width - 10f * density
     private val top: Float get() = 30f * density
-    private val bottom: Float get() = height - 24f * density
+    private val bottom: Float get() = height - 26f * density
 
     init {
         isFocusable = true
@@ -223,13 +224,13 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
         canvas.drawLine(left, top, right, top, gridPaint)
         val span = viewEndMs - viewStartMs
         if (span <= 0) return
-        val steps = 4
+        val steps = if (resources.configuration.fontScale > 1.12f || (right - left) < 220f * density) 2 else 4
+        val longSpan = span > 12 * 3600_000L
         for (i in 0..steps) {
             val t = viewStartMs + span * i / steps
             val x = timeToX(t)
             canvas.drawLine(x, top - 4 * density, x, top, gridPaint)
-            val label = if (span > 36 * 3600_000L) dateTimeFormat.format(Instant.ofEpochMilli(t)).substring(0, 8)
-                else timeFormat.format(Instant.ofEpochMilli(t))
+            val label = if (longSpan) mediumFormat.format(Instant.ofEpochMilli(t)) else timeFormat.format(Instant.ofEpochMilli(t))
             axisPaint.textAlign = when (i) { 0 -> Paint.Align.LEFT; steps -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
             canvas.drawText(label, x.coerceIn(left, right), top - 7 * density, axisPaint)
         }
@@ -290,14 +291,15 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
     }
 
     private fun drawTimeLegend(canvas: Canvas, sx: Float, ex: Float) {
-        labelPaint.textAlign = Paint.Align.LEFT
         labelPaint.color = startColor
+        labelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(context.getString(de.pulselibre.R.string.act_edit_start) + " " + timeFormat.format(Instant.ofEpochMilli(selectionStartMs)),
-            sx.coerceIn(left, right), bottom + 16 * density, labelPaint)
+            left, bottom + 16 * density, labelPaint)
         labelPaint.color = endColor
+        labelPaint.textAlign = Paint.Align.RIGHT
         val endText = context.getString(de.pulselibre.R.string.act_edit_end) + " " + timeFormat.format(Instant.ofEpochMilli(selectionEndMs))
-        val x = (ex - labelPaint.measureText(endText)).coerceIn(left, right)
-        canvas.drawText(endText, x, bottom + 16 * density, labelPaint)
+        canvas.drawText(endText, right, bottom + 16 * density, labelPaint)
+        labelPaint.textAlign = Paint.Align.LEFT
     }
 
     private fun metricLabel(key: String): String = context.getString(when (key) {
