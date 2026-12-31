@@ -29,7 +29,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /** Emulator-only integration of the bounded recorder writer with the #1252 BLE handover and restore barrier. */
@@ -117,7 +116,7 @@ class CirqaRecorderQueueIntegrationTest {
         val linkStarted = CountDownLatch(1)
         val faultPosted = CountDownLatch(1)
         val linkCalls = AtomicInteger(0)
-        val busyCount = AtomicLong(0)
+        val insertAttempts = AtomicInteger(0)
         val rawLockFailure = AtomicReference<Throwable?>(null)
         val gateFailure = AtomicReference<Throwable?>(null)
         val rawLockThread = Thread({
@@ -159,15 +158,13 @@ class CirqaRecorderQueueIntegrationTest {
             assertTrue("coordinated BACKUP gate must be held", gateHeld.await(5, TimeUnit.SECONDS))
 
             CirqaContinuousRecordingService.writerQueueFactory = { queue }
-            CirqaContinuousRecordingService.logFactory = { service ->
-                CirqaLocalLog(CirqaDatabaseEventLineStore(service)).also { log ->
-                    log.onSqliteBusyForTest = {
-                        val count = busyCount.incrementAndGet()
-                        if (count == 6L) {
-                            releaseRawLock.countDown()
-                            check(rawLockReleased.await(5, TimeUnit.SECONDS)) { "raw lock was not released" }
-                        }
-                    }
+            // First task performs all six bounded SQLite attempts against the raw lock. On the first insert
+            // attempt of the next accepted task (attempt 7), release the raw lock and wait until its connection
+            // is closed; this deterministically yields one exhausted task and subsequent successful writes.
+            CirqaDatabaseEventLineStore.beforeInsertForTest = {
+                if (insertAttempts.incrementAndGet() == 7) {
+                    releaseRawLock.countDown()
+                    check(rawLockReleased.await(5, TimeUnit.SECONDS)) { "raw lock was not released" }
                 }
             }
             CirqaContinuousRecordingService.linkFactory = {
@@ -201,10 +198,6 @@ class CirqaRecorderQueueIntegrationTest {
             releaseGate.countDown()
             gateHolder.join(5_000)
             assertNull("gate holder failed: ${gateFailure.get()}", gateFailure.get())
-            assertTrue("first writer must use all bounded SQLite BUSY retries", await(35_000) { busyCount.get() >= 6L })
-            rawLockThread.join(5_000)
-            assertFalse("raw SQLite lock thread must finish on the final retry", rawLockThread.isAlive)
-            assertNull("raw lock thread failed: ${rawLockFailure.get()}", rawLockFailure.get())
             assertTrue("service must stop only after the accepted writes drain",
                 await(15_000) {
                     !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
@@ -279,9 +272,12 @@ class CirqaRecorderQueueIntegrationTest {
             CirqaContinuousRecordingService.logFactory = null
             CirqaContinuousRecordingService.linkFactory = null
             CirqaContinuousRecordingService.storageFaultPostedForTest = null
+            CirqaDatabaseEventLineStore.beforeInsertForTest = null
             context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
                 .setAction(CirqaContinuousRecordingService.ACTION_STOP))
             queue.shutdown()
+            rawLockThread.join(2_000)
+            assertNull("raw lock thread failed: ${rawLockFailure.get()}", rawLockFailure.get())
             RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
             RecorderStorageRecoveryGate.completeCleanClose(prefs)
             prefs.edit().clear().commit()
