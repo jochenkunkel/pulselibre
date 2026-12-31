@@ -104,7 +104,12 @@ internal fun FitHistoryReader.dashboardObservations(
     end: Instant,
 ): List<DashboardObservation> {
     return try {
-        readTyped(series, start, end).observations.mapNotNull { observation ->
+        // The typed read queries raw observations, which may contain the same physical measurement in more than one
+        // FIT source file (different sample ids/source hashes). Preserve the existing R1 display contract before
+        // assigning dashboard identities: only the canonical smallest-source copy of an exact cross-file duplicate is
+        // counted; same-file repeats, different devices/metrics/units/times/values and UNKNOWN-origin rows stay.
+        val rows = CrossFileDuplicates.countOnce(readTyped(series, start, end).observations)
+        rows.mapNotNull { observation ->
             if (observation.unit != series.unit || !observation.value.isFinite() || observation.value <= 0.0) {
                 return@mapNotNull null
             }
