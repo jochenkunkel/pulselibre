@@ -412,21 +412,35 @@ internal object GamificationFormatting {
             if (evaluation.metric == StreakMetric.STEPS) integer(context, amount.toLong()) else number(context, amount)
         }
         val days = plan.days
+        val successes = context.resources.getQuantityString(R.plurals.gm_streak_headline_success, days)
+        val fixedGoalLabel = goalShort ?: goalText
+        val shareUnbroken = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_unbroken, days, fixedGoalLabel,
+        )
+        val sharePaused = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_paused, days,
+        )
+        val shareVariable = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_variable, days,
+        )
+        val shareRetroactive = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_retroactive, days, fixedGoalLabel,
+        )
         val headline = "$metricName · " + when {
-            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
-            plan.containsPause -> context.getString(R.string.gm_streak_share_paused)
-            plan.variableGoal -> context.getString(R.string.gm_streak_share_variable)
-            else -> context.getString(R.string.gm_streak_headline_success)
+            plan.unbrokenFixedGoal -> shareUnbroken
+            plan.retroactive -> shareRetroactive
+            plan.containsPause -> sharePaused
+            plan.variableGoal -> shareVariable
+            else -> successes
         }
         val metricText = if (days <= 0) {
             context.getString(R.string.gm_streak_share_none)
         } else when {
-            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.retroactive -> "$days " + context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
-            plan.containsPause -> "$days " + context.getString(R.string.gm_streak_share_paused)
-            plan.variableGoal -> "$days " + context.getString(R.string.gm_streak_share_variable)
-            else -> "$days " + context.getString(R.string.gm_streak_headline_success)
+            plan.unbrokenFixedGoal -> shareUnbroken
+            plan.retroactive -> "$days $shareRetroactive"
+            plan.containsPause -> "$days $sharePaused"
+            plan.variableGoal -> "$days $shareVariable"
+            else -> "$days $successes"
         }
         val qualifier = when {
             days <= 0 && plan.needsSync -> context.getString(R.string.gm_streak_share_unknown_note)
@@ -441,10 +455,11 @@ internal object GamificationFormatting {
             else -> null
         }
         val heroUnit = when {
-            days <= 0 -> context.getString(R.string.gm_streak_days)
-            plan.usesLongestRecord -> context.getString(R.string.gm_streak_days)
-            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_headline_in_follow)
-            else -> context.getString(R.string.gm_streak_headline_success)
+            days <= 0 || plan.usesLongestRecord ->
+                context.resources.getQuantityString(R.plurals.gm_streak_day_unit, days)
+            plan.unbrokenFixedGoal ->
+                context.resources.getQuantityString(R.plurals.gm_streak_headline_in_follow, days)
+            else -> successes
         }
         val runStart = plan.runStart
         val runEnd = plan.runEnd
@@ -465,7 +480,9 @@ internal object GamificationFormatting {
             headline = headline,
             metricText = metricText,
             periodText = period,
-            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            recordText = if (plan.record > 0) {
+                context.resources.getQuantityString(R.plurals.gm_streak_record, plan.record, plan.record)
+            } else null,
             badgeText = badge,
             qualifierText = qualifier,
             nextMilestoneText = next,
@@ -497,7 +514,7 @@ internal object GamificationFormatting {
         return GamificationShareImage.StreakContent(
             eyebrow = context.getString(R.string.gm_streak_milestone_eyebrow),
             heroNumber = integer(context, milestone.days.toLong()),
-            heroUnit = context.getString(R.string.gm_streak_days),
+            heroUnit = context.resources.getQuantityString(R.plurals.gm_streak_day_unit, milestone.days),
             headline = context.getString(R.string.gm_streak_share_milestone_headline, metricName, milestone.days),
             metricText = context.getString(R.string.gm_streak_share_milestone_metric, milestone.days, formatDate(context, plan.achievedOn)),
             periodText = context.getString(
@@ -505,7 +522,9 @@ internal object GamificationFormatting {
                 formatDate(context, plan.runStart),
                 formatDate(context, plan.achievedOn),
             ),
-            recordText = if (plan.record > 0) context.getString(R.string.gm_streak_record, plan.record) else null,
+            recordText = if (plan.record > 0) {
+                context.resources.getQuantityString(R.plurals.gm_streak_record, plan.record, plan.record)
+            } else null,
             badgeText = badgeText,
             qualifierText = qualifiers.takeIf { it.isNotEmpty() }?.joinToString(" "),
             nextMilestoneText = evaluation.nextMilestone?.let { context.getString(R.string.gm_streak_next_badge, it) },

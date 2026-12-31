@@ -58,9 +58,12 @@ internal object DashboardTileStatisticsCache {
 internal object DashboardTileBatchDiagnostics {
     private val batchCalls = AtomicLong(0)
     private val itemCount = AtomicLong(0)
+    private val hookFailures = AtomicLong(0)
     @Volatile var lastBatchSize: Int = 0
         private set
     @Volatile var lastDatabaseSessions: Int = 0
+        private set
+    @Volatile var lastHookFailure: String? = null
         private set
 
     fun record(items: Int, sessions: Int) {
@@ -70,15 +73,23 @@ internal object DashboardTileBatchDiagnostics {
         lastDatabaseSessions = sessions
     }
 
+    fun recordHookFailure(key: String, failure: Throwable) {
+        hookFailures.incrementAndGet()
+        lastHookFailure = "$key:${failure.javaClass.simpleName}:${failure.message?.take(120).orEmpty()}"
+    }
+
     fun reset() {
         batchCalls.set(0)
         itemCount.set(0)
+        hookFailures.set(0)
         lastBatchSize = 0
         lastDatabaseSessions = 0
+        lastHookFailure = null
     }
 
     fun batchCalls(): Long = batchCalls.get()
     fun items(): Long = itemCount.get()
+    fun hookFailureCount(): Long = hookFailures.get()
 }
 
 internal data class DashboardTileBatchItem(
@@ -127,7 +138,9 @@ internal fun dashboardTileCacheKey(
     val timeBucket = if (DashboardTileFeature.WEEK_SAME_TIME in config) {
         nowMs / 60_000L
     } else 0L
-    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|${stepGoal ?: -1}|${DashboardTileStatisticsCache.currentGeneration()}|$timeBucket"
+    // The step goal only changes the steps tile statistics/reference; other tiles keep their cache identity.
+    val stepKey = if (descriptorId == DashboardTileCatalog.STEPS) stepGoal ?: -1 else -1
+    return "$dbPath|$descriptorId|$day|$updated|$featureKey|$selection|$stepKey|${DashboardTileStatisticsCache.currentGeneration()}|$timeBucket"
 }
 
 /**

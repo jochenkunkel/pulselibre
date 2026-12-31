@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Local trophy icon for the #1438 record row. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,4 H17 V6 H20 V9 C20,11 18,12.5 16,12.8 C15.2,14.2 14,15.2 13,15.5 V18 H17 V20 H7 V18 H11 V15.5 C10,15.2 8.8,14.2 8,12.8 C6,12.5 4,11 4,9 V6 H7 Z M6,8 V9 C6,9.8 6.7,10.4 7.5,10.7 C7.2,9.8 7.1,8.9 7.1,8 Z M17.9,8 C17.9,8.9 17.8,9.8 17.5,10.7 C18.3,10.4 19,9.8 19,9 V8 Z"/>
+</vector>

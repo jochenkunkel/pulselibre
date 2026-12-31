@@ -97,6 +97,9 @@ on:
           - de.pulselibre.FitHistoryTypedPagerMeasurementInstrumentedTest
           - de.pulselibre.PersonalSettingsDialogTest
           - de.pulselibre.DashboardOverviewViewTest
+          - de.pulselibre.gamification.StreakSummaryViewInstrumentedTest
+          - de.pulselibre.gamification.StreakControlReviewInstrumentedTest
+          - de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
           - de.pulselibre.WearableProductiveEndToEndInstrumentedTest
           - de.pulselibre.Wave16aDiagnosticsInstrumentedTest
@@ -141,8 +144,10 @@ on:
           - de.pulselibre.Dashboard1418Followup3InstrumentedTest
           - de.pulselibre.Dashboard1418ControlReviewInstrumentedTest
           - de.pulselibre.DashboardIdentityContractInstrumentedTest
+          - de.pulselibre.Dashboard1465ControlReviewInstrumentedTest
           - de.pulselibre.ReviewFollowup1436InstrumentedTest
           - de.pulselibre.Dashboard1418CrossFileIdentityFollowupInstrumentedTest
+          - de.pulselibre.ReviewFollowup1465InstrumentedTest
           - de.pulselibre.RetentionSafetyInstrumentedTest
           - de.pulselibre.ActivityDatabaseInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewInstrumentedTest
