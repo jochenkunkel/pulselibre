@@ -2070,6 +2070,7 @@ class CirqaDatabase(
         }
         TrendCache.invalidate()
         SleepStageInvalidation.invalidate()
+        DashboardTileStatisticsCache.invalidate()
     }
 
     /** #875: sources that already have a decoder generation for exactly this decoder and profile version. */
@@ -2331,7 +2332,9 @@ class CirqaDatabase(
 
     /** Store a single locally generated JSONL event immediately, without a second BLE path. */
     fun insertLine(line: String): Boolean = withCoordinatedSqliteWrite {
-        synchronized(this) { insertLine(writableDatabase, line) }
+        val inserted = synchronized(this) { insertLine(writableDatabase, line) }
+        if (inserted) DashboardTileStatisticsCache.invalidate()
+        inserted
     }
 
     /** Raw measured readings in chronological order, not inferred values. */

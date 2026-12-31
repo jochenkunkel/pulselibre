@@ -47,6 +47,7 @@ internal object SleepPhaseRetention {
             generations.forEach { ObservationRollups.rehashGeneration(db, it) }
             db.execSQL("INSERT OR REPLACE INTO $TABLE(id,cutoff_ms) VALUES(1,?)", arrayOf<Any>(effective))
             db.setTransactionSuccessful()
+            if (removed > 0) DashboardTileStatisticsCache.invalidate()
             return removed
         } finally { db.endTransaction() }
         }

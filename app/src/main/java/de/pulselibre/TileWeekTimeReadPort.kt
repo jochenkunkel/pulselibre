@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import java.time.Instant
 
 /** Time-of-day windows for the previous local days, all measured against stored dashboard timestamps. */
@@ -23,12 +24,19 @@ internal class DatabaseTileWeekTimeReadPort(
 ) : TileWeekTimeReadPort {
     override fun read(request: TileWeekTimeReadRequest): List<Double> {
         if (request.windows.isEmpty()) return emptyList()
-        val (sql, arguments) = query(request)
         return helperFactory(context).use { helper ->
+            queryObserver()
+            read(helper.readableDatabase, request)
+        }
+    }
+
+    companion object {
+        internal fun read(db: SQLiteDatabase, request: TileWeekTimeReadRequest): List<Double> {
+            if (request.windows.isEmpty()) return emptyList()
+            val (sql, arguments) = query(request)
             val perWindow = request.windows.map { ArrayList<Double>() }
             val latestCumulative = arrayOfNulls<Double>(request.windows.size)
-            queryObserver()
-            helper.readableDatabase.rawQuery(sql, arguments).use { cursor ->
+            db.rawQuery(sql, arguments).use { cursor ->
                 while (cursor.moveToNext()) {
                     val windowId = cursor.getInt(0)
                     val payload = runCatching { org.json.JSONObject(cursor.getString(2)) }.getOrNull() ?: continue
@@ -42,14 +50,12 @@ internal class DatabaseTileWeekTimeReadPort(
                     }
                 }
             }
-            request.windows.indices.mapNotNull { index ->
+            return request.windows.indices.mapNotNull { index ->
                 if (request.cumulative) latestCumulative[index]
                 else perWindow[index].takeIf { it.isNotEmpty() }?.average()
             }
         }
-    }
 
-    companion object {
         internal fun query(request: TileWeekTimeReadRequest): Pair<String, Array<String>> {
             val windowValues = request.windows.indices.joinToString(",") { "($it, ?, ?)" }
             val arguments = request.windows.flatMap { (from, to) ->
@@ -63,4 +69,10 @@ internal class DatabaseTileWeekTimeReadPort(
                       ORDER BY windows.window_id, events.dashboard_time DESC""" to arguments.toTypedArray()
         }
     }
+}
+
+/** Week-time read port bound to a caller-owned database session (batch reader). */
+internal class SessionTileWeekTimeReadPort(private val db: SQLiteDatabase) : TileWeekTimeReadPort {
+    override fun read(request: TileWeekTimeReadRequest): List<Double> =
+        DatabaseTileWeekTimeReadPort.read(db, request)
 }

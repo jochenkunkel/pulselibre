@@ -100,11 +100,14 @@ class CirqaHistoryReaderTest {
                     .forEach { assertTrue(db.insertLine(it)) }
             }
             val series = reader.read(metric, day, now)
-            assertEquals(5, series.count)
+            // The whitespace variant is a distinct stored payload/record identity; equal time and value alone
+            // never identify the same measurement (#1418 identity contract). Only an identical payload is a duplicate.
+            assertEquals(6, series.count)
             assertEquals(2, series.minutesObserved)
             assertEquals(17, series.availableMinutes)
-            assertEquals(1, series.duplicate)
+            assertEquals(0, series.duplicate)
             assertEquals(1, series.invalid)
+            assertEquals(6, series.observations.size)
             assertEquals(listOf(65L, 113L, 82L, 72L), series.points.map { it.value })
         } finally {
             root.deleteRecursively()

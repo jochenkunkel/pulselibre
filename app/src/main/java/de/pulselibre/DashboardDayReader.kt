@@ -14,7 +14,9 @@ internal data class DashboardDaySeries(
     val availableMinutes: Int,
     val duplicate: Int,
     val aggregateResolutionsMinutes: List<Int> = emptyList(),
-    val aggregatePeriods: List<Pair<Instant, Instant>> = emptyList()
+    val aggregatePeriods: List<Pair<Instant, Instant>> = emptyList(),
+    /** All accepted observations (not reduced for the chart); statistics use the complete identity set. */
+    val observations: List<DayObservation> = points,
 )
 
 /** Projects stored rollups as aggregate points for the day dialog; it never invents individual sample times. */
@@ -27,8 +29,12 @@ internal object DashboardDayRollupProjection {
             val value = raw.takeIf { it.isFinite() }?.let { kotlin.math.round(it).toLong() } ?: return@mapNotNull null
             val time = if (LiveRollups.KINDS[metric.key] == LiveRollups.Kind.COUNTER) row.lastMs
                 else row.startMs + (row.endMs - row.startMs) / 2
-            DayObservation(Instant.ofEpochMilli(time), value) to
-                (Instant.ofEpochMilli(row.startMs) to Instant.ofEpochMilli(row.endMs))
+            DayObservation(
+                time = Instant.ofEpochMilli(time),
+                value = value,
+                source = DashboardObservationSource.LIVE,
+                identity = "live-rollup:${row.deviceId}:${row.metric}:${row.startMs}:${row.endMs}:$time:$value",
+            ) to (Instant.ofEpochMilli(row.startMs) to Instant.ofEpochMilli(row.endMs))
         }
         val points = projected.map { it.first }
         if (points.isEmpty()) return null
@@ -47,12 +53,12 @@ internal class DashboardDayReader(private val port: DashboardDayReadPort) {
 
     fun read(metric: DashboardMeasurement, day: DashboardDay, now: Instant): DashboardDaySeries {
         val buckets = linkedMapOf<Long, List<DayObservation>>()
+        val allObservations = ArrayList<DayObservation>()
+        val seenIdentities = HashSet<String>()
         var invalid = 0
         var count = 0
         var duplicate = 0
         var goal: Long? = null
-        var sameTime: Instant? = null
-        val valuesAtTime = mutableSetOf<Long>()
         val compactedProjection = port.read(metric, day, now) {
             forEachEventPayload { payload ->
                 val event = runCatching { JSONObject(payload) }.getOrNull()
@@ -65,17 +71,17 @@ internal class DashboardDayReader(private val port: DashboardDayReadPort) {
                     return@forEachEventPayload
                 }
                 if (metric == DashboardMeasurement.STEPS) goal = DashboardMeasurement.GOAL.value(event)
-                if (time != sameTime) {
-                    sameTime = time
-                    valuesAtTime.clear()
-                }
-                if (!valuesAtTime.add(value)) {
+                // Same line/payload identity is one stored record (SQLite line_sha256). Equal time or equal value
+                // alone does not identify two different event lines.
+                val identity = dashboardPayloadIdentity(payload)
+                if (!seenIdentities.add(identity)) {
                     duplicate++
                     return@forEachEventPayload
                 }
                 count++
                 val minute = Duration.between(day.start, time).toMinutes()
-                val point = DayObservation(time, value)
+                val point = DayObservation(time, value, DashboardObservationSource.LIVE, identity)
+                allObservations += point
                 val candidates = buckets[minute].orEmpty() + point
                 buckets[minute] = listOf(candidates.minBy { it.value }, candidates.maxBy { it.value }, point)
                     .distinct().sortedBy { it.time }
@@ -87,7 +93,7 @@ internal class DashboardDayReader(private val port: DashboardDayReadPort) {
         compactedProjection?.let { return it }
         return DashboardDaySeries(
             buckets.values.flatten(), count, buckets.size, invalid, goal,
-            day.availableMinutes(now), duplicate
+            day.availableMinutes(now), duplicate, observations = allObservations,
         )
     }
 }
