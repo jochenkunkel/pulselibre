@@ -1166,7 +1166,7 @@ internal object ActivityMigration {
                         } catch (_: Exception) { null }
                         val liveHistory = cached.mainEventsMaxId > 0L
                         val liveAdvanced = probe != null && probe.eventsMaxId > cached.mainEventsMaxId
-                        if (probe != null && probe.token != cached.mainToken &&
+                        if (probe != null && mainSnapshot.token != cached.mainToken &&
                             cached.mainEventsMaxId >= 0L &&
                             probe.schemaVersion == cached.mainSchemaVersion &&
                             (liveHistory || liveAdvanced)) {
