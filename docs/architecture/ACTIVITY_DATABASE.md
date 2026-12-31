@@ -172,15 +172,17 @@ Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Lo
   dauerhaft übersehen; die maximale Aktualisierungslatenz für unklassifizierte gleichzeitige Updates ist durch
   Intervall + Hash + Resync begrenzt und wird gemessen.
 
-Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 32 Tests) enthalten die fünf unveränderten
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 33 Tests) enthalten die fünf unveränderten
 v3-Kollisionsregressionen (Werte-/Zeitstempel-Tausch, gleich lange Provider-/Label-Änderungen, Metrik-/Einheiten-
 wechsel, Dateiaustausch/Copy-Over; Anzeige, ActivityBackup-Export, DatabaseBackup) sowie zusätzliche Tests für
 Pending-Sichtbarkeit, Hintergrund-Nachprüfung, relevante Inserts während Live-Commits, begrenzte unbekannte
 Updates, Restart/Abort, Restore, Reset, Dateiaustausch und gesicherte Alt-Serien. Die fünf Kollisionsfälle schlagen
 auf `v3`-Basis fehl (Lauf `52752726457`, XML 19/5/0/0, Artefakt `18242885714`) und bestehen mit `v4`; nach den
 Review-Fixes (Head `1e79fd55c3b8a5bdf58e93bf9d16a3ec13d5679b`) besteht die gesamte Klasse mit **32/0/0/0** (Lauf
-`52875704337`, Artefakt `18293882452`). Frühere v4-Referenz: Lauf `52812589773`, XML 25/0/0/0, Artefakt
-`18266727906`, Head `8e2ba19487577077b81ee08ffd587fdc20c57052`.
+`52875704337`, Artefakt `18293882452`); nach der P2-Fehlerpfad-Nachbesserung (Head
+`bef9c79140191a398b0def99f16a266d37935dc0`) mit **33/0/0/0** (Lauf `52941143173`, Artefakt `18320609045`).
+Frühere v4-Referenz: Lauf `52812589773`, XML 25/0/0/0, Artefakt `18266727906`, Head
+`8e2ba19487577077b81ee08ffd587fdc20c57052`.
 
 #### Gesichertes Archiv nach Korrekturen
 
@@ -194,7 +196,7 @@ Band-Keys (deshalb kann eine bewusst archivierte alte Serie dort weiter erschein
 Aktivität/Spur über die UI entfernt sie gemäß Vertrag. Ein eigener Test prüft Anzeige, Export und Backup auf diese
 Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
 
-#### Review-Fixes B1/P1/P2/U1 (Head `1e79fd55`, Lauf `52875704337`)
+#### Review-Fixes B1/P1/P2/U1 (Head `1e79fd55`, Lauf `52875704337`; P2-Fehlerpfad-Nachbesserung `bef9c791`, Lauf `52941143173`)
 
 - **B1 (ehrliche Backups/Exporte):** `DatabaseBackup.write` erstellt einen konsistenten Track-Snapshot
   (`VACUUM INTO`, temporär im Cache, danach geschlossen/gelöscht) und berechnet `ActivityMigration.sourceSignatureForBackup`
@@ -217,7 +219,8 @@ Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
   deaktivieren den Button während der Arbeit, öffnen den Dialog nur auf dem Main-Thread und verwerfen späte
   Ergebnisse nach `onDestroy`. Der Instrumentierungstest prüft Main-Looper-Heartbeat während blockiertem Loader,
   Re-Klick, Dialog/Dismiss und Destroy-Race; `ExportActivityTest` bleibt unverändert kompatibel.
-- **U1 (Statuswortlaut):** eigene Strings `act_source_check_pending`/`act_source_check_failed` in `values`,
+- **U1 (Statuswortlaut):** eigene Strings `act_source_check_pending`/`act_source_check_failed` sowie
+  `pos_export_load_failed` (Track-Ladefehler) in `values`,
   `values-de`, `values-es`, `values-fr`; `ActivitiesView` priorisiert pending/failed vor `act_db_migrating` und
   behauptet nie einen frischen Stand. `ActivityRepository.load` liefert `sourceCheckFailed=true` bei
   Quellprüfungsfehler; Read-only-Fehlerpfade nutzen einen No-op-`DatabaseErrorHandler`, damit eine beschädigte
