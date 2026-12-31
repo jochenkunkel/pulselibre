@@ -1,23 +1,58 @@
 package de.pulselibre
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import java.io.File
+
+/** Typed result for an export whose caller budget expired before the read finished. */
+internal const val DATABASE_DIAGNOSTICS_CANCELLED = "Datenbankprüfung abgebrochen"
+
+internal enum class DatabaseDiagnosticsState {
+    NOT_REQUESTED,
+    OK,
+    INTEGRITY_PROBLEM,
+    TIMEOUT,
+    CANCELLED,
+    BUSY,
+    UNAVAILABLE,
+}
+
+internal fun databaseDiagnosticsStateFor(integrity: String): DatabaseDiagnosticsState = when (integrity) {
+    "ok" -> DatabaseDiagnosticsState.OK
+    DATABASE_DIAGNOSTICS_CANCELLED -> DatabaseDiagnosticsState.CANCELLED
+    "nicht geprüft" -> DatabaseDiagnosticsState.NOT_REQUESTED
+    "Datenbank nicht lesbar", "Prüfung fehlgeschlagen", "keine Antwort" ->
+        DatabaseDiagnosticsState.UNAVAILABLE
+    else -> DatabaseDiagnosticsState.INTEGRITY_PROBLEM
+}
 
 internal data class DatabaseDiagnosticsData(
     val integrity: String = "nicht geprüft",
     val tableCounts: Map<String, Long?> = emptyMap(),
-    val databaseBytes: Long = 0L,
+    /** Measured file length in bytes; null means unknown (never 0 as a stand-in for unknown). */
+    val databaseBytes: Long? = null,
     val sampleIds: Set<String> = emptySet(),
     val sourceHashes: Set<String> = emptySet(),
     val databaseAvailable: Boolean = false,
     val sourceHashesAvailable: Boolean = false,
-    val fitReferenceAnomalies: Long? = null
+    val fitReferenceAnomalies: Long? = null,
+    val state: DatabaseDiagnosticsState = databaseDiagnosticsStateFor(integrity),
+    val tableCountsKnown: Boolean = tableCounts.isNotEmpty(),
 )
 
-/** Typed read boundary for read-only database integrity/count/id diagnostics. */
+/**
+ * Typed read boundary for read-only database integrity/count/id diagnostics.
+ *
+ * The optional [CancellationSignal] is owned per export request. The read port never starts a new query
+ * after cancellation and returns no partial values as a complete result. Native connection open cannot be
+ * interrupted by this signal; the caller still bounds the export and the single worker stays busy until the
+ * actual task ends. The read-only connection is opened directly, without WriteGate or SQLiteOpenHelper monitor.
+ */
 internal fun interface DatabaseDiagnosticsReadPort {
-    fun read(): DatabaseDiagnosticsData
+    fun read(cancellationSignal: CancellationSignal?): DatabaseDiagnosticsData
 }
 
 /**
@@ -27,74 +62,136 @@ internal fun interface DatabaseDiagnosticsReadPort {
 internal class DatabaseSqliteDiagnosticsReadPort(
     private val context: Context
 ) : DatabaseDiagnosticsReadPort {
-    override fun read(): DatabaseDiagnosticsData {
+    override fun read(cancellationSignal: CancellationSignal?): DatabaseDiagnosticsData {
+        fun cancelled() = DatabaseDiagnosticsData(integrity = DATABASE_DIAGNOSTICS_CANCELLED)
+        fun checkCancelled() {
+            if (cancellationSignal?.isCanceled == true) throw OperationCanceledException()
+        }
+        if (cancellationSignal?.isCanceled == true) return cancelled()
+
         var integrity = "nicht geprüft"
         val counts = LinkedHashMap<String, Long?>()
-        var dbBytes = 0L
+        var dbBytes: Long? = null
+        var tableCountsKnown = false
         var sampleIds = emptySet<String>()
         var sourceHashes = emptySet<String>()
         var databaseAvailable = false
         var sourceHashesAvailable = false
         var fitReferenceAnomalies: Long? = null
         try {
+            checkCancelled()
             val db = SQLiteDatabase.openDatabase(
                 DatabaseFiles.sqliteFile(context).path,
                 null,
                 SQLiteDatabase.OPEN_READONLY
             )
             db.use {
-                integrity = try { db.rawQuery("PRAGMA quick_check", null).use { if (it.moveToFirst()) it.getString(0) else "keine Antwort" } }
-                catch (_: Exception) { "Prüfung fehlgeschlagen" }
-                val availableTables = try {
-                    db.rawQuery(
-                        "SELECT name FROM sqlite_master WHERE type='table'", null
-                    ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
-                } catch (_: Exception) { emptySet() }
-                TABLES.forEach { table ->
-                    counts[table] = try { db.rawQuery("SELECT COUNT(*) FROM $table", null).use { if (it.moveToFirst()) it.getLong(0) else null } }
-                    catch (_: Exception) { null }
+                checkCancelled()
+                fun activeQuery(sql: String): Cursor {
+                    checkCancelled()
+                    return db.rawQuery(sql, null, cancellationSignal)
                 }
-                dbBytes = try { File(db.path).length() } catch (_: Exception) { 0L }
+
+                fun <T> queryOrDefault(default: T, block: () -> T): T = try {
+                    block()
+                } catch (canceled: OperationCanceledException) {
+                    throw canceled
+                } catch (_: Exception) {
+                    // A native SQLITE_INTERRUPT may surface as a SQLiteException on some Android versions.
+                    if (cancellationSignal?.isCanceled == true) throw OperationCanceledException()
+                    default
+                }
+
+                checkCancelled()
+                integrity = queryOrDefault("Prüfung fehlgeschlagen") {
+                    activeQuery("PRAGMA quick_check").use { if (it.moveToFirst()) it.getString(0) else "keine Antwort" }
+                }
+                val availableTables = queryOrDefault(emptySet<String>()) {
+                    activeQuery(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
+                }
+                TABLES.forEach { table ->
+                    checkCancelled()
+                    counts[table] = queryOrDefault<Long?>(null) {
+                        activeQuery("SELECT COUNT(*) FROM $table").use { if (it.moveToFirst()) it.getLong(0) else null }
+                    }
+                }
+                tableCountsKnown = true
+                checkCancelled()
+                dbBytes = try { File(db.path).length() } catch (_: Exception) { null }
                 if ("observations" in availableTables && "fit_sources" in availableTables) {
                     val sampleIdsReadable = try {
-                        db.rawQuery("SELECT sample_id FROM observations WHERE sample_id != ''", null).use { rows ->
+                        activeQuery(
+                            "SELECT sample_id FROM observations WHERE sample_id != ''"
+                        ).use { rows ->
                             buildSet { while (rows.moveToNext()) add(rows.getString(0)) }
                         }.also { sampleIds = it }
                         true
-                    } catch (_: Exception) { false }
+                    } catch (canceled: OperationCanceledException) {
+                        throw canceled
+                    } catch (_: Exception) {
+                        if (cancellationSignal?.isCanceled == true) throw OperationCanceledException()
+                        false
+                    }
                     val sourceHashesReadable = try {
-                        db.rawQuery("SELECT source_sha256 FROM fit_sources", null).use { rows ->
+                        activeQuery(
+                            "SELECT source_sha256 FROM fit_sources"
+                        ).use { rows ->
                             buildSet { while (rows.moveToNext()) add(rows.getString(0)) }
                         }.also { sourceHashes = it }
                         true
-                    } catch (_: Exception) { false }
+                    } catch (canceled: OperationCanceledException) {
+                        throw canceled
+                    } catch (_: Exception) {
+                        if (cancellationSignal?.isCanceled == true) throw OperationCanceledException()
+                        false
+                    }
                     sourceHashesAvailable = sourceHashesReadable
                     databaseAvailable = sampleIdsReadable && sourceHashesReadable
                 }
                 if ("fit_observation_provenance" in availableTables && "observations" in availableTables &&
                     "fit_sources" in availableTables
                 ) {
-                    fitReferenceAnomalies = try {
-                        val orphanObservations = db.rawQuery(
+                    checkCancelled()
+                    fitReferenceAnomalies = queryOrDefault<Long?>(null) {
+                        val orphanObservations = activeQuery(
                             """SELECT COUNT(*) FROM fit_observation_provenance p
                                LEFT JOIN observations o
                                  ON o.device_id = p.device_id AND o.metric = p.metric
                                 AND o.measured_at_ms = p.measured_at_ms AND o.sample_id = p.sample_id
-                               WHERE o.sample_id IS NULL""", null
+                               WHERE o.sample_id IS NULL""",
                         ).use { rows -> if (rows.moveToFirst()) rows.getLong(0) else 0L }
-                        val orphanSources = db.rawQuery(
+                        val orphanSources = activeQuery(
                             """SELECT COUNT(*) FROM fit_observation_provenance p
                                LEFT JOIN fit_sources s ON s.source_sha256 = p.source_sha256
-                               WHERE s.source_sha256 IS NULL""", null
+                               WHERE s.source_sha256 IS NULL""",
                         ).use { rows -> if (rows.moveToFirst()) rows.getLong(0) else 0L }
                         orphanObservations + orphanSources
-                    } catch (_: Exception) { null }
+                    }
                 }
+                checkCancelled()
             }
-        } catch (_: Exception) { integrity = "Datenbank nicht lesbar" }
+        } catch (_: OperationCanceledException) {
+            return cancelled()
+        } catch (_: Exception) {
+            if (cancellationSignal?.isCanceled == true) return cancelled()
+            integrity = "Datenbank nicht lesbar"
+            tableCountsKnown = false
+            counts.clear()
+        }
+        if (cancellationSignal?.isCanceled == true) return cancelled()
         return DatabaseDiagnosticsData(
-            integrity, counts, dbBytes, sampleIds, sourceHashes, databaseAvailable,
-            sourceHashesAvailable, fitReferenceAnomalies
+            integrity = integrity,
+            tableCounts = counts,
+            databaseBytes = dbBytes,
+            sampleIds = sampleIds,
+            sourceHashes = sourceHashes,
+            databaseAvailable = databaseAvailable,
+            sourceHashesAvailable = sourceHashesAvailable,
+            fitReferenceAnomalies = fitReferenceAnomalies,
+            state = databaseDiagnosticsStateFor(integrity),
+            tableCountsKnown = tableCountsKnown,
         )
     }
 
