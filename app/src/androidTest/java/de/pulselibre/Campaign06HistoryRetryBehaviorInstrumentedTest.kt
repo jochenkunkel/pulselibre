@@ -418,8 +418,22 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
             val timeout = awaitScheduled(MainActivity.HISTORY_TRANSPORT_WAIT_TIMEOUT_MS)
             assertTrue("no history session may open while a foreign owner is held",
                 adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
-            assertNotNull("history must hold its own reservation while waiting",
+            val retainedReservation = WearableSessionCoordinator.snapshot().reservationId
+            assertNotNull("history must hold its own reservation while waiting", retainedReservation)
+            // F1470-3 decision: a second request while the admitted request is waiting must not supersede it,
+            // must not create a parallel session and must explain the existing request instead of a BLE error.
+            val duplicateProgress = mutableListOf<HistorySyncProgress>()
+            val duplicateResults = mutableListOf<String>()
+            startHistory(activity, duplicateProgress, manualResult(activity, duplicateResults))
+            assertEquals("duplicate request must receive one clear message", 1, duplicateResults.size)
+            assertEquals(activity.getString(R.string.main_hist_already_requested), duplicateResults.single())
+            assertFalse("no technical BLE reservation error may be shown",
+                duplicateResults.single().contains("bluetooth-job-already-reserved"))
+            assertEquals("existing admitted request keeps its reservation", retainedReservation,
                 WearableSessionCoordinator.snapshot().reservationId)
+            assertTrue("no parallel history session may start for the duplicate request",
+                adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
+            assertTrue("existing request must still be pending", results.isEmpty())
             invokeScheduled(timeout)
             await("owner timeout must terminate the request") { results.any { it.contains("bluetooth-transport-busy") } }
             assertNull("owner timeout must release only the history reservation",
@@ -429,6 +443,9 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
                 WearableSessionCoordinator.snapshot().ownerKind)
             assertTrue("owner timeout must not open a history session",
                 adapter.sessions.none { it.syncCalls.get() > 0 || it.listener != null })
+            assertEquals("owner timeout delivers only the existing request result", 1, results.size)
+            assertTrue("existing request terminal timeout is reported",
+                results.single().contains("bluetooth-transport-busy"))
             assertTrue("owner timeout before pause leaves live recording untouched", AutoStartRecording.isServiceAlive(context))
 
             val resultsAfterTimeout = results.toList()
