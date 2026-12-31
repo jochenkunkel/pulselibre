@@ -77,7 +77,12 @@ class BleSessionExclusionTest {
         assertTrue("charge-end live resume must wait for pending reservations as well as open GATT",
             main.contains("val blocked = !CirqaBleSessionGate.isAvailable()"))
         assertTrue("history must retain its reservation while an existing short GATT operation closes",
-            main.contains("whenReservationOwnerReleased(acceptedReservation)"))
+            main.contains("HistoryTransportOwnerWaiter(") && main.contains("awaitOwnerRelease(") &&
+                main.contains("reservation = acceptedReservation"))
+        assertTrue("owner wait must be bounded and fail with a retryable terminal reason",
+            main.contains("HISTORY_TRANSPORT_WAIT_TIMEOUT_MS") &&
+                main.contains("reason=bluetooth-transport-busy") &&
+                main.contains("onTimeout = {"))
         assertTrue("owner-release callback must return to the UI thread and validate request identity",
             main.contains("runOnUiThread {\n                        if (destroyed || pendingHistoryReservation !== acceptedReservation)"))
         assertTrue("an existing Live session must remain available for the explicit history handover",
@@ -88,6 +93,38 @@ class BleSessionExclusionTest {
         assertTrue("a retained reservation during retry must be shown as waiting, not as active transport",
             main.substringAfter("val delay = HistorySyncRetryPolicy.delayFor(message, attempt)")
                 .contains("historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)"))
+    }
+
+    @Test fun historyAdmissionTimeoutNeverStealsForeignOwnerAndResumesPausedRecording() {
+        val main = File(src, "MainActivity.kt").readText()
+        val maintenanceTimeout = main.substringAfter("!idle ->").substringBefore("destroyed ->")
+        assertTrue("maintenance timeout during a paused retry must resume live recording",
+            maintenanceTimeout.contains("resumeRecordingAfterHistoryTransport(recordingWasPaused = true)"))
+        val transportTimeout = main.substringAfter("onTimeout = {").substringBefore("if (readiness ==")
+        assertTrue("transport timeout during a paused retry must resume live recording",
+            transportTimeout.contains("resumeRecordingAfterHistoryTransport(recordingWasPaused = true)"))
+        assertTrue("history timeout must never release the foreign BLE session",
+            !transportTimeout.contains("CirqaBleSessionGate.release(") &&
+                !transportTimeout.contains("releasePairingTransportOwner("))
+        assertTrue("duplicate manual clicks must stay guarded while a manual run is active",
+            main.contains("if (manualHistoricalSyncActive)") &&
+                main.contains("HistorySyncExclusion.canStartManual(automaticHistoricalSyncActive)"))
+    }
+
+    @Test fun maintenanceWaitIsLabelledSeparatelyFromBluetoothTransportWait() {
+        val main = File(src, "MainActivity.kt").readText()
+        val maintenanceBranch = main.substringAfter("if (maintenanceLease == null)")
+            .substringBefore("val transportOwner =")
+        val transportBranch = main.substringAfter("val transportOwner =")
+            .substringBefore("if (attempt == 1)")
+        assertTrue("DB maintenance wait must not claim to wait for Bluetooth",
+            maintenanceBranch.contains("R.string.main_hist_waiting_for_database") &&
+                !maintenanceBranch.contains("R.string.main_hist_waiting_for_transport"))
+        assertTrue("transport owner wait must keep the Bluetooth waiting status",
+            transportBranch.contains("R.string.main_hist_waiting_for_transport"))
+        assertTrue("maintenance timeout must be logged with its payload-free step",
+            maintenanceBranch.contains("wait: database maintenance timeout step=") &&
+                maintenanceBranch.contains("DashboardWorkerWatch.maintenanceStep()"))
     }
 
     @Test fun delayedGattCallbackCannotActOnNewerProbeGeneration() {
