@@ -135,18 +135,19 @@ class WriteGateMixedLoadInstrumentedTest {
     )
 
     private fun mixedLoadOverlapViolations(evidence: MixedLoadOverlapEvidence): List<String> = buildList {
-        if (!evidence.historyGateHeldByHistoryThread) += "history did not hold the fair write gate inside its transaction"
-        if (!evidence.liveBurstStartedWhileHistoryHeld) += "live burst did not start while history held the gate"
-        if (!evidence.liveWriterWaitedOnFairGate) += "live writer did not reach the fair-gate wait state"
-        if (!evidence.backupWorkerStarted) += "backup worker did not start"
-        if (!evidence.backupCallStarted) += "backup call did not begin"
-        if (!evidence.snapshotPhaseStarted) += "database snapshot phase did not begin"
-        if (!evidence.snapshotCreated) += "database snapshot was not created"
-        if (!evidence.producerActiveAtSnapshotCreated) += "live producer was not active when the snapshot was created"
-        if (!evidence.postSnapshotLiveWriteCommittedWhileBackupHeld) +=
-            "no live write committed after snapshot creation while backup was held"
-        if (!evidence.backupCompleted) += "backup did not complete"
-        if (!evidence.resourcesReleased) += "threads/resources were not released"
+        if (!evidence.historyGateHeldByHistoryThread) add("history did not hold the fair write gate inside its transaction")
+        if (!evidence.liveBurstStartedWhileHistoryHeld) add("live burst did not start while history held the gate")
+        if (!evidence.liveWriterWaitedOnFairGate) add("live writer did not reach the fair-gate wait state")
+        if (!evidence.backupWorkerStarted) add("backup worker did not start")
+        if (!evidence.backupCallStarted) add("backup call did not begin")
+        if (!evidence.snapshotPhaseStarted) add("database snapshot phase did not begin")
+        if (!evidence.snapshotCreated) add("database snapshot was not created")
+        if (!evidence.producerActiveAtSnapshotCreated) add("live producer was not active when the snapshot was created")
+        if (!evidence.postSnapshotLiveWriteCommittedWhileBackupHeld) {
+            add("no live write committed after snapshot creation while backup was held")
+        }
+        if (!evidence.backupCompleted) add("backup did not complete")
+        if (!evidence.resourcesReleased) add("threads/resources were not released")
     }
 
     /**
@@ -168,37 +169,37 @@ class WriteGateMixedLoadInstrumentedTest {
         reportProvenance: Long,
     ): List<String> = buildList {
         if (eventSequences.size.toLong() != reportEvents) {
-            += "backup report events=$reportEvents does not match archive lines=${eventSequences.size}"
+            add("backup report events=$reportEvents does not match archive lines=${eventSequences.size}")
         }
         if (canonicalIds.size.toLong() != reportCanonical) {
-            += "backup report canonical=$reportCanonical does not match archive lines=${canonicalIds.size}"
+            add("backup report canonical=$reportCanonical does not match archive lines=${canonicalIds.size}")
         }
         if (provenanceIds.size.toLong() != reportProvenance) {
-            += "backup report provenance=$reportProvenance does not match archive lines=${provenanceIds.size}"
+            add("backup report provenance=$reportProvenance does not match archive lines=${provenanceIds.size}")
         }
         val eventSet = eventSequences.toSet()
         val canonicalSet = canonicalIds.toSet()
         val provenanceSet = provenanceIds.toSet()
-        if (eventSet.size != eventSequences.size) += "duplicate live event sequences in snapshot"
-        if (canonicalSet.size != canonicalIds.size) += "duplicate canonical sample ids in snapshot"
-        if (provenanceSet.size != provenanceIds.size) += "duplicate provenance sample ids in snapshot"
+        if (eventSet.size != eventSequences.size) add("duplicate live event sequences in snapshot")
+        if (canonicalSet.size != canonicalIds.size) add("duplicate canonical sample ids in snapshot")
+        if (provenanceSet.size != provenanceIds.size) add("duplicate provenance sample ids in snapshot")
         val invalidEvents = eventSequences.filter { it !in allowedLiveSequences }
-        if (invalidEvents.isNotEmpty()) += "unexpected live sequences in snapshot: $invalidEvents"
+        if (invalidEvents.isNotEmpty()) add("unexpected live sequences in snapshot: $invalidEvents")
         val missingLive = requiredLiveSequences.toSet() - eventSet
-        if (missingLive.isNotEmpty()) += "missing pre-snapshot live sequences: ${missingLive.sorted()}"
+        if (missingLive.isNotEmpty()) add("missing pre-snapshot live sequences: ${missingLive.sorted()}")
         val postSnapshotPresent = excludedPostSnapshotSequences.toSet().intersect(eventSet)
-        if (postSnapshotPresent.isNotEmpty()) += "post-snapshot live sequences must be absent: ${postSnapshotPresent.sorted()}"
-        if (seedId !in canonicalSet) += "seed canonical row missing: $seedId"
+        if (postSnapshotPresent.isNotEmpty()) add("post-snapshot live sequences must be absent: ${postSnapshotPresent.sorted()}")
+        if (seedId !in canonicalSet) add("seed canonical row missing: $seedId")
         val missingHistory = requiredHistoryIds.toSet() - canonicalSet
-        if (missingHistory.isNotEmpty()) += "missing committed history rows: ${missingHistory.sorted()}"
+        if (missingHistory.isNotEmpty()) add("missing committed history rows: ${missingHistory.sorted()}")
         val allowedCanonical = requiredHistoryIds.toSet() + seedId
         val unexpectedCanonical = canonicalSet - allowedCanonical
-        if (unexpectedCanonical.isNotEmpty()) += "unexpected canonical ids in snapshot: ${unexpectedCanonical.sorted()}"
+        if (unexpectedCanonical.isNotEmpty()) add("unexpected canonical ids in snapshot: ${unexpectedCanonical.sorted()}")
         val expectedProvenance = requiredHistoryIds.toSet()
         val missingProvenance = expectedProvenance - provenanceSet
-        if (missingProvenance.isNotEmpty()) += "missing committed history provenance: ${missingProvenance.sorted()}"
+        if (missingProvenance.isNotEmpty()) add("missing committed history provenance: ${missingProvenance.sorted()}")
         val unexpectedProvenance = provenanceSet - expectedProvenance
-        if (unexpectedProvenance.isNotEmpty()) += "unexpected provenance ids in snapshot: ${unexpectedProvenance.sorted()}"
+        if (unexpectedProvenance.isNotEmpty()) add("unexpected provenance ids in snapshot: ${unexpectedProvenance.sorted()}")
     }
 
     @Test
