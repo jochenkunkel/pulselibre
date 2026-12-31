@@ -261,6 +261,7 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         CirqaContinuousRecordingService.writerQueueFactory = null
         CirqaContinuousRecordingService.logFactory = null
         WearableAdapters.registryFactoryForTest = { WearableAdapterRegistry(listOf(adapter)) }
+        MainActivity.skipBackgroundMaintenanceForTest = true
         MainActivity.handlerScheduleForTest = { delay, action ->
             schedulerLog += ScheduledAction(delay, action)
             val cancel: () -> Unit = { }
@@ -277,6 +278,7 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         scenario = null
         MainActivity.handlerScheduleForTest = null
         MainActivity.historyRetrySchedulerForTest = null
+        MainActivity.skipBackgroundMaintenanceForTest = false
         WearableAdapters.registryFactoryForTest = null
         CirqaContinuousRecordingService.linkFactory = null
         CirqaContinuousRecordingService.writerQueueFactory = null

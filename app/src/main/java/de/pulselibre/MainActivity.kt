@@ -72,6 +72,8 @@ class MainActivity : AppCompatActivity() {
         /** Test seams: capture history retry/owner-timeout schedules so tests need not wait minutes; production null. */
         @Volatile internal var handlerScheduleForTest: ((Long, () -> Unit) -> () -> Unit)? = null
         @Volatile internal var historyRetrySchedulerForTest: ((Long, () -> Unit) -> Unit)? = null
+        /** Test seam: isolates Activity behavior tests from background WorkManager/enqueue side effects; production false. */
+        @Volatile internal var skipBackgroundMaintenanceForTest: Boolean = false
 
         /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
@@ -232,6 +234,7 @@ class MainActivity : AppCompatActivity() {
      * idempotent, off the UI thread, and never communicates with the device.
      */
     private fun scheduleUnknownFitInventoryScan() {
+        if (skipBackgroundMaintenanceForTest) return
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
         // #1032: every step also stops once a restore holds the gate; after an update this re-index ran for minutes
         // and the waiting restore failed with "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet".
@@ -427,6 +430,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Drain the AP1 journal after BLE transport, without holding the wearable session open. */
     private fun schedulePendingFitImports() {
+        if (skipBackgroundMaintenanceForTest) return
         // WorkManager persists this request across Activity destruction and process death.
         // The worker still uses the AP1 journal and the active database generation as truth.
         FitImportQueueWork.enqueue(applicationContext)
