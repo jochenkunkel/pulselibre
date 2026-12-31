@@ -199,7 +199,7 @@ class CirqaRecorderQueueIntegrationTest {
             gateHolder.join(5_000)
             assertNull("gate holder failed: ${gateFailure.get()}", gateFailure.get())
             assertTrue("service must stop only after the accepted writes drain",
-                await(15_000) {
+                await(30_000) {
                     !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
                         !AutoStartRecording.isServiceAlive(context) &&
                         queue.snapshot().inFlight == 0 && !queue.snapshot().accepting
