@@ -172,7 +172,7 @@ Prozessstart). `ActivityRepository.load` nutzt für den wiederholten Activity-Lo
   dauerhaft übersehen; die maximale Aktualisierungslatenz für unklassifizierte gleichzeitige Updates ist durch
   Intervall + Hash + Resync begrenzt und wird gemessen.
 
-Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 41 Tests) enthalten die fünf unveränderten
+Regressionstests (`ActivitySourceSignatureCacheInstrumentedTest`, 44 Tests) enthalten die fünf unveränderten
 v3-Kollisionsregressionen (Werte-/Zeitstempel-Tausch, gleich lange Provider-/Label-Änderungen, Metrik-/Einheiten-
 wechsel, Dateiaustausch/Copy-Over; Anzeige, ActivityBackup-Export, DatabaseBackup) sowie zusätzliche Tests für
 Pending-Sichtbarkeit, Hintergrund-Nachprüfung, relevante Inserts während Live-Commits, begrenzte unbekannte
@@ -182,7 +182,9 @@ Review-Fixes (Head `1e79fd55c3b8a5bdf58e93bf9d16a3ec13d5679b`) besteht die gesam
 `52875704337`, Artefakt `18293882452`); nach der P2-Fehlerpfad-Nachbesserung (Head
 `bef9c79140191a398b0def99f16a266d37935dc0`) mit **33/0/0/0** (Lauf `52941143173`, Artefakt `18320609045`);
 nach der Synchronpfad-/Backup-Nachbesserung (Head `e4ff359d42ff82446c6cf4f7c48b63075cea80c0`) mit **41/0/0/0**
-(Lauf `52964041885`, Artefakt `18330077665`).
+(Lauf `52964041885`, Artefakt `18330077665`); nach den Review-Bedingungen F1460-1..4 (Code-Head
+`59554e35ea62443f9f965a8ef2a4afea3596c5dd`, Merge mit aktuellem Main) mit **44/0/0/0** (Lauf `53014493536`,
+Artefakt `18351013115`).
 Frühere v4-Referenz: Lauf `52812589773`, XML 25/0/0/0, Artefakt `18266727906`, Head
 `8e2ba19487577077b81ee08ffd587fdc20c57052`.
 
@@ -227,6 +229,36 @@ Alt-Serien/Alt-Punkte (Head `8e2ba194`, Lauf `52812589773`).
   Snapshot-Trennung, Archiv-/Signaturfehler während Backup, Track-Änderung nach Track-Snapshot, fehlgeschlagenen
   Restore/Prozessabbruch mit vorherigen Werten sowie PENDING-Reader-Validierung (`ActivityBackup.validateAll`).
   Export-Tests decken Fehler/leer/Retry, Rotation, Dismiss/Re-Klick, Destroy-Race und synthetischen GeoJSON-Export ab.
+
+#### Review-Bedingungen F1460-1..4 (Code-Head `59554e35`, Lauf `53014493536`)
+
+- **F1460-1 (Hintergrundprüfung vs. Restore/Reset):** `runPendingVerification` übernimmt denselben
+  `RestoreQuiescenceGate.beginWriter()`-Lease wie `ActivityMigrationWorker` und prüft vor Hash, nach Hash sowie vor
+  und nach dem Migrationsbeginn `RestoreQuiescenceGate.isExclusive()`/`PendingRestoreRecovery.isRunning`. Ist der
+  exklusive Gate aktiv oder beginnt eine Recovery, wird die Prüfung mit 2-s-Retry verschoben (kein Schreiben der
+  Activity-Datenbank, kein `failed`-Marker, kein Datenverlust); die Prüfung wird nach Freigabe erneut ausgeführt.
+  Drei deterministische Latch-Tests decken aktiven Hash + erfolgreicher Restore, Migrationsbeginn + Reset sowie
+  Hash + fehlgeschlagener Restore/Rollback + Prozessneustart ab; Archivwerte/Status bleiben während Exclusive
+  unverändert, Reset wird nicht wiederbelebt, danach Konvergenz.
+- **F1460-2 (API < 35):** Der künstliche `Build.VERSION.SDK_INT < 35`-Zwang zum synchronen Fallback wurde entfernt;
+  Read-only-Monitor, Signaturcache und Pending-Hintergrundpfad gelten nun auch auf älteren unterstützten APIs.
+  `withReadSnapshot` nutzt auf API ≥ 35 `beginTransactionReadOnly`; auf API < 35 laufen dieselben Read-only-Abfragen
+  ohne Cross-Table-Transaktion (gemischte Snapshots sind möglich und führen nur zu zusätzlichen Rechecks, nie zu
+  COMPLETE ohne Signaturgleichheit). Ein echter API-<35-Emulatorlauf ist in dieser Umgebung nicht verfügbar und
+  bleibt dokumentierte Testgrenze; alle Perf-/Lastwerte sind API-35-synthetisch.
+- **F1460-3 (Failed-Marker):** Ein bekannter fehlgeschlagener Hintergrundprüfer, eine fehlende Snapshot-Signatur
+  oder ein bereits als `FAILED`/`source_check_failed` markierter Zustand schreibt im Activity-Export/Backup nun
+  `status=FAILED` + `error=source_check_failed` (nicht bloß `PENDING/source_check_pending`). Nur ein laufender
+  Mismatch ohne bekannten Fehler bleibt `PENDING/source_check_pending`. Tests prüfen Export, DatabaseBackup,
+  Restore-Konvergenz und unverändert fallende historische COMPLETE-Assertions (nicht überschrieben).
+- **F1460-4 (selectedTrackId):** `ExportActivity` speichert `selectedTrackId` in `onSaveInstanceState` und stellt es
+  in `restoreSelection` wieder her; der synthetische GeoJSON-Exporttest recreatet die Activity vor
+  `writePositionTrack` und prüft Feld- und Dateierhalt. Keine Vertrags-/Schemaänderung.
+- **Altbuild-v23-Lücke:** Ein echter älterer v23-Build ist nicht verfügbar; nur aktueller Reader/`validateAll` +
+  Restore sowie statische Parser-Kompatibilität sind belegt. Keine Altbuild-Abnahme behauptet.
+- **Aktueller 44-Test-Lauf:** Lauf `53014493536`, XML **44/0/0/0**, Artefakt `18351013115`; 300k synthetische Last:
+  Load p50/p95/max `8,803/14,523/653,027 ms` (n=121, einzelner Scheduling-Ausreißer), 0 rejected/failed/busy,
+  Backup-Audit COMPLETE, `sync_source_changed` nicht im Live-Lauf; Details im Abschlussbericht.
 
 #### Review-Fixes B1/P1/P2/U1 (Head `1e79fd55`, Lauf `52875704337`; P2-Fehlerpfad-Nachbesserung `bef9c791`, Lauf `52941143173`)
 
