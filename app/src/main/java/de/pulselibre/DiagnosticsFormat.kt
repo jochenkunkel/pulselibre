@@ -12,7 +12,7 @@ internal data class DiagnosticsSnapshot(
     val dbIntegrity: String,
     val dbBytes: Long?,
     val tableCounts: Map<String, Long?>,
-    val dbStatus: DatabaseDiagnosticsState = DatabaseDiagnosticsState.NOT_REQUESTED,
+    val dbStatus: DatabaseDiagnosticsState = databaseDiagnosticsStateFor(dbIntegrity),
     val tableCountsKnown: Boolean = tableCounts.isNotEmpty(),
     val verifiedFitFiles: Int,
     val verifiedFitBytes: Long,
