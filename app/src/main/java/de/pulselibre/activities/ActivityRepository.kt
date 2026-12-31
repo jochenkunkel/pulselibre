@@ -617,7 +617,6 @@ internal object ActivityMigration {
 
         fun snapshot(file: File): Snapshot {
             val path = file.absolutePath
-            val walPresentAtStart = File(path + "-wal").isFile
             if (!file.isFile) {
                 drop(path)
                 return Snapshot(true, null, "absent")
@@ -655,20 +654,16 @@ internal object ActivityMigration {
                         entry.fileModified != fileModified ||
                         entry.contentToken != contentToken
                     if (metadataChanged && version == entry.version) {
-                        if (walPresentAtStart) {
-                            // A SQLite checkpoint can rewrite the main file while data_version stays unchanged.
-                            // Keep the connection/generation, but rotate the metadata epoch so caches never treat
-                            // the changed metadata as verified without a previous exact hash.
-                            entry.fileSize = fileSize
-                            entry.fileModified = fileModified
-                            entry.contentToken = contentToken
-                            entry.metadataEpoch++
-                            return Snapshot(true, entry.connection, token(entry))
-                        }
-                        // Same inode, changed bytes, no WAL, and SQLite did not observe a commit:
-                        // external in-place overwrite (or replacement) must reopen at a new generation.
-                        drop(path)
-                        entry = null
+                        // SQLite checkpoint or same-inode external overwrite: data_version did not change.
+                        // Keep the connection/generation, but rotate a metadata epoch so the cached signature can
+                        // never be reused as fresh without re-verification. With live history checkFreshness
+                        // schedules an immediate background recheck; without live history it still verifies
+                        // synchronously (existing overwrite tests remain immediately visible).
+                        entry.fileSize = fileSize
+                        entry.fileModified = fileModified
+                        entry.contentToken = contentToken
+                        entry.metadataEpoch++
+                        return Snapshot(true, entry.connection, token(entry))
                     } else {
                         // A SQLite commit may change the main file metadata/content while the existing
                         // read-only connection and generation stay valid; keep the generation stable so the cached
@@ -1174,7 +1169,7 @@ internal object ActivityMigration {
                         if (probe != null && probe.token != cached.mainToken &&
                             cached.mainEventsMaxId >= 0L &&
                             probe.schemaVersion == cached.mainSchemaVersion &&
-                            (liveHistory || liveAdvanced || metadataOnly)) {
+                            (liveHistory || liveAdvanced)) {
                             metadataOnlyRecheck = metadataOnly
                             candidate = PendingCandidate(cached, probe, cacheKey)
                         } else {
