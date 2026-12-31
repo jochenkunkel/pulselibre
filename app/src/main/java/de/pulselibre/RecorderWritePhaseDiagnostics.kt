@@ -55,19 +55,50 @@ internal class RecorderWritePhaseTracker(
     private val maximaNs = LongArray(RecorderWritePhase.entries.size)
     private var current = RecorderWritePhase.IDLE
     private var startedAtNs: Long = 0L
+    /**
+     * Stop/drain phases are driven by the main thread while the ordered writer may still finish an append.
+     * Keep them separate from [current] so a concurrent stop can never shorten or overwrite a writer phase.
+     */
+    private var stopPhase: RecorderWritePhase? = null
+    private var stopStartedAtNs: Long = 0L
     /** Incremented under [lock] on every state change so stale gate-owner samples can be rejected. */
     @Volatile private var version = 0L
 
     fun enter(next: RecorderWritePhase) {
-        if (next == RecorderWritePhase.IDLE) {
-            finishPhase()
-            return
+        when (next) {
+            RecorderWritePhase.IDLE -> finishPhase()
+            RecorderWritePhase.DRAIN_WAIT -> enterDrainWait()
+            RecorderWritePhase.DRAINED -> enterDrained()
+            else -> {
+                synchronized(lock) {
+                    val now = nanoTime.getAsLong()
+                    accrueLocked(now)
+                    current = next
+                    startedAtNs = now
+                    version++
+                }
+            }
         }
+    }
+
+    /** Stop was requested; the writer keeps its own active phase until its task finishes. */
+    fun enterDrainWait() {
         synchronized(lock) {
+            if (stopPhase == RecorderWritePhase.DRAIN_WAIT) return
+            stopPhase = RecorderWritePhase.DRAIN_WAIT
+            stopStartedAtNs = nanoTime.getAsLong()
+            version++
+        }
+    }
+
+    /** Writer drained: finish the one-shot wait metric; DRAINED is terminal and never reports running time. */
+    fun enterDrained() {
+        synchronized(lock) {
+            if (stopPhase == RecorderWritePhase.DRAINED) return
             val now = nanoTime.getAsLong()
-            accrueLocked(now)
-            current = next
-            startedAtNs = now
+            if (stopPhase == RecorderWritePhase.DRAIN_WAIT) accrueStopLocked(now)
+            stopPhase = RecorderWritePhase.DRAINED
+            stopStartedAtNs = 0L
             version++
         }
     }
@@ -89,6 +120,8 @@ internal class RecorderWritePhaseTracker(
             maximaNs.fill(0L)
             current = RecorderWritePhase.IDLE
             startedAtNs = 0L
+            stopPhase = null
+            stopStartedAtNs = 0L
             version++
         }
     }
@@ -102,8 +135,15 @@ internal class RecorderWritePhaseTracker(
         val maximaCopy: LongArray
         synchronized(lock) {
             observedVersion = version
-            observedCurrent = current
-            observedStartedAtNs = if (observedCurrent == RecorderWritePhase.IDLE) null else startedAtNs
+            observedCurrent = when {
+                current != RecorderWritePhase.IDLE -> current
+                else -> stopPhase ?: RecorderWritePhase.IDLE
+            }
+            observedStartedAtNs = when {
+                current != RecorderWritePhase.IDLE -> startedAtNs
+                stopPhase == RecorderWritePhase.DRAIN_WAIT -> stopStartedAtNs
+                else -> null
+            }
             countsCopy = counts.copyOf()
             totalsCopy = totalsNs.copyOf()
             maximaCopy = maximaNs.copyOf()
@@ -135,7 +175,16 @@ internal class RecorderWritePhaseTracker(
     private fun accrueLocked(now: Long) {
         val phase = current
         if (phase == RecorderWritePhase.IDLE) return
-        val elapsed = (now - startedAtNs).coerceAtLeast(0L)
+        recordLocked(phase, (now - startedAtNs).coerceAtLeast(0L))
+    }
+
+    /** Caller holds [lock]. */
+    private fun accrueStopLocked(now: Long) {
+        recordLocked(RecorderWritePhase.DRAIN_WAIT, (now - stopStartedAtNs).coerceAtLeast(0L))
+    }
+
+    /** Caller holds [lock]. */
+    private fun recordLocked(phase: RecorderWritePhase, elapsed: Long) {
         val index = phase.ordinal
         if (counts[index] != Long.MAX_VALUE) counts[index]++
         totalsNs[index] = if (Long.MAX_VALUE - totalsNs[index] < elapsed) Long.MAX_VALUE else totalsNs[index] + elapsed

@@ -77,7 +77,7 @@ object LiveRollups {
 
     fun ensureSchema(db: SQLiteDatabase) {
         if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_by_time")) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL, tier_hours INTEGER NOT NULL,
                 bucket_start_ms INTEGER NOT NULL, bucket_end_ms INTEGER NOT NULL, value_count INTEGER NOT NULL,
@@ -162,7 +162,7 @@ object LiveRollups {
     private fun recomputeDay(db: SQLiteDatabase, dayStart: Long, zone: ZoneId, nowMs: Long, tiers: Set<Int>) {
         val dayEnd = ObservationRollups.bucketEnd(dayStart, 24, zone)
         val rollups = compute(dayRows(db, dayStart, dayEnd), zone, nowMs).filter { it.tierHours in tiers }
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             val insert = db.compileStatement("""INSERT OR REPLACE INTO $TABLE (device_id, metric, unit, tier_hours, bucket_start_ms, bucket_end_ms,
@@ -391,7 +391,7 @@ object LiveRollups {
             else -> null
         }
         if (blocker == null) {
-            CirqaSqliteWriteGate.withWrite {
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
             db.beginTransaction()
             try {
                 removed = db.delete("events", "kind = 'reading' AND dashboard_time < ?", arrayOf(cutoffKey))

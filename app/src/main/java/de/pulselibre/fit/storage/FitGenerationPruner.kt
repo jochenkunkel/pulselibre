@@ -7,7 +7,7 @@ import de.pulselibre.CirqaSqliteWriteGate
 internal object FitGenerationPruner {
     fun prune(db: SQLiteDatabase): Int {
         val stale = "SELECT generation_id FROM fit_decoder_generations WHERE generation_id NOT IN (SELECT generation_id FROM fit_active_generations)"
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 val count = db.rawQuery("SELECT COUNT(*) FROM ($stale)", null)
