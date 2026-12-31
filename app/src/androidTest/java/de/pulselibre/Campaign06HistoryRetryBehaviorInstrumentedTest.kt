@@ -495,9 +495,15 @@ class Campaign06HistoryRetryBehaviorInstrumentedTest {
         assertEquals("recovery gate must not start a new recorder generation", initialStarts, recorderStarts.get())
         assertTrue("recovery gate must stay required after the blocked resume",
             RecorderStorageRecoveryGate.isRequired(prefs))
-        assertFalse("resume markers must be cleared fail-closed",
-            prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false) ||
-                prefs.getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false))
+        await("resume markers must be cleared fail-closed by the blocked restart") {
+            !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false) &&
+                !prefs.getBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+        }
+        assertFalse("blocked restart must still not revive the recorder",
+            AutoStartRecording.isServiceAlive(context))
+        assertEquals("blocked restart must not create a recorder generation", initialStarts, recorderStarts.get())
+        assertTrue("recovery gate must remain required after the blocked restart",
+            RecorderStorageRecoveryGate.isRequired(prefs))
         assertFalse("explicit user stop blocks automatic resume",
             AutoStartRecording.shouldResume(
                 enabled = true, interruptedFull = true, userStopped = true, resumeAfterSync = false,
