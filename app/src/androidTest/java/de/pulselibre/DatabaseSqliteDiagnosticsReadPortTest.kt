@@ -610,6 +610,158 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         throw AssertionError("diagnostic database worker did not return to idle")
     }
 
+    @Test fun blockedDatabasePathAndOpenPhaseStayBoundedAndBusyUntilRealEnd() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-blocked-open-").toFile()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blockFirstPath = java.util.concurrent.atomic.AtomicBoolean(true)
+        val context = object : ContextWrapper(base) {
+            override fun getFilesDir(): File = root
+            override fun getDatabasePath(name: String): File {
+                if (blockFirstPath.compareAndSet(true, false)) {
+                    entered.countDown()
+                    release.await(10, TimeUnit.SECONDS)
+                }
+                return File(root, name)
+            }
+        }
+        try {
+            createSmallDiagnosticDatabase(root)
+            val started = SystemClock.elapsedRealtime()
+            val timedOut = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_000L,
+                databaseReadTimeoutMs = 150L,
+            )
+            val elapsed = SystemClock.elapsedRealtime() - started
+            assertTrue("blocked database-open phase entered", entered.await(1, TimeUnit.SECONDS))
+            assertTrue("export must stay bounded while open phase is blocked, took ${elapsed}ms", elapsed < 1_000L)
+            assertTrue("blocked open is reported as typed timeout, not corruption or empty success: ${timedOut.dbIntegrity}",
+                timedOut.dbIntegrity.contains("Zeitbudget") && !timedOut.dbIntegrity.contains("nicht lesbar"))
+            assertTrue("no partial values while open is blocked", timedOut.tableCounts.isEmpty())
+            val repeated = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_001L,
+                databaseReadTimeoutMs = 80L,
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "must-not-run") },
+            )
+            assertTrue("repeat while open task still blocked must not start another read: ${repeated.dbIntegrity}",
+                repeated.dbIntegrity.contains("vorherige Prüfung") || repeated.dbIntegrity.contains("Zeitbudget"))
+            release.countDown()
+            awaitDiagnosticWorkerIdle(context)
+            val recovered = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_010L,
+                databaseReadTimeoutMs = 500L,
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
+            )
+            assertEquals("worker accepts a new read only after blocked open task really ended", "ok", recovered.dbIntegrity)
+        } finally {
+            release.countDown()
+            blockFirstPath.set(false)
+            awaitDiagnosticWorkerIdle(context)
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun lockContentionDuringDiagnosticsReturnsBoundedAndRecoversAfterRelease() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-lock-contention-").toFile()
+        val context = IsolatedContext(base, root)
+        val dbFile = File(root, CirqaDatabase.DATABASE_NAME)
+        val writer = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            val mode = writer.rawQuery("PRAGMA journal_mode=DELETE", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else "unknown"
+            }
+            assertEquals("delete", mode.lowercase())
+            writer.execSQL("CREATE TABLE observations(device_id TEXT, metric TEXT, measured_at_ms INTEGER, sample_id TEXT)")
+            writer.execSQL("CREATE TABLE fit_sources(source_sha256 TEXT)")
+            writer.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT, device_id TEXT, metric TEXT, measured_at_ms INTEGER, source_sha256 TEXT)")
+            writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',1000,'s1')")
+            writer.execSQL("INSERT INTO fit_sources VALUES('${"a".repeat(64)}')")
+            writer.execSQL("BEGIN EXCLUSIVE")
+            writer.execSQL("INSERT INTO observations VALUES('d','heart_rate',2000,'s2')")
+
+            val started = SystemClock.elapsedRealtime()
+            val contended = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_000_100L,
+                databaseReadTimeoutMs = 150L,
+            )
+            val elapsed = SystemClock.elapsedRealtime() - started
+            Log.i(PROBE_TAG, "lock_contention elapsedMs=$elapsed integrity=${contended.dbIntegrity} counts=${contended.tableCounts}")
+            assertTrue("export under lock contention must stay bounded, took ${elapsed}ms", elapsed < 1_000L)
+            assertFalse("lock contention must never report a complete successful read: ${contended.dbIntegrity}",
+                contended.dbIntegrity == "ok" && contended.databaseAvailable)
+            assertTrue("lock contention stays typed unknown/timeout or failed check: ${contended.dbIntegrity}",
+                contended.dbIntegrity.contains("Zeitbudget") || contended.dbIntegrity.contains("Prüfung fehlgeschlagen") ||
+                    contended.dbIntegrity.contains("nicht lesbar"))
+            writer.execSQL("COMMIT")
+            awaitDiagnosticWorkerIdle(context)
+            val recovered = DatabaseSqliteDiagnosticsReadPort(context).read(null)
+            assertEquals("after lock release a fresh read succeeds", "ok", recovered.integrity)
+            assertEquals(2L, recovered.tableCounts["observations"])
+            assertTrue(recovered.databaseAvailable)
+        } finally {
+            try { writer.execSQL("COMMIT") } catch (_: Exception) { }
+            writer.close()
+            awaitDiagnosticWorkerIdle(context)
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun completionVersusTimeoutRaceNeverReturnsFalsePartialOrSticksBusy() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "diagnostics-timeout-race-").toFile()
+        val context = IsolatedContext(base, root)
+        try {
+            for (iteration in 0 until 12) {
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val releaseDelay = if (iteration % 2 == 0) 0L else 12L
+                val releaser = Thread({
+                    try { Thread.sleep(releaseDelay) } catch (_: InterruptedException) { }
+                    release.countDown()
+                }, "diagnostics-race-release-$iteration")
+                releaser.start()
+                val snapshot = DiagnosticsCollector.collect(
+                    context,
+                    nowMs = 1_800_000_001_000L + iteration,
+                    databaseReadTimeoutMs = 5L,
+                    databaseRead = { _ ->
+                        entered.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                        DatabaseDiagnosticsData(integrity = "ok", tableCounts = mapOf("events" to 7L))
+                    },
+                )
+                assertTrue("race iteration $iteration entered read", entered.await(1, TimeUnit.SECONDS))
+                if (snapshot.dbIntegrity == "ok") {
+                    assertEquals(mapOf("events" to 7L), snapshot.tableCounts)
+                } else {
+                    assertTrue("timeout race must not return partial values: ${snapshot.dbIntegrity}",
+                        snapshot.dbIntegrity.contains("Zeitbudget") || snapshot.dbIntegrity.contains("vorherige Prüfung") ||
+                            snapshot.dbIntegrity.contains("Prüfung fehlgeschlagen"))
+                    assertTrue("timeout race must not return partial counts", snapshot.tableCounts.isEmpty())
+                }
+                release.countDown()
+                releaser.join(1_000L)
+                awaitDiagnosticWorkerIdle(context)
+            }
+            val final = DiagnosticsCollector.collect(
+                context,
+                nowMs = 1_800_000_002_000L,
+                databaseReadTimeoutMs = 500L,
+                databaseRead = { _ -> DatabaseDiagnosticsData(integrity = "ok") },
+            )
+            assertEquals("worker is reusable after completion/timeout races", "ok", final.dbIntegrity)
+        } finally {
+            awaitDiagnosticWorkerIdle(context)
+            root.deleteRecursively()
+        }
+    }
+
     private companion object {
         const val PROBE_TAG = "DIAG_CANCEL_QUERIES"
     }
