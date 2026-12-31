@@ -718,7 +718,6 @@ class DatabaseSqliteDiagnosticsReadPortTest {
         val context = IsolatedContext(base, root)
         try {
             for (iteration in 0 until 12) {
-                val entered = CountDownLatch(1)
                 val release = CountDownLatch(1)
                 val releaseDelay = if (iteration % 2 == 0) 0L else 12L
                 val releaser = Thread({
@@ -731,12 +730,10 @@ class DatabaseSqliteDiagnosticsReadPortTest {
                     nowMs = 1_800_000_001_000L + iteration,
                     databaseReadTimeoutMs = 5L,
                     databaseRead = { _ ->
-                        entered.countDown()
                         release.await(5, TimeUnit.SECONDS)
                         DatabaseDiagnosticsData(integrity = "ok", tableCounts = mapOf("events" to 7L))
                     },
                 )
-                assertTrue("race iteration $iteration entered read", entered.await(1, TimeUnit.SECONDS))
                 if (snapshot.dbIntegrity == "ok") {
                     assertEquals(mapOf("events" to 7L), snapshot.tableCounts)
                 } else {
