@@ -11,15 +11,48 @@ import java.time.Instant
  */
 internal class DatabaseFitHistoryReadPort(
     private val context: Context,
-    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) }
+    private val helperFactory: (Context) -> CirqaDatabase = { CirqaDatabase(it) },
+    /** Shared session for the overview tile batch; null keeps the one-helper-per-call standalone contract. */
+    private val sharedHelper: CirqaDatabase? = null,
 ) : FitHistoryReadPort {
     private val repository = HistoricalObservationRepository(context)
+    private val sharedLock = Any()
+    private var sharedPrepared = false
+    private var sharedUnified: UnifiedMeasurements? = null
+
+    private inline fun <T> withHelper(block: (CirqaDatabase) -> T): T =
+        if (sharedHelper != null) block(sharedHelper) else helperFactory(context).use(block)
+
+    /** Shared batch session prepares the legacy copy and unified projection once instead of once per metric. */
+    private fun prepareShared(helper: CirqaDatabase) {
+        if (sharedHelper == null) {
+            helper.ensureHistoricalStoreCopied()
+            return
+        }
+        synchronized(sharedLock) {
+            if (!sharedPrepared) {
+                helper.ensureHistoricalStoreCopied()
+                sharedPrepared = true
+            }
+        }
+    }
+
+    private fun unifiedFor(helper: CirqaDatabase): UnifiedMeasurements {
+        if (sharedHelper == null) {
+            return UnifiedMeasurements(helper.writableDatabase).also { it.refreshForRead() }
+        }
+        synchronized(sharedLock) {
+            return sharedUnified ?: UnifiedMeasurements(helper.writableDatabase).also {
+                it.refreshForRead()
+                sharedUnified = it
+            }
+        }
+    }
 
     override fun read(request: FitHistorySeriesReadRequest): FitHistoryWindowSnapshot =
-        helperFactory(context).use { helper ->
-            helper.ensureHistoricalStoreCopied()
-            val unified = UnifiedMeasurements(helper.writableDatabase)
-            unified.refreshForRead()
+        withHelper { helper ->
+            prepareShared(helper)
+            val unified = unifiedFor(helper)
             val series = request.series
             val startMs = request.start.toEpochMilli()
             val endMs = request.end.toEpochMilli()
@@ -38,8 +71,8 @@ internal class DatabaseFitHistoryReadPort(
         }
 
     override fun latest(request: FitHistoryLatestRequest): Instant? =
-        helperFactory(context).use { helper ->
-            helper.ensureHistoricalStoreCopied()
+        withHelper { helper ->
+            prepareShared(helper)
             latestInSession(helper.readableDatabase, request.metric, request.notAfter)
         }
 
@@ -49,10 +82,9 @@ internal class DatabaseFitHistoryReadPort(
      * carried through as-is (currently null) and never fabricated.
      */
     override fun readTyped(request: FitHistorySeriesReadRequest): FitHistoryTypedWindowSnapshot =
-        helperFactory(context).use { helper ->
-            helper.ensureHistoricalStoreCopied()
-            val unified = UnifiedMeasurements(helper.writableDatabase)
-            unified.refreshForRead()
+        withHelper { helper ->
+            prepareShared(helper)
+            val unified = unifiedFor(helper)
             val series = request.series
             val startMs = request.start.toEpochMilli()
             val endMs = request.end.toEpochMilli()
