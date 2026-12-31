@@ -2091,10 +2091,22 @@
         <item quantity="other">Successful days</item>
     </plurals>
     <string name="gm_streak_headline_record">days – personal record</string>
-    <string name="gm_streak_share_unbroken">days in a row – at least %1$s every day</string>
-    <string name="gm_streak_share_paused">successful days with a voluntary recovery pause</string>
-    <string name="gm_streak_share_variable">successful days under the respective daily goal</string>
-    <string name="gm_streak_share_retroactive">successful days retroactively with fixed goal %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">day in a row – at least %1$s every day</item>
+        <item quantity="other">days in a row – at least %1$s every day</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused">
+        <item quantity="one">successful day with a voluntary recovery pause</item>
+        <item quantity="other">successful days with a voluntary recovery pause</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable">
+        <item quantity="one">successful day under the respective daily goal</item>
+        <item quantity="other">successful days under the respective daily goal</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">successful day retroactively with fixed goal %1$s</item>
+        <item quantity="other">successful days retroactively with fixed goal %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">No demonstrably unbroken streak available</string>
     <string name="gm_streak_share_unknown_note">Unknown days are counted neither as success nor as zero.</string>
     <string name="gm_streak_share_paused_note">Contains voluntary recovery pauses – not an unbroken streak.</string>

@@ -2110,10 +2110,26 @@
         <item quantity="other">Jours réussis</item>
     </plurals>
     <string name="gm_streak_headline_record">jours – record personnel</string>
-    <string name="gm_streak_share_unbroken">jours d’affilée – au moins %1$s chaque jour</string>
-    <string name="gm_streak_share_paused">jours réussis avec une pause de récupération volontaire</string>
-    <string name="gm_streak_share_variable">jours réussis selon l’objectif quotidien respectif</string>
-    <string name="gm_streak_share_retroactive">jours réussis rétroactivement avec objectif fixe %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">jour d’affilée – au moins %1$s chaque jour</item>
+        <item quantity="many">jours d’affilée – au moins %1$s chaque jour</item>
+        <item quantity="other">jours d’affilée – au moins %1$s chaque jour</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour réussi avec une pause de récupération volontaire</item>
+        <item quantity="many">jours réussis avec une pause de récupération volontaire</item>
+        <item quantity="other">jours réussis avec une pause de récupération volontaire</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable" tools:ignore="ImpliedQuantity">
+        <item quantity="one">jour réussi selon l’objectif quotidien respectif</item>
+        <item quantity="many">jours réussis selon l’objectif quotidien respectif</item>
+        <item quantity="other">jours réussis selon l’objectif quotidien respectif</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">jour réussi rétroactivement avec objectif fixe %1$s</item>
+        <item quantity="many">jours réussis rétroactivement avec objectif fixe %1$s</item>
+        <item quantity="other">jours réussis rétroactivement avec objectif fixe %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">Aucune série manifestement ininterrompue disponible</string>
     <string name="gm_streak_share_unknown_note">Les jours inconnus ne comptent ni comme réussite ni comme zéro.</string>
     <string name="gm_streak_share_paused_note">Contient des pauses de récupération volontaires – pas une série ininterrompue.</string>

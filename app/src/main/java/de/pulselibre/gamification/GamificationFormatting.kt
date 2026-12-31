@@ -413,20 +413,33 @@ internal object GamificationFormatting {
         }
         val days = plan.days
         val successes = context.resources.getQuantityString(R.plurals.gm_streak_headline_success, days)
+        val fixedGoalLabel = goalShort ?: goalText
+        val shareUnbroken = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_unbroken, days, fixedGoalLabel,
+        )
+        val sharePaused = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_paused, days,
+        )
+        val shareVariable = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_variable, days,
+        )
+        val shareRetroactive = context.resources.getQuantityString(
+            R.plurals.gm_streak_share_retroactive, days, fixedGoalLabel,
+        )
         val headline = "$metricName · " + when {
-            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.retroactive -> context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
-            plan.containsPause -> context.getString(R.string.gm_streak_share_paused)
-            plan.variableGoal -> context.getString(R.string.gm_streak_share_variable)
+            plan.unbrokenFixedGoal -> shareUnbroken
+            plan.retroactive -> shareRetroactive
+            plan.containsPause -> sharePaused
+            plan.variableGoal -> shareVariable
             else -> successes
         }
         val metricText = if (days <= 0) {
             context.getString(R.string.gm_streak_share_none)
         } else when {
-            plan.unbrokenFixedGoal -> context.getString(R.string.gm_streak_share_unbroken, goalShort ?: goalText)
-            plan.retroactive -> "$days " + context.getString(R.string.gm_streak_share_retroactive, goalShort ?: goalText)
-            plan.containsPause -> "$days " + context.getString(R.string.gm_streak_share_paused)
-            plan.variableGoal -> "$days " + context.getString(R.string.gm_streak_share_variable)
+            plan.unbrokenFixedGoal -> shareUnbroken
+            plan.retroactive -> "$days $shareRetroactive"
+            plan.containsPause -> "$days $sharePaused"
+            plan.variableGoal -> "$days $shareVariable"
             else -> "$days $successes"
         }
         val qualifier = when {

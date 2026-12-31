@@ -1036,6 +1036,161 @@ class StreakSummaryViewInstrumentedTest {
         }
     }
 
+    @Test fun sharePluralResourcesAndRenderedContentsCoverAllPlansCountsAndLocales() {
+        val appearance = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val oldAppearance = appearance.all.toMap()
+        data class Phrase(val singular: String, val plural: String)
+        val expected = mapOf(
+            "de" to mapOf(
+                "unbroken" to Phrase("Tag in Folge – jeden Tag mindestens", "Tage in Folge – jeden Tag mindestens"),
+                "retroactive" to Phrase("erfolgreicher Tag rückwirkend mit festem Ziel", "erfolgreiche Tage rückwirkend mit festem Ziel"),
+                "paused" to Phrase("erfolgreicher Tag mit freiwilliger Erholungspause", "erfolgreiche Tage mit freiwilliger Erholungspause"),
+                "variable" to Phrase("erfolgreicher Tag im jeweiligen Tagesziel", "erfolgreiche Tage im jeweiligen Tagesziel"),
+            ),
+            "en" to mapOf(
+                "unbroken" to Phrase("day in a row – at least", "days in a row – at least"),
+                "retroactive" to Phrase("successful day retroactively with fixed goal", "successful days retroactively with fixed goal"),
+                "paused" to Phrase("successful day with a voluntary recovery pause", "successful days with a voluntary recovery pause"),
+                "variable" to Phrase("successful day under the respective daily goal", "successful days under the respective daily goal"),
+            ),
+            "es" to mapOf(
+                "unbroken" to Phrase("día seguido – al menos", "días seguidos – al menos"),
+                "retroactive" to Phrase("día exitoso retroactivo con objetivo fijo", "días exitosos retroactivos con objetivo fijo"),
+                "paused" to Phrase("día exitoso con pausa de recuperación voluntaria", "días exitosos con pausa de recuperación voluntaria"),
+                "variable" to Phrase("día exitoso con el objetivo diario correspondiente", "días exitosos con el objetivo diario correspondiente"),
+            ),
+            "fr" to mapOf(
+                "unbroken" to Phrase("jour d’affilée – au moins", "jours d’affilée – au moins"),
+                "retroactive" to Phrase("jour réussi rétroactivement avec objectif fixe", "jours réussis rétroactivement avec objectif fixe"),
+                "paused" to Phrase("jour réussi avec une pause de récupération volontaire", "jours réussis avec une pause de récupération volontaire"),
+                "variable" to Phrase("jour réussi selon l’objectif quotidien respectif", "jours réussis selon l’objectif quotidien respectif"),
+            ),
+        )
+        val fixedHistory = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(12_000), today.minusDays(2_000))
+        val highHistory = StreakGoalHistory.of(StreakGoalSettings.stepsFixed(20_000), today.minusDays(2_000))
+        val dynamicHistory = StreakGoalHistory.of(StreakGoalSettings.stepsDynamic(15_000), today.minusDays(2_000))
+        fun observations(offsets: List<Int>, value: Double = 13_000.0, lowOffsets: Set<Int> = emptySet()) =
+            offsets.map { offset ->
+                val day = today.minusDays(offset.toLong())
+                StreakObservation(day, if (offset in lowOffsets) 1_000.0 else value,
+                    if (day == today) DayCompleteness.PARTIAL else DayCompleteness.COMPLETE, "band", "plural-$offset")
+            }
+        fun unbroken(days: Int) = StreakEngine.evaluate(
+            fixedHistory, StreakData(observations((0 until days).toList())), today,
+        )
+        fun paused(days: Int): StreakEvaluation {
+            // Paused 1-day run: today reached, yesterday paused, day before not reached.
+            val offsets = if (days == 1) listOf(0, 2) else listOf(0, 1, 3, 4)
+            val low = if (days == 1) setOf(2) else setOf(4)
+            val pauseOffset = if (days == 1) 1 else 2
+            return StreakEngine.evaluate(
+                fixedHistory, StreakData(observations(offsets, lowOffsets = low)), today,
+                pauseDates = setOf(today.minusDays(pauseOffset.toLong())),
+            )
+        }
+        fun retroactive(days: Int) = StreakEngine.evaluate(
+            highHistory, StreakData(observations((0 until days).toList())), today, retroactiveFixedGoal = 12_000.0,
+        )
+        fun variable(days: Int): StreakEvaluation {
+            val offsets = (0 until days).toList()
+            val goals = offsets.associate { today.minusDays(it.toLong()) to 12_000 }
+            return StreakEngine.evaluate(
+                dynamicHistory, StreakData(observations(offsets), dynamicStepGoals = goals), today,
+            )
+        }
+        val zeroEvaluation = StreakEngine.evaluate(fixedHistory, StreakData(observations(listOf(0), value = 5_000.0)), today)
+        try {
+            for (tag in listOf("de", "en", "es", "fr")) {
+                assertTrue(appearance.edit().putString("language", tag).commit())
+                val localized = AppLanguageSettings.wrap(base)
+                val phrases = expected.getValue(tag)
+                // Resource categories incl. 0/1/multiple and CLDR many (1,000,000); FR 0 must select singular.
+                val pluralIds = mapOf(
+                    "unbroken" to R.plurals.gm_streak_share_unbroken,
+                    "retroactive" to R.plurals.gm_streak_share_retroactive,
+                    "paused" to R.plurals.gm_streak_share_paused,
+                    "variable" to R.plurals.gm_streak_share_variable,
+                )
+                for ((name, id) in pluralIds) {
+                    val phrase = phrases.getValue(name)
+                    for (count in listOf(0, 1, 3, 1_000_000)) {
+                        val quantity = if (count == 1 || (tag == "fr" && count == 0)) phrase.singular else phrase.plural
+                        val wrong = if (quantity == phrase.singular) phrase.plural else phrase.singular
+                        val text = if (name == "unbroken" || name == "retroactive") {
+                            localized.resources.getQuantityString(id, count, "12.000")
+                        } else localized.resources.getQuantityString(id, count)
+                        assertTrue("$tag $name resource count=$count: $text", text.contains(quantity))
+                        assertFalse("$tag $name resource count=$count used wrong form: $text", text.contains(wrong))
+                    }
+                }
+                data class Case(val name: String, val history: StreakGoalHistory, val evaluation: StreakEvaluation, val twoEvaluation: StreakEvaluation?)
+                val cases = listOf(
+                    Case("unbroken", fixedHistory, unbroken(1), unbroken(3)),
+                    Case("retroactive", highHistory, retroactive(1), retroactive(3)),
+                    Case("paused", fixedHistory, paused(1), paused(3)),
+                    Case("variable", dynamicHistory, variable(1), variable(3)),
+                )
+                for (case in cases) {
+                    val phrase = phrases.getValue(case.name)
+                    for ((days, evaluation) in listOf(1 to case.evaluation, 3 to case.twoEvaluation!!)) {
+                        val plan = GamificationSharePlanner.planStreak(evaluation, case.history)
+                        assertEquals("$tag ${case.name} plan days", days, plan.days)
+                        when (case.name) {
+                            "unbroken" -> assertTrue("$tag unbroken plan", plan.unbrokenFixedGoal)
+                            "retroactive" -> assertTrue("$tag retroactive plan", plan.retroactive)
+                            "paused" -> assertTrue("$tag paused plan", plan.containsPause)
+                            "variable" -> assertTrue("$tag variable plan", plan.variableGoal)
+                        }
+                        val content = GamificationFormatting.streakShareContent(localized, evaluation, case.history)
+                        val wanted = if (days == 1) phrase.singular else phrase.plural
+                        val wrong = if (days == 1) phrase.plural else phrase.singular
+                        assertTrue("$tag ${case.name} $days headline: ${content.headline}", content.headline.contains(wanted))
+                        assertFalse("$tag ${case.name} $days headline wrong plural: ${content.headline}", content.headline.contains(wrong))
+                        assertTrue("$tag ${case.name} $days metricText: ${content.metricText}", content.metricText.contains(wanted))
+                        assertFalse("$tag ${case.name} $days metricText wrong plural: ${content.metricText}", content.metricText.contains(wrong))
+                        if (case.name != "unbroken") {
+                            assertTrue("$tag ${case.name} $days metricText number prefix: ${content.metricText}",
+                                content.metricText.startsWith("$days "))
+                        }
+                        if (days == 1 || (case.name == "unbroken" && days == 3)) {
+                            var width = 0
+                            var height = 0
+                            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                                val bitmap = GamificationShareImage.renderStreak(localized, content)
+                                width = bitmap.width; height = bitmap.height
+                                bitmap.recycle()
+                            }
+                            assertTrue("$tag ${case.name} $days poster must render", width > 0 && height > 0)
+                        }
+                    }
+                }
+                val zeroContent = GamificationFormatting.streakShareContent(localized, zeroEvaluation, fixedHistory)
+                assertEquals(localized.getString(R.string.gm_streak_share_none), zeroContent.metricText)
+                assertEquals(localized.resources.getQuantityString(R.plurals.gm_streak_day_unit, 0), zeroContent.heroUnit)
+                var zeroWidth = 0
+                var zeroHeight = 0
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    val bitmap = GamificationShareImage.renderStreak(localized, zeroContent)
+                    zeroWidth = bitmap.width; zeroHeight = bitmap.height
+                    bitmap.recycle()
+                }
+                assertTrue("$tag zero-day poster must render", zeroWidth > 0 && zeroHeight > 0)
+            }
+        } finally {
+            appearance.edit().clear().apply {
+                oldAppearance.forEach { (key, value) ->
+                    when (value) {
+                        is String -> putString(key, value)
+                        is Boolean -> putBoolean(key, value)
+                        is Int -> putInt(key, value)
+                        is Long -> putLong(key, value)
+                        is Float -> putFloat(key, value)
+                    }
+                }
+            }.commit()
+        }
+    }
+
     private fun controller(port: GamificationReadPort) =
         GamificationController(store, port, { zone }, { nowMs })
 

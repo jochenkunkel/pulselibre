@@ -2089,10 +2089,22 @@
         <item quantity="other">Erfolgreiche Tage</item>
     </plurals>
     <string name="gm_streak_headline_record">Tage – persönlicher Rekord</string>
-    <string name="gm_streak_share_unbroken">Tage in Folge – jeden Tag mindestens %1$s</string>
-    <string name="gm_streak_share_paused">erfolgreiche Tage mit freiwilliger Erholungspause</string>
-    <string name="gm_streak_share_variable">erfolgreiche Tage im jeweiligen Tagesziel</string>
-    <string name="gm_streak_share_retroactive">erfolgreiche Tage rückwirkend mit festem Ziel %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">Tag in Folge – jeden Tag mindestens %1$s</item>
+        <item quantity="other">Tage in Folge – jeden Tag mindestens %1$s</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused">
+        <item quantity="one">erfolgreicher Tag mit freiwilliger Erholungspause</item>
+        <item quantity="other">erfolgreiche Tage mit freiwilliger Erholungspause</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable">
+        <item quantity="one">erfolgreicher Tag im jeweiligen Tagesziel</item>
+        <item quantity="other">erfolgreiche Tage im jeweiligen Tagesziel</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">erfolgreicher Tag rückwirkend mit festem Ziel %1$s</item>
+        <item quantity="other">erfolgreiche Tage rückwirkend mit festem Ziel %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">Keine nachweislich lückenlose Serie vorhanden</string>
     <string name="gm_streak_share_unknown_note">Unbekannte Tage werden weder als Erfolg noch als Null gewertet.</string>
     <string name="gm_streak_share_paused_note">Enthält freiwillige Erholungspausen – keine lückenlose Serie.</string>

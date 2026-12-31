@@ -2106,10 +2106,26 @@
         <item quantity="other">Días exitosos</item>
     </plurals>
     <string name="gm_streak_headline_record">días – récord personal</string>
-    <string name="gm_streak_share_unbroken">días seguidos – al menos %1$s cada día</string>
-    <string name="gm_streak_share_paused">días exitosos con pausa de recuperación voluntaria</string>
-    <string name="gm_streak_share_variable">días exitosos con el objetivo diario correspondiente</string>
-    <string name="gm_streak_share_retroactive">días exitosos retroactivos con objetivo fijo %1$s</string>
+    <plurals name="gm_streak_share_unbroken">
+        <item quantity="one">día seguido – al menos %1$s cada día</item>
+        <item quantity="many">días seguidos – al menos %1$s cada día</item>
+        <item quantity="other">días seguidos – al menos %1$s cada día</item>
+    </plurals>
+    <plurals name="gm_streak_share_paused">
+        <item quantity="one">día exitoso con pausa de recuperación voluntaria</item>
+        <item quantity="many">días exitosos con pausa de recuperación voluntaria</item>
+        <item quantity="other">días exitosos con pausa de recuperación voluntaria</item>
+    </plurals>
+    <plurals name="gm_streak_share_variable">
+        <item quantity="one">día exitoso con el objetivo diario correspondiente</item>
+        <item quantity="many">días exitosos con el objetivo diario correspondiente</item>
+        <item quantity="other">días exitosos con el objetivo diario correspondiente</item>
+    </plurals>
+    <plurals name="gm_streak_share_retroactive">
+        <item quantity="one">día exitoso retroactivo con objetivo fijo %1$s</item>
+        <item quantity="many">días exitosos retroactivos con objetivo fijo %1$s</item>
+        <item quantity="other">días exitosos retroactivos con objetivo fijo %1$s</item>
+    </plurals>
     <string name="gm_streak_share_none">No hay ninguna racha demostrablemente continua</string>
     <string name="gm_streak_share_unknown_note">Los días desconocidos no cuentan ni como éxito ni como cero.</string>
     <string name="gm_streak_share_paused_note">Contiene pausas de recuperación voluntarias: no es una racha continua.</string>
