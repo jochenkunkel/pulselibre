@@ -2374,14 +2374,14 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val concurrent = ActivityRepository.load(context)
             val loadMs = (System.nanoTime() - t0) / 1_000_000.0
             assertTrue("concurrent load must stay pending while hash runs", concurrent.sourceCheckPending)
-            assertEquals("concurrent load must serve last verified value", 120.0, bandCalories(concurrent, "review-p1"))
+            assertEquals("concurrent load must serve last verified value", 120.0, bandCalories(concurrent, "review-p1"), 0.0)
             assertTrue("load must not wait for full background hash (took ${loadMs}ms)", loadMs < 250.0)
 
             val settled = awaitLoadMatches(context, 25_000L, "settle background hash") {
                 !it.sourceCheckPending && it.fromDatabase && bandCalories(it, "review-p1") == 140.0 &&
                     it.entries.any { e -> e.band?.sourceDeviceId == "review-p1-trigger" }
             }
-            assertEquals(140.0, bandCalories(settled, "review-p1"))
+            assertEquals(140.0, bandCalories(settled, "review-p1"), 0.0)
             val backgroundHashMs = events.filter { it.trigger == "background_recheck" && it.mainHashed }.sumOf { it.mainHashMs }.toDouble()
             println("REVIEW_P1 loadDuringHashMs=${"%.3f".format(Locale.ROOT, loadMs)} backgroundHashMs=$backgroundHashMs " +
                 "loadsConcurrent=pending+lastVerified")
@@ -2492,7 +2492,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertTrue(pending.migration.pending)
             assertFalse(pending.migration.complete)
             assertFalse(pending.sourceCheckFailed)
-            assertEquals(120.0, bandCalories(pending, "review-u1"))
+            assertEquals(120.0, bandCalories(pending, "review-u1"), 0.0)
 
             val baseContext = ApplicationProvider.getApplicationContext<Context>()
             for (tag in listOf("", "de", "es", "fr")) {
@@ -2514,7 +2514,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val settled = awaitLoadMatches(context, 20_000L, "settle before corrupt source") {
                 !it.sourceCheckPending && !it.sourceCheckFailed && bandCalories(it, "review-u1") == 250.0
             }
-            assertEquals(250.0, bandCalories(settled, "review-u1"))
+            assertEquals(250.0, bandCalories(settled, "review-u1"), 0.0)
             checkpointMain(context)
             ActivityMigration.resetCachesForTest()
             val mainFile = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
@@ -2526,7 +2526,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             assertTrue("failed check must be visible", failed.sourceCheckFailed)
             assertTrue("failed check must not be complete", failed.migration.failed)
             assertFalse(failed.sourceCheckPending)
-            assertEquals(250.0, bandCalories(failed, "review-u1"))
+            assertEquals(250.0, bandCalories(failed, "review-u1"), 0.0)
             assertTrue(context.getString(R.string.act_source_check_failed).isNotBlank())
 
             mainFile.writeBytes(original)
@@ -2534,7 +2534,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             val recovered = awaitLoadMatches(context, 10_000L, "recover after corrupt source") {
                 !it.sourceCheckFailed && it.fromDatabase && bandCalories(it, "review-u1") == 250.0
             }
-            assertEquals(250.0, bandCalories(recovered, "review-u1"))
+            assertEquals(250.0, bandCalories(recovered, "review-u1"), 0.0)
         } finally {
             ActivityMigration.resetCachesForTest()
             context.cleanup()
