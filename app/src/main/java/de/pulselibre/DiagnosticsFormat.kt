@@ -10,8 +10,10 @@ internal data class DiagnosticsSnapshot(
     val sdkInt: Int,
     val deviceModel: String,
     val dbIntegrity: String,
-    val dbBytes: Long,
+    val dbBytes: Long?,
     val tableCounts: Map<String, Long?>,
+    val dbStatus: DatabaseDiagnosticsState = databaseDiagnosticsStateFor(dbIntegrity),
+    val tableCountsKnown: Boolean = tableCounts.isNotEmpty(),
     val verifiedFitFiles: Int,
     val verifiedFitBytes: Long,
     val recorderFlagFresh: Boolean,
@@ -39,6 +41,16 @@ internal data class DiagnosticsSnapshot(
 
 internal object DiagnosticsFormat {
     private fun yn(v: Boolean?) = when (v) { true -> "ja"; false -> "nein"; null -> "unbekannt" }
+    private fun bytesOrUnknown(b: Long?): String = b?.let(::bytes) ?: "unbekannt"
+    private fun statusLabel(status: DatabaseDiagnosticsState): String = when (status) {
+        DatabaseDiagnosticsState.NOT_REQUESTED -> "nicht angefordert"
+        DatabaseDiagnosticsState.OK -> "ok"
+        DatabaseDiagnosticsState.INTEGRITY_PROBLEM -> "Integritätsproblem festgestellt"
+        DatabaseDiagnosticsState.TIMEOUT -> "Zeitbudget überschritten"
+        DatabaseDiagnosticsState.CANCELLED -> "abgebrochen"
+        DatabaseDiagnosticsState.BUSY -> "vorherige Prüfung läuft oder ist blockiert"
+        DatabaseDiagnosticsState.UNAVAILABLE -> "nicht verfügbar"
+    }
     private fun bytes(b: Long) = when {
         b >= 1_048_576 -> "%.1f MB".format(java.util.Locale.GERMANY, b / 1_048_576.0)
         b >= 1024 -> "%.1f kB".format(java.util.Locale.GERMANY, b / 1024.0)
@@ -65,7 +77,8 @@ internal object DiagnosticsFormat {
         appendLine("Android: ${s.androidRelease} (API ${s.sdkInt}) · ${s.deviceModel}")
         appendLine("Aufnahmezeit des Snapshots: ${diagnosticTime(s.capturedAtMs)}")
         appendLine("Datenbank-Integrität (quick_check): ${s.dbIntegrity}")
-        append("Datenbankgröße: ${bytes(s.dbBytes)}")
+        appendLine("Datenbankstatus: ${statusLabel(s.dbStatus)}")
+        append("Datenbankgröße: ${bytesOrUnknown(s.dbBytes)}")
         s.provenanceMigration?.let { append("\n").append(it) }
         s.canonicalIntegration?.let { append("\n").append(it) }
         s.lastStall?.let { append("\nLetzte hängende Ansicht (nur Programmstellen): ").append(it) }
@@ -83,7 +96,13 @@ internal object DiagnosticsFormat {
 
     fun sync(s: DiagnosticsSnapshot): String = buildString {
         appendLine("Verifizierte FIT-Dateien lokal: ${s.verifiedFitFiles} (${bytes(s.verifiedFitBytes)})")
-        s.tableCounts.forEach { (table, count) -> appendLine("Tabelle $table: ${count?.toString() ?: "nicht verfügbar"} Zeilen") }
+        if (!s.tableCountsKnown) {
+            appendLine("Tabellenzählungen: unbekannt")
+        } else {
+            s.tableCounts.forEach { (table, count) ->
+                appendLine("Tabelle $table: ${count?.let { "$it Zeilen" } ?: "unbekannt"}")
+            }
+        }
         appendLine()
         append(s.fitInventory)
         appendLine()
