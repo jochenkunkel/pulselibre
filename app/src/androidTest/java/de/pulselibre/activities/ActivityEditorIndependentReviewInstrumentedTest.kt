@@ -128,7 +128,7 @@ class ActivityEditorIndependentReviewInstrumentedTest {
                 "activity_min_altitude" to 500.0,
                 "activity_max_altitude" to 560.0,
             ).forEach { (metric, value) ->
-                observation(metric, if (metric == "activity_sport") "" else "unit", value, startMs, metric, summaryOrdinal, 18)
+                observation(metric, "unit", value, startMs, metric, summaryOrdinal, 18)
             }
             val units = mapOf(
                 "heart_rate" to "bpm", "bpm" to "bpm", "speed" to "m/s", "altitude" to "m",
@@ -246,6 +246,12 @@ class ActivityEditorIndependentReviewInstrumentedTest {
             }
         }
         return out.sorted()
+    }
+
+    private fun dbBandKeys(context: Context): List<String> = ActivityDatabase(context).use { helper ->
+        helper.readableDatabase.rawQuery("SELECT activity_key FROM ${ActivityDatabase.BAND} ORDER BY activity_key", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
     }
 
     private fun todayStart(hour: Int = 10): Long {
@@ -624,13 +630,20 @@ class ActivityEditorIndependentReviewInstrumentedTest {
                 startB + 60_000L, startB + 540_000L, 1000L, 1, ActivityEditSummary(avgHeartRate = 145.0))))
             val rawBefore = observationSnapshot(ctx)
             val entryA = ActivityRepository.load(ctx).entries.first { it.key == keyA }
+            val staleBefore = ActivityMigration.isStale(ctx)
+            val keysBefore = dbBandKeys(ctx)
             ActivityRepository.delete(ctx, entryA)
+            val keysAfter = dbBandKeys(ctx)
+            val staleAfter = ActivityMigration.isStale(ctx)
 
             assertNull("target correction must be removed on deletion", ActivityEditStore.get(ctx, keyA))
             assertNotNull("other activity's correction must survive", ActivityEditStore.get(ctx, keyB))
             assertEquals(rawBefore, observationSnapshot(ctx))
             val remaining = ActivityRepository.load(ctx).entries
-            assertEquals(listOf(keyB), remaining.map { it.key })
+            assertEquals(
+                "diag staleBefore=$staleBefore keysBefore=$keysBefore keysAfter=$keysAfter staleAfter=$staleAfter",
+                listOf(keyB), remaining.map { it.key },
+            )
             assertEquals(startB + 60_000L, remaining.single().startMs)
             assertEquals(150.0, remaining.single().band?.avgHeartRate)
         } finally { ctx.cleanup() }
@@ -696,7 +709,6 @@ class ActivityEditorIndependentReviewInstrumentedTest {
                 s to value
             }
             seedActivity(ctx, "band-A", start, 600.0, "6".repeat(64),
-                trackPoints = gpsPoints(start),
                 raw = mapOf(
                     "heart_rate" to (0..60).map { (start + it * 10_000L) to (120.0 + it % 20) },
                     "speed" to speeds,
@@ -818,9 +830,9 @@ class ActivityEditorIndependentReviewInstrumentedTest {
     }
 
     @Test
-    fun dateInputParsesSecondsButSilentlyNormalizesInvalidCalendarAndDstGapTimes() {
+    fun dateInputParsesSecondsLeapDayAndAmbiguousFallBackDeterministically() {
         val oldZone = TimeZone.getDefault()
-        val ctx = isolated("date-input")
+        val ctx = isolated("date-valid")
         var view: ActivityEditorView? = null
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
@@ -838,21 +850,53 @@ class ActivityEditorIndependentReviewInstrumentedTest {
                 parseDateTime(editor, "2028-02-29 12:00:00"),
             )
             assertNull(parseDateTime(editor, "not-a-date"))
+            // Ambiguous fall-back time currently resolves deterministically to the earlier (summer) offset.
+            assertEquals(
+                LocalDateTime.of(2026, 10, 25, 2, 30, 0).toInstant(ZoneOffset.ofHours(2)).toEpochMilli(),
+                parseDateTime(editor, "2026-10-25 02:30:00"),
+            )
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { view?.release() }
+            TimeZone.setDefault(oldZone)
+            ctx.cleanup()
+        }
+    }
 
+    @Test
+    fun dateInputRejectsNonexistentDstGapLocalTime() {
+        val oldZone = TimeZone.getDefault()
+        val ctx = isolated("date-dst-gap")
+        var view: ActivityEditorView? = null
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync { view = ActivityEditorView(ctx) }
+            val editor = view!!
             // A non-existent local time (spring-forward gap) is silently shifted to 03:30 instead of rejected.
             assertNull(
                 "non-existent DST local time should be rejected rather than silently shifted",
                 parseDateTime(editor, "2026-03-29 02:30:00"),
             )
-            // An impossible calendar date with the SMART resolver is silently clamped to the last day of the month.
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { view?.release() }
+            TimeZone.setDefault(oldZone)
+            ctx.cleanup()
+        }
+    }
+
+    @Test
+    fun dateInputRejectsImpossibleCalendarDate() {
+        val oldZone = TimeZone.getDefault()
+        val ctx = isolated("date-calendar")
+        var view: ActivityEditorView? = null
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync { view = ActivityEditorView(ctx) }
+            val editor = view!!
             assertNull(
                 "calendar-invalid 2026-02-30 should be rejected rather than silently normalized",
                 parseDateTime(editor, "2026-02-30 10:00:00"),
-            )
-            // Ambiguous fall-back time currently resolves deterministically to the earlier (summer) offset.
-            assertEquals(
-                LocalDateTime.of(2026, 10, 25, 2, 30, 0).toInstant(ZoneOffset.ofHours(2)).toEpochMilli(),
-                parseDateTime(editor, "2026-10-25 02:30:00"),
             )
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { view?.release() }
