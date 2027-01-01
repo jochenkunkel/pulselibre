@@ -504,6 +504,7 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
     }
 
     @Test fun onDestroyDuringWriteGateWaitDoesNotForceCloseAndDrainsPersistedEvents() {
+        val watchedQueue = BoundedLiveWriteQueue(capacity = 16)
         val gateHeld = CountDownLatch(1)
         val releaseGate = CountDownLatch(1)
         val gateFailure = AtomicReference<Throwable?>(null)
@@ -520,6 +521,7 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
         val links = CopyOnWriteArrayList<ControlledLink>()
         val stores = CopyOnWriteArrayList<CirqaDatabaseEventLineStore>()
         CirqaContinuousRecordingService.linkFactory = { ControlledLink().also { links += it } }
+        CirqaContinuousRecordingService.writerQueueFactory = { watchedQueue }
         CirqaContinuousRecordingService.recorderLineStoreObserverForTest = { stores += it }
         try {
             gateHolder.start()
@@ -527,12 +529,18 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
             startService()
             assertTrue(await(5_000) { links.size == 1 && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
             assertTrue("recorder store is open and waiting in gate wait", await(4_000) {
-                stores.isNotEmpty() && stores.last().isOpen
+                stores.isNotEmpty() && stores.last().isOpen && watchedQueue.snapshot().inFlight >= 1 &&
+                    watchedQueue.snapshot().phase == BoundedLiveWriteQueue.ProcessingPhase.WRITER
             })
             Thread.sleep(150)
+            val beforeStop = watchedQueue.snapshot()
+            android.util.Log.i("AP18_WRITE_GATE", "before stop queue=$beforeStop storeClose=${stores.last().closeCount} " +
+                "storeReq=${stores.last().closeRequestedCount} activeOwner=${CirqaSqliteWriteGate.activeOwner()}")
             context.stopService(Intent(context, CirqaContinuousRecordingService::class.java))
             assertTrue("service destroyed during WRITE_GATE_WAIT", await(4_000) { !AutoStartRecording.isServiceAlive(context) })
             Thread.sleep(250)
+            android.util.Log.i("AP18_WRITE_GATE", "after destroy queue=${watchedQueue.snapshot()} storeClose=${stores.last().closeCount} " +
+                "storeReq=${stores.last().closeRequestedCount} activeOwner=${CirqaSqliteWriteGate.activeOwner()}")
             assertEquals("no forced store close during active gate wait", 0, stores.last().closeCount)
             assertFalse("lease stays held until gate wait and drain finish", RestoreQuiescenceGate.awaitWritersIdle(30L))
             releaseGate.countDown()
@@ -552,6 +560,7 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
             releaseGate.countDown()
             gateHolder.join(2_000)
             stopAndDrain()
+            watchedQueue.shutdown()
         }
     }
 
@@ -594,7 +603,8 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
             assertTrue(RecorderStorageRecoveryGate.isRequired(prefs))
         } finally {
             CirqaContinuousRecordingService.recorderStoreFactoryForTest = null
-            stopAndDrain()
+            context.stopService(Intent(context, CirqaContinuousRecordingService::class.java))
+            await(3_000) { !AutoStartRecording.isServiceAlive(context) }
             RestoreQuiescenceGate.resetForTest()
         }
     }
@@ -691,7 +701,10 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
             )
             assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(newGeneration),
                 read.current?.generationFingerprint)
-            assertNull("old marker must not become current snapshot", read.lastEnded)
+            assertEquals("old destroyed marker remains historical only, not current",
+                RecorderLiveQueueDiagnosticsStore.fingerprint(oldGeneration),
+                read.lastEnded?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.UNCONFIRMED, read.lastEnded?.state)
             stopAndDrain()
             assertFalse("clean new stop clears session marker",
                 prefs.getBoolean(RecorderStorageRecoveryGate.KEY_SESSION_OPEN, false))
