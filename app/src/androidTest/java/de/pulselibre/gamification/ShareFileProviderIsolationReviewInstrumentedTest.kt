@@ -81,7 +81,7 @@ class ShareFileProviderIsolationReviewInstrumentedTest {
             val createStart = System.nanoTime()
             shareFile = GamificationShareImage.createShareFile(recording, bitmap!!, "streak")
             val createMs = (System.nanoTime() - createStart) / 1_000_000
-            bitmap?.recycle()
+            bitmap.recycle()
             val providerStart = System.nanoTime()
             val failure = try {
                 FileProvider.getUriForFile(recording, authority, shareFile)
