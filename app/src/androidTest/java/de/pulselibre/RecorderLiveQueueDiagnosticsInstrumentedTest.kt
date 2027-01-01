@@ -226,7 +226,7 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             )
             RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
                 prefs, "raw-generation-other", snapshot(), storePhases(),
-                generationStartedAtElapsedMs = 6_000L, nowMs = 6_100L, nowElapsedMs = 6_100L,
+                generationStartedAtElapsedMs = 4_000L, nowMs = 6_100L, nowElapsedMs = 6_100L,
             )
             read = RecorderLiveQueueDiagnosticsStore.read(prefs, true, activeFp, nowElapsedMs = 6_200L)
             assertEquals(activeFp, read.current?.generationFingerprint)
@@ -668,6 +668,252 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertTrue(report.contains("Legacy-Anfangssample ohne Kennzeichnung"))
             assertTrue(report.contains("Anfangssample (Legacy ohne Kennzeichnung)"))
             assertTrue(report.contains("KEINE Eigentümerintervalle"))
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun samplerPublishReturnValueAndStoppedStatusNeverPretendSuccess() {
+        RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+        prefs.edit().clear().commit()
+        try {
+            val first = "raw-publish-result-a"
+            val second = "raw-publish-result-b"
+            assertTrue(RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            ))
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, second, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            assertFalse("delayed old generation publish must report discard",
+                RecorderLiveQueueDiagnosticsStore.publish(
+                    prefs, first, snapshot(), storePhases(),
+                    generationStartedAtElapsedMs = 1_000L, nowMs = 3_100L, nowElapsedMs = 3_100L,
+                ))
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, second, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_000L, nowElapsedMs = 4_000L,
+            )
+            assertFalse("finished generation publish must report discard",
+                RecorderLiveQueueDiagnosticsStore.publish(
+                    prefs, second, snapshot(), storePhases(),
+                    generationStartedAtElapsedMs = 2_000L, nowMs = 4_100L, nowElapsedMs = 4_100L,
+                ))
+
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.BEGIN, true, nowMs = 10L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.SCHEDULE, true, nowMs = 11L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.PUBLISH, true, nowMs = 12L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.STOP, true, nowMs = 13L,
+            )
+            val stopped = requireNotNull(RecorderLiveQueueDiagnosticsStore.currentSamplerStatus())
+            assertEquals(RecorderSamplerState.STOPPED, stopped.state)
+            val attemptsAtStop = stopped.attempts
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.PUBLISH, true, nowMs = 14L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                second, RecorderSamplerOperation.PUBLISH, false,
+                RecorderSamplerErrorCategory.PUBLISH_DISCARDED, nowMs = 15L,
+            )
+            val afterLateTicks = requireNotNull(RecorderLiveQueueDiagnosticsStore.currentSamplerStatus())
+            assertEquals("late tick must not turn stopped sampler into RUNNING/FAILED",
+                RecorderSamplerState.STOPPED, afterLateTicks.state)
+            assertEquals("late tick after stop must not count as success/failure", attemptsAtStop, afterLateTicks.attempts)
+            assertNull(afterLateTicks.lastErrorCategory)
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(RecorderLiveQueueDiagnostics(
+                null, null, null, null,
+                currentUnavailableReason = RecorderCurrentUnavailableReason.SERVICE_NOT_ALIVE,
+                samplerStatus = afterLateTicks,
+            )).contains("Sampler-Status: Zustand=STOPPED"))
+        } finally {
+            RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun terminalFallbacksAndLateFinishesAcrossGenerationsRespectOrdering() {
+        prefs.edit().clear().commit()
+        try {
+            val a = "raw-order-a"
+            val b = "raw-order-b"
+            val c = "raw-order-c"
+            val d = "raw-order-d"
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, a, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, b, snapshot().copy(peakInFlight = 5), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            val aFp = RecorderLiveQueueDiagnosticsStore.fingerprint(a)
+            val bFp = RecorderLiveQueueDiagnosticsStore.fingerprint(b)
+            val cFp = RecorderLiveQueueDiagnosticsStore.fingerprint(c)
+            // Old generation finish/marker/publish cannot touch newer active generation B.
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, a, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_100L, nowElapsedMs = 3_100L,
+            )
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, a, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_200L, nowElapsedMs = 3_200L,
+            )
+            assertFalse(RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, a, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_300L, nowElapsedMs = 3_300L,
+            ))
+            var read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, expectedGenerationFingerprint = bFp, nowElapsedMs = 3_400L,
+            )
+            assertEquals(bFp, read.current?.generationFingerprint)
+            assertEquals(5, read.current?.queue?.peakInFlight)
+
+            // Equal monotonic start time: newer active C wins over old B; late B callbacks are fenced.
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, c, snapshot().copy(peakInFlight = 7), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_000L, nowElapsedMs = 4_000L,
+            )
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, b, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_100L, nowElapsedMs = 4_100L,
+            )
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, b, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_200L, nowElapsedMs = 4_200L,
+            )
+            assertFalse(RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, b, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_300L, nowElapsedMs = 4_300L,
+            ))
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, true, expectedGenerationFingerprint = cFp,
+                nowElapsedMs = 4_400L)
+            assertEquals(cFp, read.current?.generationFingerprint)
+            assertEquals(7, read.current?.queue?.peakInFlight)
+
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, c, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 5_000L, nowElapsedMs = 5_000L,
+            )
+            // Newer generation finished without ACTIVE slot; old B callback cannot overwrite C terminal evidence.
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, b, snapshot().copy(peakInFlight = 99), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 5_100L, nowElapsedMs = 5_100L,
+            )
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, b, snapshot().copy(peakInFlight = 99), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 5_200L, nowElapsedMs = 5_200L,
+            )
+            assertFalse(RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, b, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 5_300L, nowElapsedMs = 5_300L,
+            ))
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, false, expectedGenerationFingerprint = cFp)
+            assertNull(read.current)
+            assertEquals(cFp, read.lastEnded?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastEnded?.state)
+            assertEquals(cFp, read.lastCompleted?.generationFingerprint)
+            assertEquals(7, read.lastEnded?.queue?.peakInFlight)
+
+            // A genuinely newer generation D may finish; failed finish fallback never fakes completion and a real
+            // finish for the same generation remains authoritative.
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, d, snapshot().copy(peakInFlight = 8), storePhases(),
+                generationStartedAtElapsedMs = 3_000L, nowMs = 6_000L, nowElapsedMs = 6_000L,
+            )
+            val dFp = RecorderLiveQueueDiagnosticsStore.fingerprint(d)
+            RecorderLiveQueueDiagnosticsStore.markTerminalExportFailed(
+                prefs, d, snapshot().copy(peakInFlight = 8), storePhases(),
+                generationStartedAtElapsedMs = 3_000L, nowMs = 6_100L, nowElapsedMs = 6_100L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, false, expectedGenerationFingerprint = dFp)
+            assertNull(read.current)
+            assertEquals(dFp, read.lastEnded?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.UNCONFIRMED, read.lastEnded?.state)
+            assertEquals(RecorderTerminalReason.TERMINAL_EXPORT_FAILED, read.lastEnded?.terminalReason)
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(read).contains("Terminalexport fehlgeschlagen"))
+            assertFalse("a failed terminal export must not create lastCompleted",
+                read.lastCompleted?.generationFingerprint == dFp)
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, d, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 3_000L, nowMs = 6_200L, nowElapsedMs = 6_200L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, false, expectedGenerationFingerprint = dFp)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastEnded?.state)
+            assertEquals(RecorderTerminalReason.CLEAN_STOP, read.lastEnded?.terminalReason)
+            assertEquals(dFp, read.lastCompleted?.generationFingerprint)
+            assertTrue("old A evidence still cannot overwrite D after finish",
+                !RecorderLiveQueueDiagnosticsStore.publish(prefs, a, snapshot(), storePhases(),
+                    generationStartedAtElapsedMs = 1_000L, nowMs = 6_300L, nowElapsedMs = 6_300L))
+            assertEquals(aFp, RecorderLiveQueueDiagnosticsStore.fingerprint(a))
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun corruptSnapshotPayloadIsRecoveredWithoutBlockingValidTerminalMarkerAndProcessChangeFencesOld() {
+        prefs.edit().clear().commit()
+        try {
+            val gen = "raw-corrupt-snapshot"
+            val fp = RecorderLiveQueueDiagnosticsStore.fingerprint(gen)
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, gen, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            prefs.edit().putString("current", "{broken").commit()
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, gen, snapshot().copy(inFlight = 0), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            var read = RecorderLiveQueueDiagnosticsStore.read(prefs, false, expectedGenerationFingerprint = fp)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastEnded?.state)
+            assertEquals(fp, read.lastCompleted?.generationFingerprint)
+
+            // Process change: stale current from another process is never exposed as current; new process takes over.
+            val oldProcessGen = "raw-process-old"
+            val newProcessGen = "raw-process-new"
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, oldProcessGen, snapshot().copy(peakInFlight = 3), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 4_000L, nowElapsedMs = 1_000L,
+                processInstanceId = "process-old",
+            )
+            val newProcessFp = RecorderLiveQueueDiagnosticsStore.fingerprint(newProcessGen)
+            assertTrue(RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, newProcessGen, snapshot().copy(peakInFlight = 6), storePhases(),
+                generationStartedAtElapsedMs = 500L, nowMs = 4_500L, nowElapsedMs = 500L,
+                processInstanceId = "process-new",
+            ))
+            val oldRead = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint(oldProcessGen),
+                nowElapsedMs = 600L, processInstanceId = "process-old",
+            )
+            assertNull("old process snapshot is not current for new process", oldRead.current)
+            assertEquals(RecorderCurrentUnavailableReason.PROCESS_CHANGED, oldRead.currentUnavailableReason)
+            val newRead = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, expectedGenerationFingerprint = newProcessFp,
+                nowElapsedMs = 600L, processInstanceId = "process-new",
+            )
+            assertEquals(newProcessFp, newRead.current?.generationFingerprint)
+            assertEquals(6, newRead.current?.queue?.peakInFlight)
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, newProcessGen, snapshot().copy(peakInFlight = 6), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 500L, nowMs = 4_700L, nowElapsedMs = 700L,
+                processInstanceId = "process-new",
+            )
+            val newTerminal = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, false, expectedGenerationFingerprint = newProcessFp,
+                nowElapsedMs = 800L, processInstanceId = "process-new",
+            )
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, newTerminal.lastEnded?.state)
+            assertEquals(newProcessFp, newTerminal.lastCompleted?.generationFingerprint)
         } finally {
             prefs.edit().clear().commit()
         }
