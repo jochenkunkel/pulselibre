@@ -267,26 +267,28 @@ class ActivityEditorReviewFixesInstrumentedTest {
                     "speed" to (0..60).map { (start + it * 10_000L) to 2.5 },
                 ))
             val key = entryKey(ctx, start)
-            editor = openEditor(ctx, key)
+            val ed = openEditor(ctx, key)
+            editor = ed
             val widthPx = 1080
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                editor!!.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                ed.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                editor!!.layout(0, 0, widthPx, editor!!.measuredHeight)
+                ed.layout(0, 0, widthPx, ed.measuredHeight)
             }
-            val note = editor.findViewWithTag<TextView>("editor_export_original_note")
+            val note = ed.findViewWithTag<TextView>("editor_export_original_note")
             assertNotNull("export notice missing", note)
-            assertEquals(ctx.getString(R.string.act_edit_export_original_note), note!!.text.toString())
-            assertFalse(note.text.isBlank())
+            val noteView = note!!
+            assertEquals(ctx.getString(R.string.act_edit_export_original_note), noteView.text.toString())
+            assertFalse(noteView.text.isBlank())
 
-            val mapButton = editor.findViewWithTag<Button>("editor_map_button")!!
+            val mapButton = ed.findViewWithTag<Button>("editor_map_button")!!
             assertEquals(View.VISIBLE, mapButton.visibility)
             assertEquals(ctx.getString(R.string.act_edit_open_map), mapButton.text.toString())
             InstrumentationRegistry.getInstrumentation().runOnMainSync { mapButton.performClick() }
             waitForMain(label = "inline map added") {
-                editor.findViewWithTag<View>("editor_inline_map") != null
+                ed.findViewWithTag<View>("editor_inline_map") != null
             }
-            val inlineMap = editor.findViewWithTag<View>("editor_inline_map") as MapTrackView
+            val inlineMap = ed.findViewWithTag<View>("editor_inline_map") as MapTrackView
             assertEquals(ctx.getString(R.string.act_edit_close_map), mapButton.text.toString())
             val selectionField = MapTrackView::class.java.getDeclaredField("currentSelection")
             selectionField.isAccessible = true
@@ -295,7 +297,7 @@ class ActivityEditorReviewFixesInstrumentedTest {
 
             // A real handle/step change must update the MapLibre selection live (no dialog snapshot).
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                editor.findViewWithTag<View>("editor_start_plus")!!.performClick()
+                ed.findViewWithTag<View>("editor_start_plus")!!.performClick()
             }
             waitForMain(label = "selection propagated to inline map") {
                 val after = selectionField.get(inlineMap) as TrackSelection?
@@ -304,7 +306,7 @@ class ActivityEditorReviewFixesInstrumentedTest {
 
             InstrumentationRegistry.getInstrumentation().runOnMainSync { mapButton.performClick() }
             waitForMain(label = "inline map removed") {
-                editor.findViewWithTag<View>("editor_inline_map") == null
+                ed.findViewWithTag<View>("editor_inline_map") == null
             }
             val releasedField = MapTrackView::class.java.getDeclaredField("released")
             releasedField.isAccessible = true
