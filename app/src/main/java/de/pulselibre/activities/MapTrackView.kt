@@ -121,7 +121,7 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
             style.addSource(GeoJsonSource("pl-excluded", FeatureCollection.fromFeatures(excludedLines)))
             style.addLayer(LineLayer("pl-excluded-line", "pl-excluded").withProperties(
                 PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(3f),
-                PropertyFactory.lineDasharray(floatArrayOf(2.5f, 2f)),
+                PropertyFactory.lineDasharray(arrayOf(2.5f, 2f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
             style.addSource(GeoJsonSource("pl-track", FeatureCollection.fromFeatures(selectedLines)))
             style.addLayer(LineLayer("pl-track-line", "pl-track").withProperties(
