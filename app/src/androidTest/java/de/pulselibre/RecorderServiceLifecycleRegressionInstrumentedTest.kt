@@ -524,12 +524,17 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
         CirqaContinuousRecordingService.writerQueueFactory = { watchedQueue }
         CirqaContinuousRecordingService.recorderLineStoreObserverForTest = { stores += it }
         try {
-            gateHolder.start()
-            assertTrue("external WriteGate holder active", gateHeld.await(4, TimeUnit.SECONDS))
             startService()
             assertTrue(await(5_000) { links.size == 1 && prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) })
-            assertTrue("recorder store is open and waiting in gate wait", await(4_000) {
-                stores.isNotEmpty() && stores.last().isOpen && watchedQueue.snapshot().inFlight >= 1 &&
+            assertTrue("baseline session/attempt writes open the store before the gate hold", await(5_000) {
+                stores.isNotEmpty() && stores.last().isOpen && watchedQueue.snapshot().inFlight == 0 &&
+                    events().count { it.optString("type") == "session_start" || it.optString("type") == "attempt_start" } >= 2
+            })
+            gateHolder.start()
+            assertTrue("external WriteGate holder active", gateHeld.await(4, TimeUnit.SECONDS))
+            links[0].emitReading(161)
+            assertTrue("reading waits in real WRITE_GATE_WAIT", await(4_000) {
+                watchedQueue.snapshot().inFlight >= 1 &&
                     watchedQueue.snapshot().phase == BoundedLiveWriteQueue.ProcessingPhase.WRITER
             })
             Thread.sleep(150)
@@ -552,6 +557,8 @@ class RecorderServiceLifecycleRegressionInstrumentedTest {
             val all = events()
             assertTrue("session_start persisted after drain", all.any { it.optString("type") == "session_start" })
             assertTrue("session_end persisted after drain", all.any { it.optString("type") == "session_end" })
+            assertTrue("blocked reading persisted after drain",
+                all.any { it.optString("type") == "reading" && it.optInt("bpm") == 161 })
             assertEquals("no replacement link after destroyed gate waiter", 1, links.size)
             val diagnostics = RecorderLiveQueueDiagnosticsStore.read(context, recorderServiceAlive = false)
             assertEquals(RecorderTerminalReason.SERVICE_DESTROYED, diagnostics.lastEnded?.terminalReason)
