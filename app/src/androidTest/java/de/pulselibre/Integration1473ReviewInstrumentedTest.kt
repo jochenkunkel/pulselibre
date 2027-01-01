@@ -60,9 +60,9 @@ class Integration1473ReviewInstrumentedTest {
 
     private fun clearLog() = db.execSQL("DELETE FROM owner_log")
 
-    private fun addGeneration(source: String, gen: String, sample: String, at: Long, value: Double) {
+    private fun addGeneration(source: String, gen: String, sample: String, at: Long, value: Double, decoder: String = "r", profile: String = "r") {
         db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version, output_digest, output_count, completed_at_ms) VALUES(?,?,?,?,?,0,0)",
-            arrayOf(gen, source, "r", "r", gen))
+            arrayOf(gen, source, decoder, profile, gen))
         db.execSQL("""INSERT OR IGNORE INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms,
             value, unit, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
             VALUES(?, ?, 'fit', 'heart_rate', ?, ?, 'bpm', 0, 55, 27, 'PROFILE_VALID', 'DIRECT')""",
@@ -94,7 +94,6 @@ class Integration1473ReviewInstrumentedTest {
         // Trigger the reset path (cursor row gone / events replaced): live DELETE is now under the gate and labeled.
         clearLog()
         db.execSQL("DELETE FROM events")
-        db.execSQL("DELETE FROM sqlite_sequence WHERE name='events'")
         db.execSQL("INSERT INTO events(kind, payload_json) VALUES('reading', ?)", arrayOf(liveEvent(71, t0 + 2000)))
         unified.refresh()
         val resetOps = logRows()
@@ -114,7 +113,7 @@ class Integration1473ReviewInstrumentedTest {
         createOwnerTriggers()
 
         // Incremental: second generation replaces source a and adds a duplicate-relevant row.
-        addGeneration(a, sha('2'), "s2", t0 + 2000, 62.0)
+        addGeneration(a, sha('2'), "s2", t0 + 2000, 62.0, decoder = "r2", profile = "r2")
         db.execSQL("INSERT INTO observations(device_id,metric,measured_at_ms,value,unit,sample_id) VALUES('fit','heart_rate',?,62,'bpm','s2')", arrayOf<Any?>(t0 + 2000))
         db.execSQL("INSERT INTO fit_observation_provenance(sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,global_message_number,field_number,quality,decoder_version) VALUES('s2','fit','heart_rate',?,? ,0,55,27,'PROFILE_VALID','r')", arrayOf<Any?>(t0 + 2000, a))
         db.execSQL("UPDATE fit_active_generations SET generation_id=? WHERE source_sha256=?", arrayOf(sha('2'), a))
