@@ -111,6 +111,9 @@ class FitImportQueueWorkerRequeueInstrumentedTest {
             // A source already has an old active generation from an older decoder/profile target.
             val oldGeneration = FitDecoderGeneration.id(sha, "16", "21.222.0")
             CirqaDatabase(context).use { database ->
+                // Complete the one-time legacy-store marker before seeding generated FIT rows; otherwise a later
+                // helper opening verifies source=0 legacy counts against these synthetic target rows.
+                database.ensureHistoricalStoreCopied()
                 val db = database.writableDatabase
                 db.execSQL("""INSERT INTO fit_sources(source_sha256, file_bytes, relative_path, validated_at_ms,
                     decoder_version, profile_version) VALUES(?, ?, ?, 1, '16', '21.222.0')""",
