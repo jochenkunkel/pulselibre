@@ -312,12 +312,16 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
         labelPaint.color = startColor
         labelPaint.textAlign = Paint.Align.LEFT
         val legendBaseline = bottom + if (fontScale > 1.12f) 12f * scaled else 16f * density
-        canvas.drawText(context.getString(de.pulselibre.R.string.act_edit_start) + " " + timeFormat.format(Instant.ofEpochMilli(selectionStartMs)),
-            left, legendBaseline, labelPaint)
+        val startTime = timeFormat.format(Instant.ofEpochMilli(selectionStartMs))
+        val endTime = timeFormat.format(Instant.ofEpochMilli(selectionEndMs))
+        val fullStart = context.getString(de.pulselibre.R.string.act_edit_start) + " " + startTime
+        val fullEnd = context.getString(de.pulselibre.R.string.act_edit_end) + " " + endTime
+        // On narrow displays with large fonts the two full labels collide; keep the colour-coded times readable.
+        val shortLabels = labelPaint.measureText(fullStart) + labelPaint.measureText(fullEnd) + 8f * density > right - left
+        canvas.drawText(if (shortLabels) startTime else fullStart, left, legendBaseline, labelPaint)
         labelPaint.color = endColor
         labelPaint.textAlign = Paint.Align.RIGHT
-        val endText = context.getString(de.pulselibre.R.string.act_edit_end) + " " + timeFormat.format(Instant.ofEpochMilli(selectionEndMs))
-        canvas.drawText(endText, right, legendBaseline, labelPaint)
+        canvas.drawText(if (shortLabels) endTime else fullEnd, right, legendBaseline, labelPaint)
         labelPaint.textAlign = Paint.Align.LEFT
     }
 
