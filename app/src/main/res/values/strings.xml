@@ -1404,6 +1404,7 @@
     <string name="pos_state_on">Band activity running · %1$d positions stored</string>
     <string name="pos_export">Export track (GeoJSON)</string>
     <string name="pos_export_none">No finished track yet.</string>
+    <string name="pos_export_load_failed">Track list could not be loaded. Please try again.</string>
     <string name="pos_export_done">Track exported.</string>
     <string name="pos_export_failed">Export failed.</string>
     <string name="pos_permission_denied">Without location permission no track is recorded.</string>
@@ -1424,6 +1425,8 @@
     <string name="act_db_migrating">Activity index is being built in the background; legacy data is shown until it is complete.</string>
     <string name="act_db_failed">Activity index update failed; legacy data is still shown and protected.</string>
     <string name="act_db_incomplete">%1$d activity(ies) contain only partial or running data.</string>
+    <string name="act_source_check_pending">Activity source is being checked for changes; the last verified values are shown until the check completes.</string>
+    <string name="act_source_check_failed">Activity source check failed; the last verified values are shown and the check will be retried.</string>
     <string name="act_type_unknown">Unknown</string>
     <string name="act_type_walking">Walking</string>
     <string name="act_type_running">Running</string>

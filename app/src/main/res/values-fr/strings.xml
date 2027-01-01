@@ -1410,6 +1410,7 @@
     <string name="pos_state_on">Activité du bracelet en cours · %1$d positions enregistrées</string>
     <string name="pos_export">Exporter une trace (GeoJSON)</string>
     <string name="pos_export_none">Aucune trace terminée.</string>
+    <string name="pos_export_load_failed">Impossible de charger les traces. Veuillez réessayer.</string>
     <string name="pos_export_done">Trace exportée.</string>
     <string name="pos_export_failed">Échec de l\'export.</string>
     <string name="pos_permission_denied">Sans autorisation de localisation, aucune trace n\'est enregistrée.</string>
@@ -1430,6 +1431,8 @@
     <string name="act_db_migrating">L’index des activités est construit en arrière-plan ; les données précédentes restent affichées entre-temps.</string>
     <string name="act_db_failed">La mise à jour de l’index des activités a échoué ; les données précédentes restent visibles et protégées.</string>
     <string name="act_db_incomplete">%1$d activité(s) ne contiennent que des données partielles ou en cours.</string>
+    <string name="act_source_check_pending">La source d’activité est vérifiée pour détecter des modifications ; les dernières valeurs confirmées restent affichées jusqu’à la fin de la vérification.</string>
+    <string name="act_source_check_failed">La vérification de la source d’activité a échoué ; les dernières valeurs confirmées restent affichées et la vérification sera relancée.</string>
     <string name="act_type_unknown">Inconnu</string>
     <string name="act_type_walking">Marche</string>
     <string name="act_type_running">Course</string>
