@@ -285,7 +285,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         val cursorRowGone = cursor > 0 &&
             query("SELECT 1 FROM events WHERE id = ?", arrayOf(cursor.toString())).use { !it.moveToFirst() }
         if (maxId < cursor || cursorRowGone) {
-            db.execSQL("DELETE FROM unified_measurements WHERE origin = 'live'")
+            CirqaSqliteWriteGate.withWrite {
+                db.execSQL("DELETE FROM unified_measurements WHERE origin = 'live'")
+            }
             cursor = 0L
             unreadable = 0L
         }
@@ -298,23 +300,30 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
+            // JSON parsing is read-only work and belongs outside the write gate; only the row writes and the
+            // cursor update need to be atomic under the fair gate.
+            val parsedRows = ArrayList<LiveReadingFields.Row>()
+            var batchUnreadable = 0
+            for ((id, json) in batch) {
+                cancellation?.throwIfCanceled()
+                val item = try { JSONObject(json) } catch (_: Exception) { batchUnreadable++; continue }
+                if (!LiveReadingFields.isReading(item)) continue
+                val receivedAtMs = LiveReadingFields.receivedAtMs(item)
+                if (receivedAtMs == null) { batchUnreadable++; continue }
+                parsedRows += LiveReadingFields.rows(id, item, receivedAtMs)
+            }
             CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
-                for ((id, json) in batch) {
-                    val item = try { JSONObject(json) } catch (_: Exception) { unreadable++; continue }
-                    if (!LiveReadingFields.isReading(item)) continue
-                    val receivedAtMs = LiveReadingFields.receivedAtMs(item)
-                    if (receivedAtMs == null) { unreadable++; continue }
-                    for (row in LiveReadingFields.rows(id, item, receivedAtMs)) {
-                        insert.clearBindings()
-                        insert.bindString(1, LiveReadingFields.DEVICE_ID); insert.bindString(2, row.metric)
-                        insert.bindLong(3, row.timeMs); insert.bindDouble(4, row.value); insert.bindString(5, row.unit)
-                        insert.bindString(6, row.sampleId); insert.bindLong(7, row.timeMs)
-                        insert.executeInsert()
-                    }
+                for (row in parsedRows) {
+                    insert.clearBindings()
+                    insert.bindString(1, LiveReadingFields.DEVICE_ID); insert.bindString(2, row.metric)
+                    insert.bindLong(3, row.timeMs); insert.bindDouble(4, row.value); insert.bindString(5, row.unit)
+                    insert.bindString(6, row.sampleId); insert.bindLong(7, row.timeMs)
+                    insert.executeInsert()
                 }
                 cursor = batch.last().first
+                unreadable += batchUnreadable
                 setState("live_event_id", cursor.toString())
                 setState("live_unreadable", unreadable.toString())
                 db.setTransactionSuccessful()
@@ -572,16 +581,15 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                 }
                 for (source in changed) {
                     cancellation?.throwIfCanceled()
-                    val range = sourceRange(source)
-                    if (range != null) db.execSQL(
-                        """DELETE FROM unified_measurements
-                           WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ? AND sample_id IN (
-                               SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
-                           )""",
-                        arrayOf<Any>(range.first, range.second, source)
-                    )
-                    active[source]?.let { generation -> insertActiveGeneration(source, generation.id) }
-                    range?.let { refreshDuplicateFlags(it.first, it.second) }
+                    val oldGeneration = previousProjection.active[source]?.id
+                    val newGeneration = active[source]?.id
+                    // Recompute duplicate decisions for active rows of larger sources that share a projection key
+                    // with the changed source (old or new generation), while the old projection rows still exist.
+                    updateDuplicateFlagsForSource(source, oldGeneration, newGeneration)
+                    // Delete exactly the previously projected rows of this source (provenance + old generation keys),
+                    // never a full-table range scan per source.
+                    deleteProjectionForSource(source, oldGeneration)
+                    if (newGeneration != null) insertActiveGeneration(source, newGeneration)
                     cancellation?.throwIfCanceled()
                 }
             }
@@ -613,17 +621,26 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         cancellation?.throwIfCanceled()
     }
 
-    private fun sourceRange(source: String): Pair<Long, Long>? = query(
-        """SELECT MIN(measured_at_ms), MAX(measured_at_ms) FROM (
-               SELECT u.measured_at_ms FROM unified_measurements u
-               JOIN fit_observation_provenance p ON p.sample_id = u.sample_id
-               WHERE u.origin='band' AND p.source_sha256=?
-               UNION ALL
-               SELECT g.measured_at_ms FROM fit_generation_observations g
-               JOIN fit_decoder_generations d ON d.generation_id=g.generation_id WHERE d.source_sha256=?
-           )""",
-        arrayOf(source, source)
-    ).use { rows -> if (!rows.moveToFirst() || rows.isNull(0) || rows.isNull(1)) null else rows.getLong(0) to rows.getLong(1) }
+    private fun deleteProjectionForSource(source: String, oldGeneration: String?) {
+        // Driven by the provenance source index and the primary key of the projected table. The old generation
+        // branch also covers replay-only sample ids that never entered observations/provenance.
+        db.execSQL(
+            """DELETE FROM unified_measurements
+               WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
+                   SELECT 'band', p.device_id, p.metric, p.measured_at_ms, p.sample_id
+                   FROM fit_observation_provenance p WHERE p.source_sha256 = ?
+               )""",
+            arrayOf(source)
+        )
+        if (oldGeneration != null) db.execSQL(
+            """DELETE FROM unified_measurements
+               WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
+                   SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.sample_id
+                   FROM fit_generation_observations g WHERE g.generation_id = ?
+               )""",
+            arrayOf(oldGeneration)
+        )
+    }
 
     private fun insertActiveGeneration(source: String, generation: String) {
         db.execSQL(
@@ -640,9 +657,43 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         )
     }
 
-    private fun refreshDuplicateFlags(startMs: Long, endMs: Long) {
+    /**
+     * Updates [display_duplicate] only for active rows of larger source hashes whose key collides with the old or
+     * new generation of [source]. Uses existing indexes (provenance source, generation primary key, generation time
+     * index); no table-wide or time-range scan per changed source.
+     */
+    private fun updateDuplicateFlagsForSource(source: String, oldGeneration: String?, newGeneration: String?) {
+        val hasLargerSource = query("SELECT 1 FROM fit_active_generations WHERE source_sha256 > ? LIMIT 1",
+            arrayOf(source)).use { it.moveToFirst() }
+        if (!hasLargerSource) return
         db.execSQL(
-            """UPDATE unified_measurements AS u SET display_duplicate = CASE WHEN EXISTS (
+            """WITH old_keys AS (
+                   SELECT u.device_id, u.metric, u.measured_at_ms, u.value, u.unit
+                   FROM fit_observation_provenance p
+                   CROSS JOIN unified_measurements u ON u.origin = 'band'
+                     AND u.device_id = p.device_id AND u.metric = p.metric
+                     AND u.measured_at_ms = p.measured_at_ms AND u.sample_id = p.sample_id
+                   WHERE p.source_sha256 = ?
+                   UNION
+                   SELECT g.device_id, g.metric, g.measured_at_ms, g.value, g.unit
+                   FROM fit_generation_observations g WHERE g.generation_id = ?
+               ), changed_keys AS (
+                   SELECT device_id, metric, measured_at_ms, value, unit FROM old_keys
+                   UNION
+                   SELECT g.device_id, g.metric, g.measured_at_ms, g.value, g.unit
+                   FROM fit_generation_observations g
+                   WHERE g.generation_id = ? AND g.timestamp_origin <> 'UNKNOWN'
+               ), affected AS (
+                   SELECT DISTINCT o.device_id, o.metric, o.measured_at_ms, o.sample_id
+                   FROM changed_keys ck
+                   JOIN fit_generation_observations o
+                     ON o.measured_at_ms = ck.measured_at_ms AND o.metric = ck.metric
+                    AND o.device_id = ck.device_id AND o.unit = ck.unit AND o.value = ck.value
+                    AND o.timestamp_origin <> 'UNKNOWN'
+                   JOIN fit_active_generations a ON a.generation_id = o.generation_id
+                   WHERE a.source_sha256 > ?
+               )
+               UPDATE unified_measurements AS u SET display_duplicate = CASE WHEN EXISTS (
                    SELECT 1 FROM fit_observation_provenance provenance
                    JOIN fit_active_generations current ON current.source_sha256 = provenance.source_sha256
                    JOIN fit_generation_observations own ON own.generation_id = current.generation_id
@@ -656,8 +707,10 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                          AND other.timestamp_origin <> 'UNKNOWN' AND competing.source_sha256 < current.source_sha256
                      )
                ) THEN 1 ELSE 0 END
-               WHERE u.origin = 'band' AND u.measured_at_ms >= ? AND u.measured_at_ms <= ?""",
-            arrayOf(startMs, endMs)
+               WHERE (u.origin, u.device_id, u.metric, u.measured_at_ms, u.sample_id) IN (
+                   SELECT 'band', device_id, metric, measured_at_ms, sample_id FROM affected
+               )""",
+            arrayOf<Any?>(source, oldGeneration, newGeneration, source)
         )
     }
 
