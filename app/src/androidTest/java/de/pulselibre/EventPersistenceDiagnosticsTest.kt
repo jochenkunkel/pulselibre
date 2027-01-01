@@ -267,47 +267,51 @@ class EventPersistenceDiagnosticsTest {
         }
     }
 
-    @Test fun testLaboratoryOffersReadOnlyEventPersistenceLookup() {
-        fun views(root: View): List<View> {
-            val result = mutableListOf<View>()
-            fun visit(view: View) {
-                result += view
-                if (view is ViewGroup) {
-                    for (index in 0 until view.childCount) visit(view.getChildAt(index))
+    @Test fun testLaboratoryOffersExplicitBoundedReferenceDiagnosisWithoutKeyInput() {
+        RecorderPersistenceReferenceTracker.resetForTest()
+        try {
+            fun views(root: View): List<View> {
+                val result = mutableListOf<View>()
+                fun visit(view: View) {
+                    result += view
+                    if (view is ViewGroup) {
+                        for (index in 0 until view.childCount) visit(view.getChildAt(index))
+                    }
                 }
+                visit(root)
+                return result
             }
-            visit(root)
-            return result
-        }
-        ActivityScenario.launch(CirqaTestLaboratoryActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val all = views(activity.findViewById(android.R.id.content))
-                assertTrue(all.filterIsInstance<TextView>().any {
-                    it.text.toString().contains("Einzelereignis-Persistenzprüfung")
-                })
-                val button = all.filterIsInstance<Button>().first {
-                    it.text.toString() == "Vorhandensein prüfen"
-                }
-                val input = all.filterIsInstance<EditText>().first()
-                assertFalse("lookup key must not be saved in instance state", input.isSaveEnabled)
-                input.setText("not-a-key")
-                button.performClick()
-            }
-            val deadline = System.currentTimeMillis() + 5_000
-            var output = ""
-            while (System.currentTimeMillis() < deadline) {
+            ActivityScenario.launch(CirqaTestLaboratoryActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
-                    output = views(activity.findViewById(android.R.id.content))
-                        .filterIsInstance<TextView>()
-                        .map { it.text.toString() }
-                        .firstOrNull { it.startsWith("Ergebnis:") }
-                        .orEmpty()
+                    val all = views(activity.findViewById(android.R.id.content))
+                    assertTrue(all.filterIsInstance<TextView>().any {
+                        it.text.toString().contains("Einzelwert-Persistenzdiagnose")
+                    })
+                    assertTrue(all.filterIsInstance<EditText>().isEmpty())
+                    val toggle = all.filterIsInstance<Button>().first {
+                        it.text.toString() == "Einzelwertdiagnose aktivieren"
+                    }
+                    assertTrue("diagnosis is disabled by default", !RecorderPersistenceReferenceTracker.isEnabled)
+                    toggle.performClick()
+                    assertTrue("explicit activation enables tracker", RecorderPersistenceReferenceTracker.isEnabled)
+                    val allActive = views(activity.findViewById(android.R.id.content))
+                    assertTrue(allActive.filterIsInstance<TextView>().any {
+                        it.text.toString().contains("Diagnose aktiv") &&
+                            it.text.toString().contains("max. 16 Referenzen")
+                    })
+                    val disable = allActive.filterIsInstance<Button>().first {
+                        it.text.toString() == "Einzelwertdiagnose deaktivieren und löschen"
+                    }
+                    disable.performClick()
+                    assertTrue("deactivation clears tracker", !RecorderPersistenceReferenceTracker.isEnabled)
+                    val allOff = views(activity.findViewById(android.R.id.content))
+                    assertTrue(allOff.filterIsInstance<TextView>().any {
+                        it.text.toString().contains("Diagnose aus")
+                    })
                 }
-                if (output.isNotEmpty()) break
-                Thread.sleep(25)
             }
-            assertTrue("read-only invalid key result shown: $output", output.contains("NICHT VERFÜGBAR"))
-            assertFalse("lookup key must not be rendered: $output", output.contains("not-a-key"))
+        } finally {
+            RecorderPersistenceReferenceTracker.resetForTest()
         }
     }
 

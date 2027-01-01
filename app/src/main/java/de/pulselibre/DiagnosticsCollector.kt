@@ -223,4 +223,29 @@ internal object DiagnosticsCollector {
             }
         }
     }
+
+    /**
+     * AP17.9 user-facing lookup: resolves an internal recorder task reference to the exact stored line identity
+     * without exposing or accepting a SHA-256 key from the UI. Missing, expired, disabled or not-yet-confirmed
+     * references return UNKNOWN and never reach SQLite. The shared worker/CancellationSignal/BUSY semantics of
+     * [lookupEventPersistence] stay unchanged.
+     */
+    fun lookupRecorderPersistenceReference(
+        context: Context,
+        referenceId: Long,
+        timeoutMs: Long = DEFAULT_DATABASE_READ_TIMEOUT_MS,
+        read: EventPersistenceReadPort? = null,
+    ): EventPersistenceResult {
+        val resolved = RecorderPersistenceReferenceTracker.resolveReference(referenceId)
+        val key = resolved.lineSha256
+        if (key == null) {
+            return EventPersistenceResult(
+                EventPersistenceStatus.UNKNOWN,
+                resolved.unknownReason ?: "reference_unknown",
+            )
+        }
+        val result = lookupEventPersistence(context, key, timeoutMs, read)
+        RecorderPersistenceReferenceTracker.recordLookupResult(referenceId, result)
+        return result
+    }
 }

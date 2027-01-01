@@ -18,6 +18,7 @@ internal enum class EventPersistenceStatus {
     CANCELLED,
     UNAVAILABLE,
     BUSY,
+    UNKNOWN,
 }
 
 /**
@@ -38,6 +39,7 @@ internal object EventPersistenceDiagnosticsFormat {
         EventPersistenceStatus.CANCELLED -> "ABGEBROCHEN"
         EventPersistenceStatus.UNAVAILABLE -> "NICHT VERFÜGBAR"
         EventPersistenceStatus.BUSY -> "BESCHÄFTIGT"
+        EventPersistenceStatus.UNKNOWN -> "UNBEKANNT"
     }
 
     fun text(result: EventPersistenceResult): String =
@@ -51,9 +53,18 @@ internal object EventPersistenceIdentity {
     fun normalizeLineSha256(value: String?): String? =
         value?.trim()?.lowercase(Locale.ROOT)?.takeIf { SHA256_HEX.matches(it) }
 
-    fun lineSha256(line: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(line.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+    private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+    fun lineSha256(line: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(line.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(digest.size * 2)
+        for (index in digest.indices) {
+            val value = digest[index].toInt() and 0xff
+            chars[index * 2] = HEX_DIGITS[value ushr 4]
+            chars[index * 2 + 1] = HEX_DIGITS[value and 0x0f]
+        }
+        return String(chars)
+    }
 }
 
 /** The lookup uses the existing UNIQUE(events.line_sha256) index; no schema change and no full table scan. */

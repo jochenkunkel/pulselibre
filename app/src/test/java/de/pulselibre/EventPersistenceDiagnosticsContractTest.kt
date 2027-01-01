@@ -39,13 +39,14 @@ class EventPersistenceDiagnosticsContractTest {
         assertFalse(formatted.contains(key))
         assertFalse(formatted.contains("6e6f5f6d61746368"))
         val labels = EventPersistenceStatus.entries.map { EventPersistenceDiagnosticsFormat.statusLabel(it) }
-        assertEquals(6, labels.distinct().size)
+        assertEquals(7, labels.distinct().size)
         assertTrue(labels.contains("GEFUNDEN"))
         assertTrue(labels.contains("NICHT GEFUNDEN"))
         assertTrue(labels.contains("ZEITBUDGET ÜBERSCHRITTEN"))
         assertTrue(labels.contains("ABGEBROCHEN"))
         assertTrue(labels.contains("NICHT VERFÜGBAR"))
         assertTrue(labels.contains("BESCHÄFTIGT"))
+        assertTrue(labels.contains("UNBEKANNT"))
     }
 
     @Test fun lookupUsesReadOnlyExistingIndexAndSharedWorkerInfrastructure() {
@@ -74,5 +75,17 @@ class EventPersistenceDiagnosticsContractTest {
         assertTrue(lookupMethod.contains("cancelSignalQuietly(signal)"))
         assertTrue(lookupMethod.contains("databaseReadBusy.set(false)"))
         assertEquals("only one diagnostic worker executor", 1, Regex("Executors\\.newSingleThreadExecutor").findAll(collector).count())
+
+        val tracker = File(src, "RecorderPersistenceReferenceTracker.kt").readText()
+        assertTrue(tracker.contains("MAX_REFERENCES = 16"))
+        assertTrue(tracker.contains("REFERENCE_TTL_MS = 5 * 60_000L"))
+        assertTrue(tracker.contains("onPersistedLine"))
+        assertFalse(tracker.contains("android.util.Log"))
+        assertFalse(tracker.contains("SharedPreferences"))
+        assertFalse(tracker.contains("java.io"))
+        assertFalse(tracker.contains("Executors"))
+        assertFalse(tracker.contains("SQLiteDatabase"))
+        assertFalse(tracker.contains("android.database"))
+        assertFalse(tracker.contains("Log."))
     }
 }
