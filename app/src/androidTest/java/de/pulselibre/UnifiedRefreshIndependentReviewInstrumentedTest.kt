@@ -816,7 +816,7 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
     private fun refreshWithWriteLockProbe(context: Context, refresh: () -> Unit): Pair<Double, Double> {
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
         val probeDb = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)
-        probeDb.execSQL("PRAGMA busy_timeout=0")
+        probeDb.rawQuery("PRAGMA busy_timeout=0", null).use { it.moveToFirst() }
         val stop = AtomicBoolean(false)
         val first = AtomicLong(-1L)
         val last = AtomicLong(-1L)
