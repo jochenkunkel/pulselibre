@@ -485,7 +485,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
     ).use { it.moveToFirst(); it.getLong(0) }
 
     @Test fun syntheticRefreshGateHoldWithLiveWritersReadersAndFullRebuildReference() {
-        val days = 60
+        val days = 365
         val changedCount = 6
         val context = isolated()
         try {
@@ -498,7 +498,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
             }
             println("UNIFIED_REFRESH_GATE_FIXTURE days=$days changedSources=$changedCount " +
                 "dbBytes=${fixtureBytes.first} walBytes=${fixtureBytes.second} rows=$fixtureRows " +
-                "databaseBudgetTarget=not_reached_2_9GB scope=synthetic_api35_no_hardware")
+                "databaseBudgetTarget=largest_safe_emulator_stage_not_2_9GB scope=synthetic_api35_no_hardware")
 
             // Warm schema and initial full historical projection (excluded from before/after measurement).
             val warmStarted = System.nanoTime()
@@ -583,7 +583,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
                 "taskWallMs[max=${"%.3f".format(java.util.Locale.ROOT, maxMs(full.taskWallNs))}] " +
                 "queueMaxWaitMs=${full.maxQueueWaitMs} storeCallMaxMs=${full.maxStoreCallMs} " +
                 "dbBytes=${fullBytes.first} walBytes=${fullBytes.second} pssKb=${pssKb()} " +
-                "databaseBudgetTarget=not_reached_2_9GB scope=synthetic_api35_no_hardware")
+                "databaseBudgetTarget=largest_safe_emulator_stage_not_2_9GB scope=synthetic_api35_no_hardware")
             assertEquals(expectedNewBand, afterFullBand)
             assertEquals("incremental projection differs from full rebuild after live load", afterIncDigest, afterFullDigest)
             assertEquals(full.livePersisted.toLong(), fullEventsAfter - fullEventsBefore)
