@@ -609,22 +609,28 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
         val eventsBefore = countLiveMarkerEvents(context)
         producer.start()
         Thread.sleep(80L)
-        // Gate-hold observer: lock.isLocked is non-intrusive and records longest held intervals.
+        // Gate-hold observer: a fair tryLock/lock contender blocks on the gate for the whole held interval
+        // (unlike isLocked polling, which can miss intervals under emulator thread scheduling).
         val lockIntervals = CopyOnWriteArrayList<Long>()
         val lockPollStop = AtomicBoolean(false)
         val lockPoller = Thread {
-            var start = -1L
             while (!lockPollStop.get()) {
-                val locked = CirqaSqliteWriteGate.lock.isLocked
-                val now = System.nanoTime()
-                if (locked) {
-                    if (start < 0L) start = now
-                } else if (start >= 0L) {
-                    val duration = now - start
-                    if (duration >= 5_000_000L) lockIntervals += duration
-                    start = -1L
+                val acquiredImmediately = try {
+                    CirqaSqliteWriteGate.lock.tryLock(0L, TimeUnit.NANOSECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt(); false
                 }
-                LockSupport.parkNanos(200_000L)
+                if (acquiredImmediately) {
+                    CirqaSqliteWriteGate.lock.unlock()
+                    LockSupport.parkNanos(1_000_000L)
+                } else {
+                    val waitStart = System.nanoTime()
+                    CirqaSqliteWriteGate.lock.lock()
+                    val waited = System.nanoTime() - waitStart
+                    CirqaSqliteWriteGate.lock.unlock()
+                    if (waited >= 5_000_000L) lockIntervals += waited
+                    LockSupport.parkNanos(500_000L)
+                }
             }
         }.apply { name = "review-gate-hold"; start() }
         Thread.sleep(20L)
@@ -816,7 +822,9 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
     private fun refreshWithWriteLockProbe(context: Context, refresh: () -> Unit): Pair<Double, Double> {
         val path = context.getDatabasePath(CirqaDatabase.DATABASE_NAME).path
         val probeDb = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)
-        probeDb.rawQuery("PRAGMA busy_timeout=0", null).use { it.moveToFirst() }
+        val busy = probeDb.rawQuery("PRAGMA busy_timeout=0", null).use { if (it.moveToFirst()) it.getInt(0) else -1 }
+        println("REVIEW_1477_TXPROBE busyTimeout=$busy")
+        probeDb.execSQL("CREATE TABLE IF NOT EXISTS review_probe_lock(x INTEGER)")
         val stop = AtomicBoolean(false)
         val first = AtomicLong(-1L)
         val last = AtomicLong(-1L)
@@ -835,7 +843,10 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
                     val t = System.nanoTime()
                     try {
                         probeDb.beginTransactionNonExclusive()
-                        try { /* no writes; just hold/rollback the SQLite write transaction */ } finally { probeDb.endTransaction() }
+                        try {
+                            // A real write acquires the SQLite write lock; rolled back immediately when uncontended.
+                            probeDb.execSQL("INSERT INTO review_probe_lock(x) VALUES(1)")
+                        } finally { probeDb.endTransaction() }
                         if (!CirqaSqliteWriteGate.lock.isLocked && first.get() >= 0L) break
                     } catch (_: SQLiteException) {
                         attempts.incrementAndGet()
