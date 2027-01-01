@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest
+import de.pulselibre.FileProviderTestIsolation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,12 +43,7 @@ class ShareFileProviderIsolationReviewInstrumentedTest {
         }
     }
 
-    private fun resetFileProviderCache() {
-        val field = FileProvider::class.java.getDeclaredField("sCache")
-        field.isAccessible = true
-        val cache = field.get(null) as? MutableMap<*, *> ?: return
-        synchronized(cache) { cache.clear() }
-    }
+    private fun resetFileProviderCache() = FileProviderTestIsolation.resetCacheForTest()
 
     private fun content() = GamificationShareImage.StreakContent(
         eyebrow = "Synthetic",
@@ -73,15 +71,25 @@ class ShareFileProviderIsolationReviewInstrumentedTest {
             // Step 1: the #1460 export-picker test resolves a URI from the real app cache root.
             assertNotNull(FileProvider.getUriForFile(base, authority, baseFile))
 
-            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
             val recording = RecordingContext(isolated)
-            shareFile = GamificationShareImage.createShareFile(recording, bitmap, "streak")
+            val renderStart = System.nanoTime()
+            var bitmap: Bitmap? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                bitmap = GamificationShareImage.renderStreak(recording, content())
+            }
+            val renderMs = (System.nanoTime() - renderStart) / 1_000_000
+            val createStart = System.nanoTime()
+            shareFile = GamificationShareImage.createShareFile(recording, bitmap!!, "streak")
+            val createMs = (System.nanoTime() - createStart) / 1_000_000
+            bitmap?.recycle()
+            val providerStart = System.nanoTime()
             val failure = try {
                 FileProvider.getUriForFile(recording, authority, shareFile)
                 null
             } catch (t: Throwable) {
                 t
             }
+            val providerMs = (System.nanoTime() - providerStart) / 1_000_000
             assertNotNull("isolated share file must be rejected while strategy is rooted at base cache", failure)
             assertEquals("unexpected exception class: ${failure!!.javaClass.name}", IllegalArgumentException::class.java, failure.javaClass)
             assertTrue("unexpected exception message: ${failure.message}",
@@ -90,8 +98,10 @@ class ShareFileProviderIsolationReviewInstrumentedTest {
             // Step 2: production share collapses that FileProvider failure into onFailure and starts no chooser.
             val failureLatch = CountDownLatch(1)
             val failedRecording = RecordingContext(isolated)
+            val asyncFailureStart = System.nanoTime()
             GamificationShareImage.shareStreak(failedRecording, content()) { failureLatch.countDown() }
             assertTrue("async share must report failure callback", failureLatch.await(10, TimeUnit.SECONDS))
+            val asyncFailureMs = (System.nanoTime() - asyncFailureStart) / 1_000_000
             assertTrue("no chooser may be started for failed share",
                 failedRecording.started.none { it.action == Intent.ACTION_CHOOSER })
 
@@ -99,19 +109,23 @@ class ShareFileProviderIsolationReviewInstrumentedTest {
             resetFileProviderCache()
             val uri = FileProvider.getUriForFile(recording, authority, shareFile)
             assertEquals(authority, uri.authority)
-            val chooserLatch = CountDownLatch(1)
             val failedAfterReset = AtomicBoolean(false)
             val successRecording = RecordingContext(isolated)
+            val successStart = System.nanoTime()
             GamificationShareImage.shareStreak(successRecording, content()) { failedAfterReset.set(true) }
             val deadline = System.currentTimeMillis() + 10_000L
             while (System.currentTimeMillis() < deadline && !failedAfterReset.get() &&
                 successRecording.started.none { it.action == Intent.ACTION_CHOOSER }) {
                 Thread.sleep(30)
             }
+            val successMs = (System.nanoTime() - successStart) / 1_000_000
             assertFalse("share failed after FileProvider cache reset", failedAfterReset.get())
             assertTrue("ACTION_CHOOSER expected after FileProvider cache reset",
                 successRecording.started.any { it.action == Intent.ACTION_CHOOSER })
             assertTrue("failure callback must not fire on successful share", !failedAfterReset.get())
+            println("P0_SHARE_ISOLATION_PROBE errorClass=${failure.javaClass.name} renderMs=$renderMs " +
+                "createFileMs=$createMs providerRejectMs=$providerMs asyncFailureMs=$asyncFailureMs " +
+                "resetAsyncShareMs=$successMs chooserStarted=true")
         } finally {
             shareFile?.delete()
             baseFile.delete()
