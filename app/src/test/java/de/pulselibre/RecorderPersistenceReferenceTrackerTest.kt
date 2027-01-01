@@ -189,6 +189,17 @@ class RecorderPersistenceReferenceTrackerTest {
         tracker.enable()
         assertEquals("reference_missing", tracker.resolveReference(cleared).unknownReason)
         assertTrue(tracker.views().isEmpty())
+        val newIdAfterReset = requireNotNull(tracker.beginTask("gen-cleared", "reading"))
+        assertTrue("reference ids must never be reused across disable/re-enable", newIdAfterReset != cleared)
+        tracker.withTaskReference(cleared) {
+            tracker.onPersistedLine("""{"schema":1,"type":"reading","old":1}""")
+            true
+        }
+        tracker.completeTask(cleared, LiveWriteTaskResult.PERSISTED)
+        assertNull("stale old callback must not create a valid reference", tracker.resolveReference(cleared).lineSha256)
+        assertNull("stale old callback must not bind a key to the new entry", tracker.resolveReference(newIdAfterReset).lineSha256)
+        assertEquals(RecorderPersistenceReferenceState.SELECTED,
+            tracker.views().single { it.referenceId == newIdAfterReset }.state)
 
         val beforeRestart = requireNotNull(tracker.beginTask("gen-restart", "reading"))
         confirm(beforeRestart, """{"schema":1,"type":"reading","restart":1}""")

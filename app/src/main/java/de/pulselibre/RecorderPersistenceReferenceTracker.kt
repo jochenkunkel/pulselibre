@@ -81,7 +81,6 @@ internal object RecorderPersistenceReferenceTracker {
     /** Explicit user/operator activation starts a fresh bounded session; all previous references are cleared. */
     fun enable() = synchronized(lock) {
         entries.clear()
-        nextReferenceId = 0L
         enabled = true
     }
 
@@ -89,7 +88,6 @@ internal object RecorderPersistenceReferenceTracker {
     fun disable() = synchronized(lock) {
         enabled = false
         entries.clear()
-        nextReferenceId = 0L
     }
 
     internal fun resetForTest(clock: () -> Long = { System.nanoTime() / 1_000_000L }) = synchronized(lock) {
