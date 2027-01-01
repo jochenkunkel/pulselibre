@@ -450,7 +450,7 @@ class FitWorkerIndependentReviewInstrumentedTest {
             assertEquals("only one concurrent worker may execute the import", 1, calls.get())
             assertTrue("no error: ${errors.get()}", errors.get() == null)
             assertTrue(results.all { it.state == FitImportQueue.State.COMPLETE })
-            assertEquals(FitImportQueue.State.COMPLETE, queue.reconcile(emptySet()).single().state)
+            assertEquals(FitImportQueue.State.COMPLETE, queue.reconcile(setOf(saved.sha256)).single().state)
             assertTrue(File(originals, "${saved.sha256}.fit").readBytes().contentEquals(bytes))
         } finally {
             release.countDown()
