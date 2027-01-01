@@ -98,6 +98,7 @@ on:
           - de.pulselibre.PersonalSettingsDialogTest
           - de.pulselibre.DashboardOverviewViewTest
           - de.pulselibre.gamification.StreakSummaryViewInstrumentedTest
+          - de.pulselibre.gamification.ShareFileProviderIsolationReviewInstrumentedTest
           - de.pulselibre.gamification.StreakControlReviewInstrumentedTest
           - de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
@@ -153,6 +154,7 @@ on:
           - de.pulselibre.FitImportQueueWorkerRequeueInstrumentedTest
           - de.pulselibre.RetentionSafetyInstrumentedTest
           - de.pulselibre.ActivityDatabaseInstrumentedTest
+          - de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewFixInstrumentedTest
           - de.pulselibre.GarminDeviceBoundaryInstrumentedTest

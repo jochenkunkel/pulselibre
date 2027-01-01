@@ -2,6 +2,7 @@ package de.pulselibre
 
 import de.pulselibre.ui.main.MainNavigationView
 import android.app.DatePickerDialog
+import android.content.Context
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -264,36 +266,81 @@ class ExportActivity : AppCompatActivity() {
 
     // Stored position tracks are exported only on explicit user request (#788/#812).
     private var selectedTrackId: Long? = null
+    private var trackPickerDialog: AlertDialog? = null
+    private var trackPickerLoading = false
+    private var trackPickerGeneration = 0
+    private var trackPickerButton: View? = null
+    private var trackPickerStatus: TextView? = null
     private val createPositionTrack = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/geo+json")
     ) { uri -> uri?.let { writePositionTrack(it) } }
 
-    private fun pickPositionTrack() {
-        val tracks = try {
-            de.pulselibre.activities.ActivityRepository.positionTracks(this)
-                .filter { it.endMs != null }
-                .map { it to de.pulselibre.activities.ActivityRepository.points(this, it.id).size }
-        } catch (_: Exception) { emptyList() }
-        if (tracks.isEmpty()) {
-            android.widget.Toast.makeText(this, R.string.pos_export_none, android.widget.Toast.LENGTH_SHORT).show()
-            return
+    private fun loadPositionTrackCatalog(): List<Pair<de.pulselibre.positiontracking.PositionSession, Int>> {
+        trackCatalogLoaderForTest?.let { return it(this) }
+        return de.pulselibre.activities.ActivityRepository.positionTracks(this)
+            .filter { it.endMs != null }
+            .map { it to de.pulselibre.activities.ActivityRepository.points(this, it.id).size }
+    }
+
+    private fun showTrackPickerMessage(text: String) {
+        trackPickerStatus?.apply {
+            this.text = text
+            visibility = View.VISIBLE
         }
-        val zone = ZoneId.systemDefault()
-        val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
-        val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-        val labels = tracks.map { (session, count) ->
-            getString(R.string.pos_track_item, day.format(Instant.ofEpochMilli(session.startMs)),
-                time.format(Instant.ofEpochMilli(session.endMs ?: session.startMs)), count)
-        }.toTypedArray()
-        AlertDialog.Builder(this).setTitle(R.string.pos_export)
-            .setItems(labels) { _, which ->
-                val session = tracks[which].first
-                selectedTrackId = session.id
-                val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
-                    .withZone(zone).format(Instant.ofEpochMilli(session.startMs))
-                createPositionTrack.launch("pulselibre_spur_${stamp}.geojson")
+    }
+
+    private fun clearTrackPickerMessage() {
+        trackPickerStatus?.apply {
+            text = ""
+            visibility = View.GONE
+        }
+    }
+
+    private fun pickPositionTrack() {
+        if (isFinishing || isDestroyed || trackPickerLoading) return
+        trackPickerLoading = true
+        val generation = ++trackPickerGeneration
+        val button = trackPickerButton
+        button?.isEnabled = false
+        clearTrackPickerMessage()
+        executor.execute {
+            val loaded = runCatching { loadPositionTrackCatalog() }
+            runOnUiThread {
+                if (generation != trackPickerGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                trackPickerLoading = false
+                button?.isEnabled = true
+                val tracks = loaded.getOrElse {
+                    // A failed load must never be presented as a genuinely empty track list.
+                    showTrackPickerMessage(getString(R.string.pos_export_load_failed))
+                    return@runOnUiThread
+                }
+                if (tracks.isEmpty()) {
+                    showTrackPickerMessage(getString(R.string.pos_export_none))
+                    return@runOnUiThread
+                }
+                clearTrackPickerMessage()
+                val zone = ZoneId.systemDefault()
+                val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
+                val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+                val labels = tracks.map { (session, count) ->
+                    getString(R.string.pos_track_item, day.format(Instant.ofEpochMilli(session.startMs)),
+                        time.format(Instant.ofEpochMilli(session.endMs ?: session.startMs)), count)
+                }.toTypedArray()
+                val dialog = AlertDialog.Builder(this).setTitle(R.string.pos_export)
+                    .setItems(labels) { _, which ->
+                        val session = tracks[which].first
+                        selectedTrackId = session.id
+                        val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
+                            .withZone(zone).format(Instant.ofEpochMilli(session.startMs))
+                        if (!isFinishing && !isDestroyed) createPositionTrack.launch("pulselibre_spur_${stamp}.geojson")
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .create()
+                trackPickerDialog = dialog
+                dialog.setOnDismissListener { if (trackPickerDialog === dialog) trackPickerDialog = null }
+                dialog.show()
             }
-            .setNegativeButton(R.string.action_cancel, null).show()
+        }
     }
 
     private fun writePositionTrack(uri: android.net.Uri) {
@@ -469,7 +516,7 @@ class ExportActivity : AppCompatActivity() {
         trackPanel.addView(label(getString(R.string.pos_heading), DesignTokens.GROUP_TITLE_SP, ink, true))
         trackPanel.addView(label(getString(R.string.dev_data_track_info), 12f, muted),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
-        trackPanel.addView(label(getString(R.string.pos_export), 15f, Color.WHITE, true).apply {
+        val trackExportAction = label(getString(R.string.pos_export), 15f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             minHeight = dp(52)
             background = rounded(palette.primary, 14)
@@ -477,7 +524,16 @@ class ExportActivity : AppCompatActivity() {
             isFocusable = true
             tag = "data_track_export"
             setOnClickListener { pickPositionTrack() }
-        })
+        }
+        trackPickerButton = trackExportAction
+        trackPanel.addView(trackExportAction)
+        val trackPickerStatusView = label("", 12f, muted).apply {
+            visibility = View.GONE
+            tag = "track_picker_status"
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        trackPickerStatus = trackPickerStatusView
+        trackPanel.addView(trackPickerStatusView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         val dataPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -991,10 +1047,17 @@ class ExportActivity : AppCompatActivity() {
             outState.putLong("export_pending_start", it.startInclusiveEpochMillis)
             outState.putLong("export_pending_end", it.endExclusiveEpochMillis)
         }
+        selectedTrackId?.let { outState.putLong("export_selected_track_id", it) }
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
+        trackPickerGeneration++
+        trackPickerLoading = false
+        trackPickerDialog?.dismiss()
+        trackPickerDialog = null
+        trackPickerButton = null
+        trackPickerStatus = null
         operationHandler.removeCallbacksAndMessages(null)
         pendingQuiescenceToken?.let { RestoreQuiescenceGate.release(it) }
         pendingQuiescenceToken = null
@@ -1013,6 +1076,10 @@ class ExportActivity : AppCompatActivity() {
             val start = state.getLong("export_pending_start")
             val end = state.getLong("export_pending_end")
             pendingWindow = ExportWindow(start, end).takeIf { end > start }
+        }
+        if (state.containsKey("export_selected_track_id")) {
+            val id = state.getLong("export_selected_track_id")
+            selectedTrackId = id.takeIf { it > 0L }
         }
     }
 
@@ -1038,4 +1105,9 @@ class ExportActivity : AppCompatActivity() {
         }, current.year, current.monthValue - 1, current.dayOfMonth).show()
     }
 
+
+    companion object {
+        /** Test-only loader injection for deterministic thread/lifecycle checks of the off-main track picker. */
+        @Volatile internal var trackCatalogLoaderForTest: ((Context) -> List<Pair<de.pulselibre.positiontracking.PositionSession, Int>>)? = null
+    }
 }

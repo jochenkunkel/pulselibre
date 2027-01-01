@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.pulselibre.AppLanguageSettings
 import de.pulselibre.DialogTestSupport
+import de.pulselibre.FileProviderTestIsolation
 import de.pulselibre.MainActivity
 import de.pulselibre.R
 import org.junit.After
@@ -43,12 +44,16 @@ class StreakSummaryViewInstrumentedTest {
     private val nowMs = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     @Before fun setUp() {
+        FileProviderTestIsolation.resetCacheForTest()
         context = GamificationTestContext(base)
         store = GamificationStore(context)
         port = FakeGamificationReadPort()
     }
 
-    @After fun tearDown() { context.clear() }
+    @After fun tearDown() {
+        context.clear()
+        FileProviderTestIsolation.resetCacheForTest()
+    }
 
     private fun controller() = GamificationController(store, port, { zone }, { nowMs })
     private fun steps(days: Int = 370) = (0 until days).associate { offset ->

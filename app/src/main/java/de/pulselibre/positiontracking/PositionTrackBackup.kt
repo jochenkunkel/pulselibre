@@ -2,6 +2,7 @@ package de.pulselibre.positiontracking
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
 
 /**
@@ -13,10 +14,33 @@ object PositionTrackBackup {
 
     fun export(context: Context, emit: (String) -> Unit) {
         PositionTrackStore(context).use { store ->
-            store.sessions().sortedBy { it.id }.forEach { s ->
-                emit(JSONObject().put("kind", "session").put("id", s.id).put("start", s.startMs)
-                    .put("end", s.endMs ?: JSONObject.NULL).put("label", s.label ?: JSONObject.NULL).toString())
-                store.points(s.id).forEach { p -> emit(pointLine(s.id, p)) }
+            export(store.readableDatabase, emit)
+        }
+    }
+
+    internal fun export(db: SQLiteDatabase, emit: (String) -> Unit) {
+        db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions ORDER BY id", null).use { sessions ->
+            while (sessions.moveToNext()) {
+                val id = sessions.getLong(0)
+                emit(JSONObject().put("kind", "session").put("id", id).put("start", sessions.getLong(1))
+                    .put("end", if (sessions.isNull(2)) JSONObject.NULL else sessions.getLong(2))
+                    .put("label", if (sessions.isNull(3)) JSONObject.NULL else sessions.getString(3)).toString())
+                db.rawQuery(
+                    """SELECT time_ms,lat,lon,accuracy_m,provider,altitude_m,speed_mps,bearing_deg
+                       FROM points WHERE session_id=? ORDER BY time_ms""",
+                    arrayOf(id.toString())
+                ).use { points ->
+                    while (points.moveToNext()) {
+                        emit(pointLine(id, PositionPoint(
+                            points.getLong(0), points.getDouble(1), points.getDouble(2),
+                            if (points.isNull(3)) null else points.getDouble(3).toFloat(),
+                            if (points.isNull(4)) null else points.getString(4).ifEmpty { null },
+                            if (points.isNull(5)) null else points.getDouble(5),
+                            if (points.isNull(6)) null else points.getDouble(6).toFloat(),
+                            if (points.isNull(7)) null else points.getDouble(7).toFloat(),
+                        )))
+                    }
+                }
             }
         }
     }
