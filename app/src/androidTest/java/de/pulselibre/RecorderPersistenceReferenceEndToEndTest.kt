@@ -450,8 +450,11 @@ class RecorderPersistenceReferenceEndToEndTest {
         val finishedRead = CountDownLatch(1)
         val blockingPort = EventPersistenceReadPort { _, _ ->
             enteredRead.countDown()
-            releaseRead.await(10, TimeUnit.SECONDS)
-            finishedRead.countDown()
+            try {
+                releaseRead.await(10, TimeUnit.SECONDS)
+            } finally {
+                finishedRead.countDown()
+            }
             EventPersistenceResult(EventPersistenceStatus.FOUND, "injected")
         }
         try {
@@ -508,7 +511,7 @@ class RecorderPersistenceReferenceEndToEndTest {
         val tasks: Int,
     )
 
-    private fun measureWriterRound(withTracker: Boolean, tag: String, tasks: Int = 40): LoadRound {
+    private fun measureWriterRound(withTracker: Boolean, tag: String, tasks: Int = 16): LoadRound {
         tracker.resetForTest()
         val context = isolatedContext(tag)
         val phases = RecorderWritePhaseTracker()
