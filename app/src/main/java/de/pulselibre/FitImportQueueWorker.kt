@@ -74,7 +74,30 @@ class FitImportQueueWorker(context: Context, params: WorkerParameters) : Worker(
                         FitHistoricalObservations.DECODER_VERSION,
                         FitHistoricalObservations.PROFILE_VERSION
                     )
-                    val remaining = queue.reconcile(activeSources)
+                    var remaining = queue.reconcile(activeSources)
+                    // A source can already have a validated generation for the current decoder/profile target while
+                    // fit_active_generations still points at the old target (e.g. an interrupted/older requeue). A
+                    // completed import does not replace an existing active pointer, so reconcile would otherwise keep
+                    // returning PENDING and re-enqueue this worker every 2 seconds forever. Activate the validated
+                    // current generation once through the existing digest/retention checks.
+                    var activated = false
+                    for (job in remaining) {
+                        if (job.state != FitImportQueue.State.PENDING) continue
+                        val generationId = database.fitDecoderGenerationId(
+                            job.sha256,
+                            FitHistoricalObservations.DECODER_VERSION,
+                            FitHistoricalObservations.PROFILE_VERSION
+                        ) ?: continue
+                        database.activateFitDecoderGeneration(job.sha256, generationId)
+                        activated = true
+                    }
+                    if (activated) {
+                        val refreshedSources = database.fitSourcesWithActiveGeneration(
+                            FitHistoricalObservations.DECODER_VERSION,
+                            FitHistoricalObservations.PROFILE_VERSION
+                        )
+                        remaining = queue.reconcile(refreshedSources)
+                    }
                     followUpDelayMs.set(FitImportQueueWorkPolicy.nextDelayMs(
                         remaining.map { it.state to it.retryAtEpochMillis }, truncated
                     ))
