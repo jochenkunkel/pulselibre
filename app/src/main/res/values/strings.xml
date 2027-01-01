@@ -2259,7 +2259,9 @@
     <string name="act_edit_track_heading">Route preview</string>
     <string name="act_edit_no_gps">No GPS points for this activity; editing still works with the other measurements.</string>
     <string name="act_edit_open_map">Open map preview</string>
+    <string name="act_edit_close_map">Close map preview</string>
     <string name="act_edit_map_title">Map preview</string>
+    <string name="act_edit_export_original_note">Note: the raw GeoJSON track export still exports the original, untrimmed track.</string>
     <string name="act_edit_readout_none">Tap the timeline to inspect a point in time.</string>
     <string name="act_edit_readout">%1$s · %2$s</string>
     <string name="act_edit_readout_empty">%1$s · no measurement nearby</string>
@@ -2311,7 +2313,8 @@
     <string name="act_edit_dialog_start">Edit start time</string>
     <string name="act_edit_dialog_end">Edit end time</string>
     <string name="act_edit_datetime_hint">YYYY-MM-DD HH:MM:SS</string>
-    <string name="act_edit_datetime_invalid">Invalid date/time (expected YYYY-MM-DD HH:MM:SS).</string>
+    <string name="act_edit_datetime_invalid">Invalid or nonexistent date/time (expected YYYY-MM-DD HH:MM:SS).</string>
+    <string name="act_edit_datetime_ambiguous_hint">Strict calendar check. On DST fall-back, an ambiguous time uses the earlier (summer) offset.</string>
     <string name="action_apply">Apply</string>
     <string name="act_edit_open_failed">The editor could not be opened.</string>
     <string name="act_edit_metric_rr">RR intervals</string>

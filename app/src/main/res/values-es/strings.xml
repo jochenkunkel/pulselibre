@@ -2280,7 +2280,9 @@
     <string name="act_edit_track_heading">Vista previa de ruta</string>
     <string name="act_edit_no_gps">No hay puntos GPS para esta actividad; la edición sigue funcionando con las demás mediciones.</string>
     <string name="act_edit_open_map">Abrir mapa</string>
+    <string name="act_edit_close_map">Cerrar mapa</string>
     <string name="act_edit_map_title">Vista del mapa</string>
+    <string name="act_edit_export_original_note">Nota: la exportación sin procesar de la ruta GeoJSON sigue exportando la ruta original sin recortar.</string>
     <string name="act_edit_readout_none">Tocar la línea temporal para inspeccionar un momento.</string>
     <string name="act_edit_readout">%1$s · %2$s</string>
     <string name="act_edit_readout_empty">%1$s · sin mediciones cercanas</string>
@@ -2332,7 +2334,8 @@
     <string name="act_edit_dialog_start">Editar hora de inicio</string>
     <string name="act_edit_dialog_end">Editar hora de fin</string>
     <string name="act_edit_datetime_hint">AAAA-MM-DD HH:MM:SS</string>
-    <string name="act_edit_datetime_invalid">Fecha/hora no válida (se espera AAAA-MM-DD HH:MM:SS).</string>
+    <string name="act_edit_datetime_invalid">Fecha/hora no válida o inexistente (se espera AAAA-MM-DD HH:MM:SS).</string>
+    <string name="act_edit_datetime_ambiguous_hint">Comprobación estricta del calendario. En el cambio de hora de otoño, una hora ambigua usa el desfase anterior (verano).</string>
     <string name="action_apply">Aplicar</string>
     <string name="act_edit_open_failed">No se pudo abrir el editor.</string>
     <string name="act_edit_metric_rr">Intervalos RR</string>

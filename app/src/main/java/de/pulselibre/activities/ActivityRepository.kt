@@ -351,34 +351,62 @@ internal object ActivityRepository {
     /** Read-only band-session view for evaluations; null means the archive is not complete and the legacy port must be used. */
     fun bandSessions(context: Context, startMs: Long? = null, endMs: Long? = null): List<BandSession>? = try {
         val status = synchronizeIfStale(context)
+        val rangeStart = startMs
+        val rangeEnd = endMs
         if (!status.complete) null
-        else {
+        else if (rangeStart != null && rangeEnd != null) {
+            // A correction may move the effective start into the requested range while the stored raw start lies
+            // outside. Fetch those corrected keys too, then filter by the effective start after applying overlays.
+            val extraKeys = ActivityEditStore.all(context).values
+                .filter { it.startMs >= rangeStart && it.startMs < rangeEnd }
+                .map { it.activityKey }
+                .distinct()
+            val loadAllForRange = extraKeys.size > 400
             val raw = ActivityDatabase(context).use { helper ->
-                val where = if (startMs != null && endMs != null) "WHERE start_ms>=? AND start_ms<?" else ""
-                val args = if (startMs != null && endMs != null) arrayOf(startMs.toString(), endMs.toString()) else null
-                helper.readableDatabase.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
-                    timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256
-                    FROM ${ActivityDatabase.BAND} $where ORDER BY start_ms DESC, activity_key""", args).use { c ->
-                    buildList { while (c.moveToNext()) {
-                        val extras = HashMap<String, Double>()
-                        runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
-                            for (k in o.keys()) o.optDouble(k, Double.NaN).takeIf { it.isFinite() }?.let { extras[k] = it }
-                        }
-                        add(BandSession(
-                            startMs = c.getLong(2), durationSeconds = c.getDouble(3),
-                            avgHeartRate = c.nullableDouble(5), maxHeartRate = c.nullableDouble(6),
-                            calories = c.nullableDouble(7), sport = if (c.isNull(8)) null else c.getInt(8),
-                            distanceMeters = c.nullableDouble(9), timerSeconds = c.nullableDouble(10),
-                            avgSpeedMps = c.nullableDouble(11), trainingEffect = c.nullableDouble(12),
-                            movingSeconds = c.nullableDouble(13), extras = extras,
-                            sourceDeviceId = c.getString(15), sourceRecordId = c.getString(16),
-                        ))
-                    } }
+                val where: String
+                val args: Array<String>?
+                when {
+                    loadAllForRange -> { where = ""; args = null }
+                    extraKeys.isEmpty() -> {
+                        where = "WHERE start_ms>=? AND start_ms<?"
+                        args = arrayOf(rangeStart.toString(), rangeEnd.toString())
+                    }
+                    else -> {
+                        val placeholders = extraKeys.joinToString(",") { "?" }
+                        where = "WHERE (start_ms>=? AND start_ms<?) OR activity_key IN ($placeholders)"
+                        args = (listOf(rangeStart.toString(), rangeEnd.toString()) + extraKeys).toTypedArray()
+                    }
                 }
+                readBandSessionsRaw(helper, where, args)
             }
+            ActivityEditApplication.applyToBands(context, raw)
+                .filter { it.startMs >= rangeStart && it.startMs < rangeEnd }
+        } else {
+            val raw = ActivityDatabase(context).use { helper -> readBandSessionsRaw(helper, "", null) }
             ActivityEditApplication.applyToBands(context, raw)
         }
     } catch (_: Exception) { null }
+
+    private fun readBandSessionsRaw(helper: ActivityDatabase, where: String, args: Array<String>?): List<BandSession> =
+        helper.readableDatabase.rawQuery("""SELECT activity_key,legacy_key,start_ms,duration_s,end_ms,avg_hr,max_hr,calories,sport,distance_m,
+            timer_s,avg_speed_mps,training_effect,moving_s,extras_json,source_device,source_record,source_sha256
+            FROM ${ActivityDatabase.BAND} $where ORDER BY start_ms DESC, activity_key""", args).use { c ->
+            buildList { while (c.moveToNext()) {
+                val extras = HashMap<String, Double>()
+                runCatching { JSONObject(c.getString(14)) }.getOrNull()?.let { o ->
+                    for (k in o.keys()) o.optDouble(k, Double.NaN).takeIf { it.isFinite() }?.let { extras[k] = it }
+                }
+                add(BandSession(
+                    startMs = c.getLong(2), durationSeconds = c.getDouble(3),
+                    avgHeartRate = c.nullableDouble(5), maxHeartRate = c.nullableDouble(6),
+                    calories = c.nullableDouble(7), sport = if (c.isNull(8)) null else c.getInt(8),
+                    distanceMeters = c.nullableDouble(9), timerSeconds = c.nullableDouble(10),
+                    avgSpeedMps = c.nullableDouble(11), trainingEffect = c.nullableDouble(12),
+                    movingSeconds = c.nullableDouble(13), extras = extras,
+                    sourceDeviceId = c.getString(15), sourceRecordId = c.getString(16),
+                ))
+            } }
+        }
 
     /** ActivitiesReadPort backed by the activity database after a complete migration, else the legacy reader. */
     internal class SessionReadPort(private val context: Context) : ActivitiesReadPort {
@@ -389,8 +417,14 @@ internal object ActivityRepository {
         private fun readInternal(startMs: Long?, endMs: Long?, excluded: (BandSession) -> Boolean): ActivitiesReadSnapshot {
             val sessions = bandSessions(context, startMs, endMs)
             if (sessions != null) return ActivitiesReadSnapshot(sessions = sessions)
-            val snapshot = if (startMs != null && endMs != null) legacy.readRange(startMs, endMs, excluded) else legacy.read(excluded)
-            return snapshot.copy(sessions = ActivityEditApplication.applyToBands(context, snapshot.sessions))
+            // The legacy reader filters SQL by raw session start. Apply corrections first and filter on the effective
+            // start, otherwise a corrected activity crossing a day/range boundary vanishes from both ranges.
+            val snapshot = legacy.read(excluded)
+            val corrected = ActivityEditApplication.applyToBands(context, snapshot.sessions)
+            val filtered = if (startMs != null && endMs != null) {
+                corrected.filter { it.startMs >= startMs && it.startMs < endMs }
+            } else corrected
+            return snapshot.copy(sessions = filtered)
         }
     }
 }

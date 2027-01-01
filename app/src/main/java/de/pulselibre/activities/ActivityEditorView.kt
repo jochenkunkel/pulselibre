@@ -38,7 +38,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
     private val zone: ZoneId = ZoneId.systemDefault()
     private val dateTimeFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss").withZone(zone)
     private val previewFormat = DateTimeFormatter.ofPattern("dd.MM. HH:mm:ss").withZone(zone)
-    private val inputFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+    private val inputFormat = ActivityEditorTimeInput.FORMAT
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -56,6 +56,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
     private var selectedTimeMs: Long? = null
     private var visibleMetrics: Set<String> = emptySet()
     private var routeView: TrackView? = null
+    private var inlineMap: MapTrackView? = null
 
     private val titleView = TextView(context)
     private val statusView = TextView(context)
@@ -229,6 +230,13 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
             setOnClickListener { openMapPreview() }
         }
         content.addView(mapButton, LinearLayout.LayoutParams(-1, -2))
+        content.addView(TextView(context).apply {
+            tag = "editor_export_original_note"
+            text = context.getString(R.string.act_edit_export_original_note)
+            textSize = 12f
+            setTextColor(palette.muted)
+            setPadding(0, dp(4), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
 
         content.addView(sectionHeading(context.getString(R.string.act_edit_compare_heading)))
         previewStatus = TextView(context).apply {
@@ -440,7 +448,10 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
             bindMetricButtons(available)
         }
 
-        // Route preview via existing offline TrackView, synced with both handles; MapLibre on explicit request.
+        // Route preview via existing offline TrackView, synced with both handles; optional inline MapLibre view
+        // updates live from the same selection without blocking the editor controls.
+        inlineMap?.release()
+        inlineMap = null
         routeHolder.removeAllViews()
         routeView = if (loadedDataset.points.size >= 2) {
             TrackView(context, loadedDataset.points, currentSelectionOverlay()).also {
@@ -573,6 +584,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
         timeline.setSelection(selectionStartMs, selectionEndMs)
         timeline.setSelectedTime(selectedTimeMs)
         routeView?.updateSelection(currentSelectionOverlay())
+        inlineMap?.updateSelection(currentSelectionOverlay())
         restoreButton.text = if (ActivityEditStore.get(appContext, original.key) != null)
             context.getString(R.string.act_edit_restore_original_saved) else context.getString(R.string.act_edit_restore_original)
         extendButton.text = context.getString(R.string.act_edit_extend_range)
@@ -760,6 +772,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
         selectedTimeMs = timeMs
         timeline.setSelectedTime(timeMs)
         routeView?.updateSelection(currentSelectionOverlay())
+        inlineMap?.updateSelection(currentSelectionOverlay())
         val ds = dataset
         if (timeMs == null || ds == null) {
             readoutView.text = context.getString(R.string.act_edit_readout_none)
@@ -805,6 +818,13 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
             orientation = VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(input)
+            addView(TextView(context).apply {
+                tag = "editor_datetime_ambiguous_hint"
+                text = context.getString(R.string.act_edit_datetime_ambiguous_hint)
+                textSize = 12f
+                setTextColor(palette.muted)
+                setPadding(0, dp(6), 0, 0)
+            })
         }
         val dialog = AlertDialog.Builder(context)
             .setTitle(if (isStart) R.string.act_edit_dialog_start else R.string.act_edit_dialog_end)
@@ -828,11 +848,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
         dialog.show()
     }
 
-    private fun parseDateTime(text: String): Long? = try {
-        LocalDateTime.parse(text.trim(), inputFormat).atZone(zone).toInstant().toEpochMilli()
-    } catch (_: Exception) {
-        null
-    }
+    private fun parseDateTime(text: String): Long? = ActivityEditorTimeInput.parse(text, zone)
 
     private fun extendLoadedRange() {
         val ctx = editContext ?: return
@@ -870,17 +886,20 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
     private fun openMapPreview() {
         val ds = dataset ?: return
         if (ds.points.size < 2) return
-        val selection = currentSelectionOverlay()
-        var released: MapTrackView? = null
-        val dialog = AlertDialog.Builder(context)
-            .setTitle(R.string.act_edit_map_title)
-            .setView(ScrollView(context).apply {
-                addView(MapTrackView(context, ds.points, selection).also { released = it }, LinearLayout.LayoutParams(-1, -2))
-            })
-            .setPositiveButton(R.string.action_close, null)
-            .create()
-        dialog.setOnDismissListener { released?.release() }
-        dialog.show()
+        val existing = inlineMap
+        if (existing != null) {
+            routeHolder.removeView(existing)
+            existing.release()
+            inlineMap = null
+            mapButton.text = context.getString(R.string.act_edit_open_map)
+            return
+        }
+        val map = MapTrackView(context, ds.points, currentSelectionOverlay()).also {
+            it.tag = "editor_inline_map"
+            inlineMap = it
+        }
+        routeHolder.addView(map, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        mapButton.text = context.getString(R.string.act_edit_close_map)
     }
 
     private fun computeOverlaps(): List<ActivityEditRange> {
@@ -1067,6 +1086,8 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
         generation++
         previewGeneration++
         executor.shutdownNow()
+        inlineMap?.release()
+        inlineMap = null
     }
 
     override fun onDetachedFromWindow() {

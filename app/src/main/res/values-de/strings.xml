@@ -2259,7 +2259,9 @@
     <string name="act_edit_track_heading">Streckenvorschau</string>
     <string name="act_edit_no_gps">Keine GPS-Punkte für diese Aktivität; die Bearbeitung ist mit den übrigen Messwerten weiterhin möglich.</string>
     <string name="act_edit_open_map">Kartenansicht öffnen</string>
+    <string name="act_edit_close_map">Kartenansicht schließen</string>
     <string name="act_edit_map_title">Kartenansicht</string>
+    <string name="act_edit_export_original_note">Hinweis: Der rohe GeoJSON-Spurexport exportiert weiterhin die ungekürzte Originalstrecke.</string>
     <string name="act_edit_readout_none">Zeitachse antippen, um einen Zeitpunkt zu prüfen.</string>
     <string name="act_edit_readout">%1$s · %2$s</string>
     <string name="act_edit_readout_empty">%1$s · keine Messwerte in der Nähe</string>
@@ -2311,7 +2313,8 @@
     <string name="act_edit_dialog_start">Startzeit bearbeiten</string>
     <string name="act_edit_dialog_end">Endzeit bearbeiten</string>
     <string name="act_edit_datetime_hint">JJJJ-MM-TT HH:MM:SS</string>
-    <string name="act_edit_datetime_invalid">Ungültiges Datum/Uhrzeit (erwartet JJJJ-MM-TT HH:MM:SS).</string>
+    <string name="act_edit_datetime_invalid">Ungültiges oder nicht existierendes Datum/Uhrzeit (erwartet JJJJ-MM-TT HH:MM:SS).</string>
+    <string name="act_edit_datetime_ambiguous_hint">Strenge Kalenderprüfung. Bei der Zeitumstellung im Herbst gilt für mehrdeutige Zeiten der frühere (Sommer-)Versatz.</string>
     <string name="action_apply">Übernehmen</string>
     <string name="act_edit_open_failed">Der Editor konnte nicht geöffnet werden.</string>
     <string name="act_edit_metric_rr">RR-Intervalle</string>

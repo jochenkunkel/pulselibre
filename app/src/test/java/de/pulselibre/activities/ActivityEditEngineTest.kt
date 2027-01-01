@@ -116,6 +116,28 @@ class ActivityEditEngineTest {
     }
 
     @Test
+    fun observedInteriorGapIsNotTurnedIntoPauseTime() {
+        val speeds = (0..6).map { sample(originalStart + it * 10_000L, 2.0) } +
+            (0..60).map { sample(originalStart + 3_000_000L + it * 10_000L, 2.0) }
+        val data = ActivityEditDataset("gap", originalStart, originalStart + 3_600_000L, emptyList(),
+            mapOf("speed" to speeds))
+        val preview = ActivityEditEngine.preview(data, originalStart, originalStart + 3_600_000L)
+        assertEquals(660.0, preview.summary.movingSeconds!!, 1.0)
+        assertNull("49-minute unobserved gap must not be reported as pause", preview.summary.pauseSeconds)
+
+        // A continuous observation covering the whole window still yields a derivable pause.
+        val continuous = (0..60).map { sample(originalStart + it * 10_000L, if (it < 30) 0.0 else 2.0) }
+        val covered = ActivityEditEngine.preview(
+            ActivityEditDataset("covered", originalStart, originalStart + 600_000L, emptyList(),
+                mapOf("speed" to continuous)),
+            originalStart, originalStart + 600_000L,
+        )
+        assertNotNull(covered.summary.pauseSeconds)
+        // The single 0->2 m/s interval averages 1 m/s (moving), so 290 s remain as observed pause.
+        assertEquals(290.0, covered.summary.pauseSeconds!!, 1.0)
+    }
+
+    @Test
     fun invalidWindowAndNonMonotonicStepsAreRejectedOrUnavailable() {
         val data = dataset(
             series = mapOf("steps" to listOf(

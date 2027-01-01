@@ -2284,7 +2284,9 @@
     <string name="act_edit_track_heading">Aperçu du tracé</string>
     <string name="act_edit_no_gps">Aucun point GPS pour cette activité ; la modification reste possible avec les autres mesures.</string>
     <string name="act_edit_open_map">Ouvrir la carte</string>
+    <string name="act_edit_close_map">Fermer la carte</string>
     <string name="act_edit_map_title">Aperçu de la carte</string>
+    <string name="act_edit_export_original_note">Remarque : l’export brut de la trace GeoJSON exporte toujours la trace d’origine non tronquée.</string>
     <string name="act_edit_readout_none">Toucher la frise pour inspecter un instant.</string>
     <string name="act_edit_readout">%1$s · %2$s</string>
     <string name="act_edit_readout_empty">%1$s · aucune mesure à proximité</string>
@@ -2336,7 +2338,8 @@
     <string name="act_edit_dialog_start">Modifier l’heure de début</string>
     <string name="act_edit_dialog_end">Modifier l’heure de fin</string>
     <string name="act_edit_datetime_hint">AAAA-MM-JJ HH:MM:SS</string>
-    <string name="act_edit_datetime_invalid">Date/heure invalide (format AAAA-MM-JJ HH:MM:SS).</string>
+    <string name="act_edit_datetime_invalid">Date/heure invalide ou inexistante (format AAAA-MM-JJ HH:MM:SS).</string>
+    <string name="act_edit_datetime_ambiguous_hint">Vérification stricte du calendrier. Lors du changement d’heure d’automne, une heure ambiguë utilise le décalage antérieur (été).</string>
     <string name="action_apply">Appliquer</string>
     <string name="act_edit_open_failed">L’éditeur n’a pas pu être ouvert.</string>
     <string name="act_edit_metric_rr">Intervalles RR</string>

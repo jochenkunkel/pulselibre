@@ -108,10 +108,15 @@ object ActivityEditEngine {
         val sampleTimes = points.filter { p ->
             p.accuracyMeters?.let { accuracy -> accuracy <= PositionTrackSummary.MAX_DISTANCE_ACCURACY_M } == true
         }.map { it.timeMs }.ifEmpty { speedValues.map { it.timeMs } }
+        val sortedSampleTimes = sampleTimes.distinct().sorted()
         val coverageMarginMs = 30_000L
-        val coveredToBoundaries = sampleTimes.isNotEmpty() &&
-            sampleTimes.first() <= startMs + coverageMarginMs && sampleTimes.last() >= endMs - coverageMarginMs
-        val pauseSeconds = if (coveredToBoundaries) {
+        val coveredToBoundaries = sortedSampleTimes.isNotEmpty() &&
+            sortedSampleTimes.first() <= startMs + coverageMarginMs && sortedSampleTimes.last() >= endMs - coverageMarginMs
+        // Pause is only derivable when the selected window is continuously observed. An interior gap > GAP_MS is
+        // unobserved time, not evidence of a pause; never turn it into "pauseSeconds" via duration - moving.
+        val coveredInterior = sortedSampleTimes.size >= 2 &&
+            sortedSampleTimes.zipWithNext().all { (a, b) -> b - a <= GAP_MS }
+        val pauseSeconds = if (coveredToBoundaries && coveredInterior) {
             movingSeconds?.let { duration - it }
                 ?.takeIf { it >= -0.001 && it <= duration + 0.001 }?.coerceAtLeast(0.0)
         } else null

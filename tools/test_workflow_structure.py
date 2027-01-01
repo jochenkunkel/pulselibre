@@ -124,6 +124,8 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest",
                 "de.pulselibre.activities.ActivityEditorInstrumentedTest",
                 "de.pulselibre.activities.ActivityEditorScreenshotInstrumentedTest",
+                "de.pulselibre.activities.ActivityEditorIndependentReviewInstrumentedTest",
+                "de.pulselibre.activities.ActivityEditorReviewFixesInstrumentedTest",
                 "de.pulselibre.WearableCanonicalIntegrationInstrumentedTest",
                 "de.pulselibre.WearableProductiveEndToEndInstrumentedTest",
                 "de.pulselibre.Wave16aDiagnosticsInstrumentedTest",

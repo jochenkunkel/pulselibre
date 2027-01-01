@@ -171,7 +171,14 @@ class ActivityEditorScreenshotInstrumentedTest {
 
     private fun seedStart(): Long = LocalDate.now(ZoneId.systemDefault()).atTime(13, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    private fun renderVariant(name: String, language: String, dark: Boolean, fontScale: Float, withGps: Boolean) {
+    private fun renderVariant(
+        name: String,
+        language: String,
+        dark: Boolean,
+        fontScale: Float,
+        withGps: Boolean,
+        widthDp: Int? = null,
+    ) {
         appBase.getSharedPreferences("app_appearance", Context.MODE_PRIVATE).edit().putString("language", language).commit()
         val localized = AppLanguageSettings.wrap(appBase)
         val config = Configuration(localized.resources.configuration).apply {
@@ -181,6 +188,7 @@ class ActivityEditorScreenshotInstrumentedTest {
         }
         val resourceContext = localized.createConfigurationContext(config)
         val ctx = isolated(resourceContext)
+        val widthPx = widthDp?.let { (it * resourceContext.resources.displayMetrics.density).toInt() } ?: 1080
         try {
             val start = seedStart()
             val sha = "1".repeat(64)
@@ -215,9 +223,9 @@ class ActivityEditorScreenshotInstrumentedTest {
                     val compare = v.findViewWithTag<TextView>("editor_compare_duration")?.text?.toString().orEmpty()
                     if (warning?.visibility == View.VISIBLE && compare.contains("00:06:00") &&
                         v.findViewWithTag<TextView>("editor_preview_status")?.visibility == View.GONE) {
-                        val width = 1080
+                        val width = widthPx
                         v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                        val height = v.measuredHeight.coerceIn(800, 7200)
+                        val height = v.measuredHeight.coerceIn(800, 10_000)
                         v.layout(0, 0, width, height)
                         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                         v.draw(Canvas(bmp))
@@ -245,9 +253,17 @@ class ActivityEditorScreenshotInstrumentedTest {
         renderVariant("editor_dark_de", "de", dark = true, fontScale = 1f, withGps = true)
         renderVariant("editor_large_font_de", "de", dark = false, fontScale = 1.35f, withGps = true)
         renderVariant("editor_no_gps_en", "en", dark = false, fontScale = 1f, withGps = false)
+        renderVariant("editor_light_es", "es", dark = false, fontScale = 1f, withGps = true)
+        renderVariant("editor_dark_fr", "fr", dark = true, fontScale = 1f, withGps = true)
+        renderVariant("editor_small_large_font_en", "en", dark = false, fontScale = 2f, withGps = true, widthDp = 320)
+        renderVariant("editor_small_large_font_fr", "fr", dark = true, fontScale = 2f, withGps = true, widthDp = 320)
         val files = screenshotDir().listFiles { f -> f.name.endsWith(".png") }?.map { it.name }?.sorted().orEmpty()
         assertEquals(
-            listOf("editor_dark_de.png", "editor_large_font_de.png", "editor_light_de.png", "editor_no_gps_en.png"),
+            listOf(
+                "editor_dark_de.png", "editor_dark_fr.png", "editor_large_font_de.png",
+                "editor_light_de.png", "editor_light_es.png", "editor_no_gps_en.png",
+                "editor_small_large_font_en.png", "editor_small_large_font_fr.png",
+            ),
             files,
         )
         val manifest = File(screenshotDir(), "manifest.txt")

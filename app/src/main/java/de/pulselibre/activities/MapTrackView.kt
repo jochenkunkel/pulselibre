@@ -30,11 +30,17 @@ import org.maplibre.geojson.Point
  * offline [TrackView] is shown instead.
  */
 @SuppressLint("ViewConstructor")
-class MapTrackView(context: Context, private val points: List<PositionPoint>, private val selection: TrackSelection? = null) : FrameLayout(context) {
+class MapTrackView(context: Context, private val points: List<PositionPoint>, selection: TrackSelection? = null) : FrameLayout(context) {
     private val palette = AppPalette.of(context)
     private val density = resources.displayMetrics.density
     private val map: MapView
     private var fallbackShown = false
+    private var fallbackTrack: TrackView? = null
+    private var currentSelection: TrackSelection? = selection
+    private var mapLibreMap: org.maplibre.android.maps.MapLibreMap? = null
+    private val smoothedSegments = TrackSpeeds.smoothed(points)
+    private val scale = TrackSpeeds.scale(smoothedSegments)
+    private val precisePoints = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
 
     init {
         MapLibre.getInstance(context.applicationContext)
@@ -46,7 +52,10 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, pr
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
             if (mapReleased) return@getMapAsync
-            m.setStyle(Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)) { style -> if (!mapReleased) addTrack(m, style) }
+            mapLibreMap = m
+            m.setStyle(Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)) { style ->
+                if (!mapReleased) applyTrack(m, style, moveCamera = true)
+            }
         }
         map.onStart(); map.onResume()
     }
@@ -63,47 +72,99 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, pr
         return false
     }
 
-    private fun addTrack(m: org.maplibre.android.maps.MapLibreMap, style: Style) {
-        val segments = TrackSpeeds.smoothed(points)
-        val scale = TrackSpeeds.scale(segments)
-        val pts = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
+    /** Live update from the editor selection/time handles without touching stored points (#1419 AP5). */
+    fun updateSelection(selection: TrackSelection?) {
+        if (released) return
+        currentSelection = selection
+        fallbackTrack?.updateSelection(selection)
+        if (fallbackShown) return
+        val m = mapLibreMap ?: return
+        val style = try { m.style } catch (_: Exception) { null } ?: return
+        try { applyTrack(m, style, moveCamera = false) } catch (_: Exception) { }
+    }
+
+    private fun applyTrack(m: org.maplibre.android.maps.MapLibreMap, style: Style, moveCamera: Boolean) {
+        val pts = precisePoints
         if (pts.size < 2) return
+        val selection = currentSelection
         fun p(x: PositionPoint) = Point.fromLngLat(x.longitude, x.latitude)
         val excludedColor = if (palette.dark) "#77738A" else "#9A96AA"
-        val lines = if (selection != null) {
-            TrackSpeeds.segments(points).map { s ->
-                val selected = (s.from.timeMs + s.to.timeMs) / 2 in selection.startMs..selection.endMs
-                val color = when {
-                    !selected -> excludedColor
-                    scale != null -> hex(TrackSpeeds.color(s.speedMps, scale))
-                    else -> hex(palette.accent)
-                }
-                Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to)))).apply { addStringProperty("color", color) }
-            }
-        } else if (scale != null) segments.map { s ->
-            Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to)))).apply { addStringProperty("color", hex(TrackSpeeds.color(s.speedMps, scale))) }
-        } else listOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { p(it) })).apply { addStringProperty("color", hex(palette.accent)) })
-        style.addSource(GeoJsonSource("pl-track", FeatureCollection.fromFeatures(lines)))
-        style.addLayer(LineLayer("pl-track-line", "pl-track").withProperties(
-            PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(5f),
-            PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
-        fun marker(id: String, at: PositionPoint, fill: String, ring: String) {
-            style.addSource(GeoJsonSource("pl-$id", Feature.fromGeometry(p(at))))
-            style.addLayer(CircleLayer("pl-$id-dot", "pl-$id").withProperties(
-                PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(fill),
-                PropertyFactory.circleStrokeColor(ring), PropertyFactory.circleStrokeWidth(3f)))
-        }
-        val selectedPts = if (selection != null) pts.filter { it.timeMs in selection.startMs..selection.endMs } else pts
+        val selectedLines = ArrayList<Feature>()
+        val excludedLines = ArrayList<Feature>()
         if (selection != null) {
-            selectedPts.firstOrNull()?.let { marker("start", it, "#2EBD59", "#FFFFFF") }
-            selectedPts.lastOrNull()?.let { marker("finish", it, "#7C3AED", "#FFFFFF") }
+            TrackSpeeds.segments(points).forEach { s ->
+                val selected = (s.from.timeMs + s.to.timeMs) / 2 in selection.startMs..selection.endMs
+                val feature = Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to))))
+                if (selected) {
+                    val color = if (scale != null) hex(TrackSpeeds.color(s.speedMps, scale)) else hex(palette.accent)
+                    selectedLines += feature.apply { addStringProperty("color", color) }
+                } else {
+                    excludedLines += feature.apply { addStringProperty("color", excludedColor) }
+                }
+            }
+        } else if (scale != null) {
+            smoothedSegments.forEach { s ->
+                selectedLines += Feature.fromGeometry(LineString.fromLngLats(listOf(p(s.from), p(s.to))))
+                    .apply { addStringProperty("color", hex(TrackSpeeds.color(s.speedMps, scale))) }
+            }
         } else {
-            marker("finish", pts.last(), "#111111", "#FFFFFF")
-            marker("start", pts.first(), "#2EBD59", "#FFFFFF")
+            selectedLines += Feature.fromGeometry(LineString.fromLngLats(pts.map { p(it) }))
+                .apply { addStringProperty("color", hex(palette.accent)) }
         }
-        val boundsPts = if (pts.isNotEmpty()) pts else points
-        val bounds = LatLngBounds.Builder().includes(boundsPts.map { LatLng(it.latitude, it.longitude) }).build()
-        m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
+
+        val selectedPts = if (selection != null) pts.filter { it.timeMs in selection.startMs..selection.endMs } else pts
+        val startPoint = if (selection != null) selectedPts.firstOrNull() ?: pts.first() else pts.first()
+        val endPoint = if (selection != null) selectedPts.lastOrNull() ?: pts.last() else pts.last()
+        val lineSource = style.getSourceAs<GeoJsonSource>("pl-track")
+        if (lineSource == null) {
+            // Excluded segments keep the offline TrackView convention: grey and dashed, below the selected line.
+            style.addSource(GeoJsonSource("pl-excluded", FeatureCollection.fromFeatures(excludedLines)))
+            style.addLayer(LineLayer("pl-excluded-line", "pl-excluded").withProperties(
+                PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(3f),
+                PropertyFactory.lineDashArray(floatArrayOf(2.5f, 2f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
+            style.addSource(GeoJsonSource("pl-track", FeatureCollection.fromFeatures(selectedLines)))
+            style.addLayer(LineLayer("pl-track-line", "pl-track").withProperties(
+                PropertyFactory.lineColor(Expression.get("color")), PropertyFactory.lineWidth(5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)))
+            style.addSource(GeoJsonSource("pl-start", FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(p(startPoint)).apply { addStringProperty("color", "#2EBD59") }))))
+            style.addLayer(CircleLayer("pl-start-dot", "pl-start").withProperties(
+                PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(Expression.get("color")),
+                PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(3f)))
+            val finishColor = if (selection != null) "#7C3AED" else "#111111"
+            style.addSource(GeoJsonSource("pl-finish", FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(p(endPoint)).apply { addStringProperty("color", finishColor) }))))
+            style.addLayer(CircleLayer("pl-finish-dot", "pl-finish").withProperties(
+                PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(Expression.get("color")),
+                PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(3f)))
+            val selectedFeature = selectedFeature(selection, pts)
+            style.addSource(GeoJsonSource("pl-selected", FeatureCollection.fromFeatures(selectedFeature)))
+            style.addLayer(CircleLayer("pl-selected-dot", "pl-selected").withProperties(
+                PropertyFactory.circleRadius(6f), PropertyFactory.circleColor(hex(palette.ink)),
+                PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2f)))
+        } else {
+            lineSource.setGeoJson(FeatureCollection.fromFeatures(selectedLines))
+            style.getSourceAs<GeoJsonSource>("pl-excluded")?.setGeoJson(FeatureCollection.fromFeatures(excludedLines))
+            style.getSourceAs<GeoJsonSource>("pl-start")?.setGeoJson(FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(p(startPoint)).apply { addStringProperty("color", "#2EBD59") })))
+            val finishColor = if (selection != null) "#7C3AED" else "#111111"
+            style.getSourceAs<GeoJsonSource>("pl-finish")?.setGeoJson(FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(p(endPoint)).apply { addStringProperty("color", finishColor) })))
+            style.getSourceAs<GeoJsonSource>("pl-selected")?.setGeoJson(FeatureCollection.fromFeatures(selectedFeature(selection, pts)))
+        }
+        if (moveCamera) {
+            val boundsPts = if (pts.isNotEmpty()) pts else points
+            val bounds = LatLngBounds.Builder().includes(boundsPts.map { LatLng(it.latitude, it.longitude) }).build()
+            m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
+        }
+    }
+
+    private fun selectedFeature(selection: TrackSelection?, pts: List<PositionPoint>): List<Feature> {
+        val selected = selection?.selectedTimeMs ?: return emptyList()
+        val nearest = pts.minByOrNull { kotlin.math.abs(it.timeMs - selected) } ?: return emptyList()
+        if (kotlin.math.abs(nearest.timeMs - selected) > 15_000L) return emptyList()
+        return listOf(Feature.fromGeometry(Point.fromLngLat(nearest.longitude, nearest.latitude)))
     }
 
     private var released = false
@@ -113,7 +174,9 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, pr
         fallbackShown = true
         releaseMap() // #803/4: a failed map is shut down like a closed one
         removeAllViews()
-        addView(TrackView(context, points, selection), LayoutParams(-1, -1))
+        val track = TrackView(context, points, currentSelection)
+        fallbackTrack = track
+        addView(track, LayoutParams(-1, -1))
     }
 
     /** Stops rendering and network use when the entry is closed or the list is rebuilt. */

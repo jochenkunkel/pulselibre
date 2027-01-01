@@ -2,7 +2,6 @@ package de.pulselibre.activities
 
 import android.content.Context
 import de.pulselibre.CirqaDatabase
-import de.pulselibre.UnifiedMeasurements
 import de.pulselibre.positiontracking.PositionPoint
 import java.util.TreeMap
 
@@ -80,22 +79,58 @@ internal object ActivityEditDataLoader {
         windowEndMs: Long,
         add: (String, Long, Double, Boolean) -> Unit,
     ) {
+        if (!context.getDatabasePath(CirqaDatabase.DATABASE_NAME).isFile) return
         try {
             CirqaDatabase(context).use { helper ->
-                helper.ensureHistoricalStoreCopied()
-                val db = helper.writableDatabase
-                UnifiedMeasurements(db).refreshForRead()
+                // Read the active FIT generations directly instead of refreshing/mutating the derived
+                // unified_measurements table from this read path. Opening the editor must not create migration
+                // generations or change the activity-archive source signature as a side effect.
+                val db = helper.readableDatabase
                 val placeholders = DB_METRICS.joinToString(",") { "?" }
                 val args = (listOf(deviceId) + DB_METRICS + listOf(windowStartMs.toString(), windowEndMs.toString())).toTypedArray()
-                db.rawQuery(
-                    """SELECT metric, measured_at_ms, value FROM unified_measurements
-                       WHERE origin = 'band' AND display_duplicate = 0 AND device_id = ?
-                         AND metric IN ($placeholders)
-                         AND measured_at_ms >= ? AND measured_at_ms <= ?
-                       ORDER BY measured_at_ms, metric""",
-                    args,
-                ).use { c ->
-                    while (c.moveToNext()) add(c.getString(0), c.getLong(1), c.getDouble(2), false)
+                var added = 0
+                try {
+                    db.rawQuery(
+                        """SELECT g.metric, g.measured_at_ms, g.value
+                           FROM fit_generation_observations g
+                           JOIN fit_active_generations a ON a.generation_id = g.generation_id
+                           WHERE g.device_id = ? AND g.metric IN ($placeholders)
+                             AND g.measured_at_ms >= ? AND g.measured_at_ms <= ?
+                             AND (g.timestamp_origin = 'UNKNOWN' OR NOT EXISTS (
+                                 SELECT 1 FROM fit_generation_observations g2
+                                 JOIN fit_active_generations a2 ON a2.generation_id = g2.generation_id
+                                 WHERE g2.measured_at_ms = g.measured_at_ms AND g2.metric = g.metric
+                                   AND g2.device_id = g.device_id AND g2.unit = g.unit AND g2.value = g.value
+                                   AND g2.timestamp_origin <> 'UNKNOWN' AND a2.source_sha256 < a.source_sha256))
+                           ORDER BY g.measured_at_ms, g.metric, g.sample_id""",
+                        args,
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            add(c.getString(0), c.getLong(1), c.getDouble(2), false)
+                            added++
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Older/restored stores may not have the generation tables; try the derived table read-only.
+                }
+                if (added == 0) {
+                    // Fallback for a restored/legacy store with a prebuilt derived projection only; read-only.
+                    val hasUnified = db.rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null,
+                    ).use { it.moveToFirst() }
+                    if (hasUnified) {
+                        val unifiedArgs = (listOf(deviceId) + DB_METRICS + listOf(windowStartMs.toString(), windowEndMs.toString())).toTypedArray()
+                        db.rawQuery(
+                            """SELECT metric, measured_at_ms, value FROM unified_measurements
+                               WHERE origin = 'band' AND display_duplicate = 0 AND device_id = ?
+                                 AND metric IN ($placeholders)
+                                 AND measured_at_ms >= ? AND measured_at_ms <= ?
+                               ORDER BY measured_at_ms, metric""",
+                            unifiedArgs,
+                        ).use { c ->
+                            while (c.moveToNext()) add(c.getString(0), c.getLong(1), c.getDouble(2), false)
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
