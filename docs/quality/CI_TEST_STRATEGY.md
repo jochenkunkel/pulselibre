@@ -16,7 +16,7 @@ Beide Umgebungen führen dieselben Phasen aus (`tools/ci/run-ci.sh`), gesteuert
 
 ## Full verification
 
-Triggered by the nightly schedule (02:17 UTC), and manually through Actions > Android CI > Run workflow with **Testumfang = FULL**. Risk-based FULL is required before merging destructive migrations, backup/restore changes or new BLE transport semantics.
+Triggered by the nightly schedule (02:17 UTC), and manually through Actions > Android CI > Run workflow with **Testumfang = FULL**. For high-risk changes (including migrations, backup/restore or BLE transport), run the tests needed to meet the specific acceptance criteria. FULL is not a blanket merge prerequisite; see the current [QUICK/FULL/RELEASE policy](../ci/FAST_FULL_POLICY.md). Separate safety and owner approval gates still apply.
 
 - All JVM unit tests and APK builds (debug + R8 release).
 - Android lint and instrumentation APK build.

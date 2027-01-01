@@ -392,10 +392,9 @@ The following are general operating and security rules:
    - Force Push verhindern
    - Branch-Löschung verhindern
    - Statusprüfung „Build, Unit-Tests, Lint, APK …“ erforderlich
-   - keine Pflicht-Reviews, solange parallele Agenten ohne Review mergen
-   - „Require branches to be up to date“ aus lassen (verhindert Blockaden)
-6. **Codex/OpenCode:** Zugriff erfolgt über persönliche Tokens/SSH-Keys, nicht
-   über den Runner. Nach dem Wechsel `gh auth status` und SSH-Remote prüfen.
+   - Review- und Merge-Zuständigkeit gemäß aktueller AGENTS.md-Regel und tatsächlich konfigurierter Branch-Protection beachten
+   - Bei aktivem „Require branches to be up to date“ main regulär integrieren und Pflichtchecks erneut prüfen; keine Schutzregel zur Beschleunigung deaktivieren
+6. **Codex/OpenCode:** Repository-Zugriff über für die jeweilige Instanz autorisierte Tokens/SSH-Keys, nicht über den Runner. Keine privaten Schlüssel oder Tokens zwischen Instanzen kopieren; Zugriff und aktuelle Zuständigkeit nach Wechsel prüfen.
 
 ## 11. Troubleshooting
 

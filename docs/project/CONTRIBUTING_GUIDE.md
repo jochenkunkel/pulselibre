@@ -3,7 +3,7 @@
 ## Einstieg
 
 1. [Arbeitsregeln](../../AGENTS.md) und [Projektstart](CHAT_START_HERE.md) lesen.
-2. Vor Änderungen Arbeitsbaum, Branch und aktuellen Remote-Stand prüfen.
+2. Vor Änderungen Arbeitsbaum, Branch, aktuellen Remote-Stand und Zuständigkeit gemäß dem verlinkten privaten Regelwerk prüfen. Bei parallelen Änderungen getrennte Worktrees/Branches verwenden.
 3. Den betroffenen Quellcode und dessen Tests lesen; kleine, klar abgegrenzte
    Änderungen bevorzugen.
 4. Gezielt testen und einen nachvollziehbaren Pull Request eröffnen.
