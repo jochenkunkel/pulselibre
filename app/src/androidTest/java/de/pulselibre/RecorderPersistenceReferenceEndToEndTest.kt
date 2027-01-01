@@ -1,11 +1,16 @@
 package de.pulselibre
 
+import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseLockedException
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.wearable.cirqa.protocol.GarminRealtime
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -21,6 +26,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 
 /**
  * AP17.9 end-to-end tests over the real recorder queue, CirqaLocalLog, CirqaDatabaseEventLineStore/CirqaDatabase
@@ -122,6 +128,278 @@ class RecorderPersistenceReferenceEndToEndTest {
                 rows.getInt(0)
             }
         }
+
+    private class ServiceReadingLink(private val readings: List<Int>) : RecorderLink {
+        override var onReading: ((Int, GarminRealtime.Reading) -> Unit)? = null
+        val started = CountDownLatch(1)
+        var continuous = false
+        var watch = false
+        var visibleRealtime = false
+
+        override fun startContinuousAllMetrics(result: (String) -> Unit) {
+            continuous = true
+            result("ML-Test: Verbinde")
+            started.countDown()
+            readings.forEach { bpm -> onReading?.invoke(6, GarminRealtime.Reading.HeartRate(bpm, null)) }
+        }
+
+        override fun startActivityWatcher(result: (String) -> Unit) {
+            watch = true
+            result("ML-Test: Verbinde")
+            started.countDown()
+        }
+
+        override fun startVisibleRealtime(result: (String) -> Unit) {
+            visibleRealtime = true
+            result("ML-Test: Verbinde")
+            started.countDown()
+        }
+
+        override fun close() = Unit
+    }
+
+    private fun recorderPrefs(context: Context) =
+        context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+
+    private fun resetServiceFixture(context: Context) {
+        val prefs = recorderPrefs(context)
+        CirqaContinuousRecordingService.linkFactory = null
+        CirqaContinuousRecordingService.writerQueueFactory = null
+        CirqaContinuousRecordingService.logFactory = null
+        CirqaContinuousRecordingService.recorderLineStoreObserverForTest = null
+        CirqaContinuousRecordingService.recorderStoreFactoryForTest = null
+        CirqaContinuousRecordingService.storageFaultPostedForTest = null
+        CirqaContinuousRecordingService.startRejectedForTest = null
+        context.stopService(Intent(context, CirqaContinuousRecordingService::class.java))
+        await(4_000L) { !AutoStartRecording.isServiceAlive(context) }
+        RecorderStorageRecoveryGate.resetProcessStateForTest()
+        RecorderStorageRecoveryGate.beginSession(prefs, clearRecoveryGate = true)
+        RecorderStorageRecoveryGate.completeCleanClose(prefs)
+        prefs.edit().clear().commit()
+        context.getSharedPreferences(RecorderLiveQueueDiagnosticsStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        CirqaDatabase(context).use { it.writableDatabase.execSQL("DELETE FROM events") }
+    }
+
+    private fun stopRecorderService(context: Context) {
+        context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+            .setAction(CirqaContinuousRecordingService.ACTION_STOP))
+        assertTrue("recorder stop must drain and release lease", await(8_000L) {
+            !recorderPrefs(context).getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                RestoreQuiescenceGate.awaitWritersIdle(50L)
+        })
+    }
+
+    private fun grantRecorderPermissions() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.POST_NOTIFICATIONS).forEach {
+            try { automation.grantRuntimePermission(
+                ApplicationProvider.getApplicationContext<Context>().packageName, it,
+            ) } catch (_: Exception) { }
+        }
+    }
+
+    @Test fun serviceLifecycleWiresRegularTaskReferencesThroughConfirmationGenerationDrainAndLoss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = recorderPrefs(context)
+        grantRecorderPermissions()
+        RecorderPersistenceReferenceTracker.resetForTest()
+        resetServiceFixture(context)
+        val link = ServiceReadingLink(listOf(77))
+        CirqaContinuousRecordingService.linkFactory = { link }
+        try {
+            RecorderPersistenceReferenceTracker.enable()
+            ContextCompat.startForegroundService(context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START))
+            assertTrue("service starts synthetic reading link", link.started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("regular recorder reading task becomes CONFIRMED",
+                await(6_000L) { RecorderPersistenceReferenceTracker.views().any {
+                    it.kindLabel == "reading" && it.state == RecorderPersistenceReferenceState.CONFIRMED &&
+                        it.hasValidReference
+                } })
+            val readingView = RecorderPersistenceReferenceTracker.views().first {
+                it.kindLabel == "reading" && it.state == RecorderPersistenceReferenceState.CONFIRMED
+            }
+            assertTrue(readingView.hasValidReference)
+            assertEquals("confirmed", readingView.reasonCode)
+            val found = DiagnosticsCollector.lookupRecorderPersistenceReference(context, readingView.referenceId)
+            assertEquals(EventPersistenceStatus.FOUND, found.status)
+            assertEquals(RecorderPersistenceReferenceState.CONFIRMED,
+                RecorderPersistenceReferenceTracker.views().first { it.referenceId == readingView.referenceId }.state)
+            val readingRows = CirqaDatabase(context).use { db ->
+                db.writableDatabase.rawQuery(
+                    "SELECT COUNT(*) FROM events WHERE kind = 'reading' AND payload_json LIKE ?",
+                    arrayOf("%\"bpm\":77%"),
+                ).use { rows -> assertTrue(rows.moveToFirst()); rows.getInt(0) }
+            }
+            assertEquals("service wiring persists exactly one regular reading row", 1, readingRows)
+            // Event references (session_start, attempt_start, ...) follow the same confirmation/FOUND contract.
+            val eventRefs = RecorderPersistenceReferenceTracker.views().filter {
+                it.kindLabel == "event" && it.state == RecorderPersistenceReferenceState.CONFIRMED
+            }
+            assertTrue("service create/write tasks also create confirmed references", eventRefs.isNotEmpty())
+            eventRefs.take(2).forEach { view ->
+                assertTrue(view.hasValidReference)
+                assertEquals(EventPersistenceStatus.FOUND,
+                    DiagnosticsCollector.lookupRecorderPersistenceReference(context, view.referenceId).status)
+            }
+            val resolvedKey = requireNotNull(
+                RecorderPersistenceReferenceTracker.resolveReference(readingView.referenceId).lineSha256,
+            )
+            assertFalse("UI-safe view never contains internal hash",
+                readingView.toString().contains(resolvedKey))
+            assertFalse("lookup format never contains internal hash",
+                EventPersistenceDiagnosticsFormat.text(found).contains(resolvedKey))
+
+            // Generation change (FULL -> ACTIVITY_WATCH): confirmed old reference stays bound to its own row.
+            val firstGeneration = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            context.startService(Intent(context, CirqaContinuousRecordingService::class.java)
+                .setAction(CirqaContinuousRecordingService.ACTION_ACTIVITY_WATCH))
+            assertTrue("mode change creates new generation", await(6_000L) {
+                prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, false) &&
+                    prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null) != firstGeneration
+            })
+            val afterSwitch = RecorderPersistenceReferenceTracker.views()
+                .first { it.referenceId == readingView.referenceId }
+            assertEquals(RecorderPersistenceReferenceState.CONFIRMED, afterSwitch.state)
+            assertTrue(afterSwitch.hasValidReference)
+            assertEquals(EventPersistenceStatus.FOUND,
+                DiagnosticsCollector.lookupRecorderPersistenceReference(context, readingView.referenceId).status)
+
+            // STOP/drain completes accepted tasks and leaves no unresolved pending references.
+            stopRecorderService(context)
+            val afterStop = RecorderPersistenceReferenceTracker.views()
+            assertTrue("all references terminal after stop/drain", afterStop.none {
+                it.state == RecorderPersistenceReferenceState.SELECTED ||
+                    it.state == RecorderPersistenceReferenceState.ADMITTED ||
+                    it.state == RecorderPersistenceReferenceState.WRITING
+            })
+            assertEquals(RecorderPersistenceReferenceState.CONFIRMED,
+                afterStop.first { it.referenceId == readingView.referenceId }.state)
+            assertEquals(EventPersistenceStatus.FOUND,
+                DiagnosticsCollector.lookupRecorderPersistenceReference(context, readingView.referenceId).status)
+
+            // Volatile process/reference loss is modeled by the tracker's disable/enable reset (no real process kill).
+            RecorderPersistenceReferenceTracker.disable()
+            val disabledLookup = DiagnosticsCollector.lookupRecorderPersistenceReference(context, readingView.referenceId)
+            assertEquals(EventPersistenceStatus.UNKNOWN, disabledLookup.status)
+            assertEquals("diagnostics_disabled", disabledLookup.reasonCode)
+            RecorderPersistenceReferenceTracker.enable()
+            val lostLookup = DiagnosticsCollector.lookupRecorderPersistenceReference(context, readingView.referenceId)
+            assertEquals(EventPersistenceStatus.UNKNOWN, lostLookup.status)
+            assertEquals("reference_missing", lostLookup.reasonCode)
+            assertTrue(RecorderPersistenceReferenceTracker.views().isEmpty())
+            assertFalse(DiagnosticsFormat.exportPackage(
+                DiagnosticsCollector.collect(context, databaseReadTimeoutMs = 1_500L), "01.01.2027 12:00",
+            ).contains(resolvedKey))
+        } finally {
+            CirqaContinuousRecordingService.linkFactory = null
+            RecorderPersistenceReferenceTracker.resetForTest()
+            stopRecorderService(context)
+            resetServiceFixture(context)
+        }
+    }
+
+    private fun assertServiceReferenceFailure(run: (Context) -> Unit) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        grantRecorderPermissions()
+        RecorderPersistenceReferenceTracker.resetForTest()
+        resetServiceFixture(context)
+        try {
+            run(context)
+        } finally {
+            CirqaContinuousRecordingService.linkFactory = null
+            CirqaContinuousRecordingService.logFactory = null
+            RecorderPersistenceReferenceTracker.resetForTest()
+            context.stopService(Intent(context, CirqaContinuousRecordingService::class.java))
+            await(4_000L) { !AutoStartRecording.isServiceAlive(context) }
+            resetServiceFixture(context)
+        }
+    }
+
+    @Test fun serviceInsertFailureAndDuplicateCreateNoValidReferenceAndTriggerExpectedSafetyStop() {
+        // (a) Insert failure: only reading writes return false, all other control writes succeed.
+        assertServiceReferenceFailure({ context ->
+            RecorderPersistenceReferenceTracker.enable()
+            val link = ServiceReadingLink(listOf(89))
+            CirqaContinuousRecordingService.linkFactory = { link }
+            CirqaContinuousRecordingService.logFactory = {
+                CirqaLocalLog(CirqaEventLineStore { line ->
+                    JSONObject(line).optString("type") != "reading"
+                })
+            }
+            ContextCompat.startForegroundService(context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START))
+            assertTrue(link.started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("failed reading reference is FAILED", await(6_000L) {
+                RecorderPersistenceReferenceTracker.views().any {
+                    it.kindLabel == "reading" && it.state == RecorderPersistenceReferenceState.FAILED &&
+                        !it.hasValidReference
+                }
+            })
+            val failed = RecorderPersistenceReferenceTracker.views().first { it.kindLabel == "reading" }
+            assertEquals(RecorderPersistenceReferenceState.FAILED, failed.state)
+            assertEquals("store_returned_false", failed.reasonCode)
+            assertFalse(failed.hasValidReference)
+            assertEquals(EventPersistenceStatus.UNKNOWN,
+                DiagnosticsCollector.lookupRecorderPersistenceReference(context, failed.referenceId).status)
+            val prefs = recorderPrefs(context)
+            assertTrue("failed reading write triggers expected safety stop", await(6_000L) {
+                !prefs.getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                    RecorderStorageRecoveryGate.isRequired(prefs)
+            })
+            assertTrue("failed reference never becomes a persisted reading row",
+                CirqaDatabase(context).use { it.readingLines().isEmpty() })
+        })
+
+        // (b) Exact duplicate line with unchanged BOOLEAN semantics: first CONFIRMED/FOUND, duplicate FAILED/UNKNOWN.
+        assertServiceReferenceFailure({ context ->
+            RecorderPersistenceReferenceTracker.enable()
+            val fixedReading = """{"schema":1,"type":"reading","received_at_utc":"2027-01-01T12:00:00Z","service":6,"bpm":88}"""
+            val link = ServiceReadingLink(listOf(88, 88))
+            CirqaContinuousRecordingService.linkFactory = { link }
+            CirqaContinuousRecordingService.logFactory = {
+                CirqaLocalLog(
+                    CirqaEventLineStore { line -> CirqaDatabase(context).use { db -> db.insertLine(line) } },
+                    lineBuilder = { type, fields ->
+                        if (type == "reading") fixedReading else {
+                            val item = JSONObject()
+                                .put("schema", 1)
+                                .put("received_at_utc", java.time.Instant.now().toString())
+                                .put("type", type)
+                            for ((key, value) in fields) item.put(key, value ?: JSONObject.NULL)
+                            item.toString()
+                        }
+                    },
+                )
+            }
+            ContextCompat.startForegroundService(context,
+                Intent(context, CirqaContinuousRecordingService::class.java)
+                    .setAction(CirqaContinuousRecordingService.ACTION_START))
+            assertTrue(link.started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("one reading confirmed and duplicate failed", await(6_000L) {
+                val readings = RecorderPersistenceReferenceTracker.views().filter { it.kindLabel == "reading" }
+                readings.any { it.state == RecorderPersistenceReferenceState.CONFIRMED && it.hasValidReference } &&
+                    readings.any { it.state == RecorderPersistenceReferenceState.FAILED && !it.hasValidReference }
+            })
+            val readings = RecorderPersistenceReferenceTracker.views().filter { it.kindLabel == "reading" }
+            val confirmed = readings.first { it.state == RecorderPersistenceReferenceState.CONFIRMED }
+            val duplicate = readings.first { it.state == RecorderPersistenceReferenceState.FAILED }
+            assertEquals("confirmed", confirmed.reasonCode)
+            assertEquals("store_returned_false", duplicate.reasonCode)
+            assertEquals(EventPersistenceStatus.FOUND,
+                DiagnosticsCollector.lookupRecorderPersistenceReference(context, confirmed.referenceId).status)
+            assertEquals(EventPersistenceStatus.UNKNOWN,
+                DiagnosticsCollector.lookupRecorderPersistenceReference(context, duplicate.referenceId).status)
+            assertEquals("duplicate leaves exactly one SQLite row", 1,
+                CirqaDatabase(context).use { db -> db.readingLines().size })
+            assertTrue("duplicate failure triggers expected safety stop",
+                await(6_000L) { !recorderPrefs(context).getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) })
+        })
+    }
 
     @Test fun successfulRecorderTaskGetsValidReferenceOnlyAfterCompletionAndLookupFindsExactRow() {
         val context = isolatedContext("success")
