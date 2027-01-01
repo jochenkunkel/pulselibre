@@ -215,15 +215,15 @@ class UnifiedRefreshWriteGateInstrumentedTest {
                            SELECT sample_id FROM fit_observation_provenance WHERE source_sha256 = ?
                        ) OR sample_id IN (
                            SELECT sample_id FROM fit_generation_observations WHERE generation_id = ?
-                       ))""" to arrayOf<Any?>("0", "1", sha('a'), sha('b'))),
+                       ))""" to arrayOf("0", "1", sha('a'), sha('b'))),
             "oldDeleteProjection" to ("""DELETE FROM unified_measurements
                 WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ?
                   AND sample_id IN (
                       SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
-                  )""" to arrayOf<Any?>("0", "1", sha('a'))),
+                  )""" to arrayOf("0", "1", sha('a'))),
             "oldUpdateDuplicateFlags" to ("""UPDATE unified_measurements AS u SET display_duplicate = 0
                 WHERE u.origin = 'band' AND u.measured_at_ms >= ? AND u.measured_at_ms <= ?"""
-                to arrayOf<Any?>("0", "1")),
+                to arrayOf("0", "1")),
             "updateTimeIndex" to ("""UPDATE unified_measurements AS u INDEXED BY unified_measurements_by_time
                 SET display_duplicate = CASE WHEN EXISTS (
                     SELECT 1 FROM fit_observation_provenance provenance
