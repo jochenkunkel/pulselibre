@@ -24,7 +24,8 @@ import kotlin.math.roundToLong
 class ActivityEditorTimelineView(context: Context) : View(context) {
     private val palette = AppPalette.of(context)
     private val density = resources.displayMetrics.density
-    private val scaled = density * resources.configuration.fontScale
+    private val fontScale = resources.configuration.fontScale
+    private val scaled = density * fontScale
     private val zone: ZoneId = ZoneId.systemDefault()
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 10f * scaled; color = palette.muted
@@ -78,8 +79,10 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
 
     private val left: Float get() = 68f * density
     private val right: Float get() = width - 10f * density
-    private val top: Float get() = 30f * density
-    private val bottom: Float get() = height - 26f * density
+    private val top: Float get() = maxOf(30f * density, 12f * scaled + 8f * density)
+    private val bottomMargin: Float get() = maxOf(26f * density, 12f * scaled + 10f * density)
+    private val bottom: Float get() = height - bottomMargin
+    private val rowUnit: Float get() = 58f * density * maxOf(1f, fontScale)
 
     init {
         isFocusable = true
@@ -168,7 +171,10 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val rows = if (dataset == null) 0 else visibleMetrics.size.coerceAtLeast(1)
-        val h = ((92 + rows * 58).coerceAtLeast(140) * density).toInt()
+        // Keep the original density geometry at fontScale 1; large-font users need taller rows so chart titles and
+        // min/max labels do not collide when the scaled text is drawn.
+        val overhead = maxOf(30f * density, 12f * scaled + 8f * density) + bottomMargin + 36f * density
+        val h = (overhead + rows * rowUnit).coerceAtLeast(140f * density).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -224,7 +230,12 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
         canvas.drawLine(left, top, right, top, gridPaint)
         val span = viewEndMs - viewStartMs
         if (span <= 0) return
-        val steps = if (resources.configuration.fontScale > 1.12f || (right - left) < 220f * density) 2 else 4
+        val plotWidth = right - left
+        val steps = when {
+            fontScale > 1.5f && plotWidth < 260f * density -> 1
+            fontScale > 1.12f || plotWidth < 220f * density -> 2
+            else -> 4
+        }
         val longSpan = span > 12 * 3600_000L
         for (i in 0..steps) {
             val t = viewStartMs + span * i / steps
@@ -238,8 +249,9 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
     }
 
     private fun drawMetricRow(canvas: Canvas, metric: ActivityChartMetric, index: Int, rowHeight: Float, plotW: Float) {
-        val rowTop = top + index * rowHeight + 6 * density
-        val rowBottom = top + (index + 1) * rowHeight - 4 * density
+        val rowTop = top + index * rowHeight + 6 * scaled
+        val rowBottom = top + (index + 1) * rowHeight - 4 * scaled
+        val plotInset = if (fontScale > 1.12f) 26f * scaled else 14f * density
         val all = metric.runs.flatMap { it.samples }
         val min = all.minOfOrNull { it.value } ?: return
         val max = all.maxOfOrNull { it.value } ?: return
@@ -247,13 +259,14 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
         canvas.drawLine(left, rowTop, right, rowTop, gridPaint)
         labelPaint.textAlign = Paint.Align.LEFT
         labelPaint.color = metricColors[index % metricColors.size]
-        canvas.drawText(metricLabel(metric.key), left + 4 * density, rowTop + 11 * density, labelPaint)
+        canvas.drawText(metricLabel(metric.key), left + 4 * density, rowTop + 11 * scaled, labelPaint)
         labelPaint.color = palette.muted
         axisPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(formatMetric(min, metric.unit), left - 4 * density, rowTop + 11 * density, axisPaint)
-        canvas.drawText(formatMetric(max, metric.unit), left - 4 * density, rowTop + 23 * density, axisPaint)
+        canvas.drawText(formatMetric(min, metric.unit), left - 4 * density, rowTop + 11 * scaled, axisPaint)
+        canvas.drawText(formatMetric(max, metric.unit), left - 4 * density, rowTop + 23 * scaled, axisPaint)
         axisPaint.textAlign = Paint.Align.LEFT
-        fun y(value: Double): Float = (rowBottom - ((value - min) / range).toFloat() * (rowBottom - rowTop - 16 * density)).coerceIn(rowTop + 14 * density, rowBottom)
+        fun y(value: Double): Float = (rowBottom - ((value - min) / range).toFloat() * (rowBottom - rowTop - plotInset - 2f * density))
+            .coerceIn(rowTop + plotInset, rowBottom)
         linePaint.color = metricColors[index % metricColors.size]
         for (run in metric.runs) {
             val samples = run.samples
@@ -293,12 +306,13 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
     private fun drawTimeLegend(canvas: Canvas, sx: Float, ex: Float) {
         labelPaint.color = startColor
         labelPaint.textAlign = Paint.Align.LEFT
+        val legendBaseline = bottom + if (fontScale > 1.12f) 12f * scaled else 16f * density
         canvas.drawText(context.getString(de.pulselibre.R.string.act_edit_start) + " " + timeFormat.format(Instant.ofEpochMilli(selectionStartMs)),
-            left, bottom + 16 * density, labelPaint)
+            left, legendBaseline, labelPaint)
         labelPaint.color = endColor
         labelPaint.textAlign = Paint.Align.RIGHT
         val endText = context.getString(de.pulselibre.R.string.act_edit_end) + " " + timeFormat.format(Instant.ofEpochMilli(selectionEndMs))
-        canvas.drawText(endText, right, bottom + 16 * density, labelPaint)
+        canvas.drawText(endText, right, legendBaseline, labelPaint)
         labelPaint.textAlign = Paint.Align.LEFT
     }
 
