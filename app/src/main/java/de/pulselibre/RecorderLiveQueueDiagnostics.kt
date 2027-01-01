@@ -24,9 +24,13 @@ internal data class RecorderGenerationQueueSample(
     val sampledAtElapsedMs: Long? = null,
     /** Opaque process instance token; a sample from another process is historical, never current. */
     val processInstanceId: String? = null,
+    /** Fixed terminal reason; null on legacy payloads or non-terminal samples. */
+    val terminalReason: RecorderTerminalReason? = null,
 ) {
     enum class State { ACTIVE, COMPLETED, ENDED_WITH_ERROR, UNCONFIRMED }
 }
+
+internal enum class RecorderTerminalReason { CLEAN_STOP, ERROR_STOP, SERVICE_DESTROYED }
 
 internal enum class RecorderCurrentUnavailableReason {
     SERVICE_NOT_ALIVE,
@@ -304,6 +308,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
             generation, snapshot, storePhases,
             if (clean) RecorderGenerationQueueSample.State.COMPLETED else RecorderGenerationQueueSample.State.ENDED_WITH_ERROR,
             started, nowMs, nowElapsedMs, processInstanceId,
+            if (clean) RecorderTerminalReason.CLEAN_STOP else RecorderTerminalReason.ERROR_STOP,
         )
         val editor = prefs.edit()
         if (current != null && (current.generationFingerprint == fp ||
@@ -313,6 +318,53 @@ internal object RecorderLiveQueueDiagnosticsStore {
         editor.putString(KEY_LAST_ENDED, encode(ended))
         if (clean) editor.putString(KEY_LAST_COMPLETED, encode(ended))
         // The final post-drain snapshot is authoritative for queue totals, even if an earlier sample was lost.
+        editor.apply()
+    }
+
+    /**
+     * Best-effort terminal marker when the Android service is destroyed before a drained finish could be
+     * published. Never claims a clean close and never overwrites a different active/newer generation; a later
+     * real finish for the same generation remains authoritative. Diagnostic-only; no recorder semantics.
+     */
+    fun markServiceDestroyed(
+        context: Context,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot?,
+        generationStartedAtElapsedMs: Long = SystemClock.elapsedRealtime(),
+    ) = markServiceDestroyed(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases,
+        generationStartedAtElapsedMs,
+    )
+
+    internal fun markServiceDestroyed(
+        prefs: SharedPreferences,
+        generation: String,
+        snapshot: BoundedLiveWriteQueue.Snapshot,
+        storePhases: RecorderWritePhaseSnapshot? = null,
+        generationStartedAtElapsedMs: Long = SystemClock.elapsedRealtime(),
+        nowMs: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long = generationStartedAtElapsedMs,
+        processInstanceId: String = defaultProcessInstanceId,
+    ) = synchronized(lock) {
+        val fp = fingerprint(generation)
+        val current = decode(prefs.getString(KEY_CURRENT, null))
+        if (current != null) {
+            if (current.generationFingerprint != fp) return@synchronized
+            if (current.state != RecorderGenerationQueueSample.State.ACTIVE) return@synchronized
+        } else {
+            val ended = decode(prefs.getString(KEY_LAST_ENDED, null))
+            val completed = decode(prefs.getString(KEY_LAST_COMPLETED, null))
+            if (ended?.generationFingerprint == fp || completed?.generationFingerprint == fp) return@synchronized
+        }
+        val started = current?.startedAtElapsedMs ?: generationStartedAtElapsedMs
+        val marked = sample(
+            generation, snapshot, storePhases, RecorderGenerationQueueSample.State.UNCONFIRMED,
+            started, nowMs, nowElapsedMs, processInstanceId, RecorderTerminalReason.SERVICE_DESTROYED,
+        )
+        val editor = prefs.edit()
+        if (current != null) editor.remove(KEY_CURRENT)
+        editor.putString(KEY_LAST_ENDED, encode(marked))
         editor.apply()
     }
 
@@ -391,6 +443,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
         nowMs: Long,
         nowElapsedMs: Long,
         processInstanceId: String,
+        terminalReason: RecorderTerminalReason? = null,
     ) = RecorderGenerationQueueSample(
         generationFingerprint = fingerprint(generation),
         sampledAtMs = nowMs,
@@ -400,6 +453,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
         startedAtElapsedMs = generationStartedAtElapsedMs,
         sampledAtElapsedMs = nowElapsedMs,
         processInstanceId = processInstanceId,
+        terminalReason = terminalReason,
     )
 
     private fun encode(sample: RecorderGenerationQueueSample): String = JSONObject()
@@ -438,6 +492,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
             .put("active_callback_ms", sample.queue.activeCallbackMs ?: JSONObject.NULL)
             .put("active_store_call_ms", sample.queue.activeStoreCallMs ?: JSONObject.NULL))
         .put("store_phases", sample.storePhases?.let(::encodePhases) ?: JSONObject.NULL)
+        .put("terminal_reason", sample.terminalReason?.name ?: JSONObject.NULL)
         .toString()
 
     private fun encodePhases(snapshot: RecorderWritePhaseSnapshot): JSONObject {
@@ -623,6 +678,8 @@ internal object RecorderLiveQueueDiagnosticsStore {
             startedAtElapsedMs = decodeOptionalLong(root, "started_at_elapsed_ms"),
             sampledAtElapsedMs = decodeOptionalLong(root, "sampled_at_elapsed_ms"),
             processInstanceId = decodeOptionalString(root, "process_instance_id"),
+            terminalReason = decodeOptionalString(root, "terminal_reason")
+                ?.let { runCatching { RecorderTerminalReason.valueOf(it) }.getOrNull() },
             queue = RecorderQueueDiagnostics(
                 inFlight = queue.getInt("in_flight"),
                 peakInFlight = queue.getInt("peak_in_flight"),
@@ -694,10 +751,13 @@ internal object RecorderLiveQueueDiagnosticsFormat {
         diagnostics.staleCurrent?.let { appendLine("Zuletzt beobachtete Generation: ${sample(it)}") }
         appendLine("Zuletzt sauber abgeschlossene Generation: ${diagnostics.lastCompleted?.let(::sample) ?: "UNBEKANNT (kein sauberer Abschluss gespeichert)"}")
         diagnostics.lastEnded?.takeIf { it.state != RecorderGenerationQueueSample.State.COMPLETED }?.let {
-            val label = if (it.state == RecorderGenerationQueueSample.State.ENDED_WITH_ERROR) {
-                "Letzte mit Fehler beendete Generation"
-            } else {
-                "Letzte unbestätigt beendete Generation (Abbruchursache UNBEKANNT)"
+            val label = when {
+                it.state == RecorderGenerationQueueSample.State.ENDED_WITH_ERROR ->
+                    "Letzte mit Fehler beendete Generation"
+                it.terminalReason == RecorderTerminalReason.SERVICE_DESTROYED ->
+                    "Letzte unbestätigt beendete Generation (unerwartetes onDestroy/Dienstzusammenbruch; " +
+                        "Terminal nach Drain nicht bestätigt; Abbruchursache UNBEKANNT)"
+                else -> "Letzte unbestätigt beendete Generation (Abbruchursache UNBEKANNT)"
             }
             append("$label: ${sample(it)}")
         }

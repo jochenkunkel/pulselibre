@@ -92,6 +92,74 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
         ),
     )
 
+    @Test fun serviceDestroyedMarkerStaysUnconfirmedAndLaterFinishOrActiveGenerationWins() {
+        prefs.edit().clear().commit()
+        try {
+            val generation = "raw-generation-destroyed"
+            val fp = RecorderLiveQueueDiagnosticsStore.fingerprint(generation)
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            var read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = false, expectedGenerationFingerprint = fp, nowElapsedMs = 3_100L,
+            )
+            assertNull("destroyed service must not leave an ACTIVE current snapshot", read.current)
+            assertNull(read.staleCurrent)
+            assertEquals(fp, read.lastEnded?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.UNCONFIRMED, read.lastEnded?.state)
+            assertEquals(RecorderTerminalReason.SERVICE_DESTROYED, read.lastEnded?.terminalReason)
+            val destroyedReport = RecorderLiveQueueDiagnosticsFormat.report(read)
+            assertTrue(destroyedReport.contains("Dienstzusammenbruch"))
+            assertTrue(destroyedReport.contains("Terminal nach Drain nicht bestätigt"))
+
+            // A late sampler tick of the destroyed generation cannot resurrect it as current.
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_500L, nowElapsedMs = 3_500L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, true, fp, nowElapsedMs = 3_600L)
+            assertNull(read.current)
+
+            // A real drained finish for the same generation remains authoritative after the best-effort marker.
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, generation, snapshot().copy(inFlight = 0), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 4_000L, nowElapsedMs = 4_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, false, fp, nowElapsedMs = 4_100L)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastEnded?.state)
+            assertEquals(RecorderTerminalReason.CLEAN_STOP, read.lastEnded?.terminalReason)
+            assertEquals(fp, read.lastCompleted?.generationFingerprint)
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 4_500L, nowElapsedMs = 4_500L,
+            )
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED,
+                RecorderLiveQueueDiagnosticsStore.read(prefs, false, fp, nowElapsedMs = 4_600L).lastEnded?.state)
+
+            // A marker for another generation cannot overwrite the active generation.
+            val active = "raw-generation-active"
+            val activeFp = RecorderLiveQueueDiagnosticsStore.fingerprint(active)
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, active, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 5_000L, nowMs = 5_100L, nowElapsedMs = 5_100L,
+            )
+            RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                prefs, "raw-generation-other", snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 6_000L, nowMs = 6_100L, nowElapsedMs = 6_100L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(prefs, true, activeFp, nowElapsedMs = 6_200L)
+            assertEquals(activeFp, read.current?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.ACTIVE, read.current?.state)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun samplerStatusIsExposedWithGenerationAndProcessFencingAndLegacyStaysUnknown() {
         RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
         prefs.edit().clear().commit()

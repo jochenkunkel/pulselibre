@@ -1044,6 +1044,16 @@ open class CirqaContinuousRecordingService : Service() {
     override fun onDestroy() {
         if (running) stopCollection("service_destroyed")
         stopRecorderDiagnosticsSampling()
+        diagnosticsGeneration?.let { generation ->
+            try {
+                RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                    this, generation, writer.snapshot(), recorderWritePhases.snapshot(),
+                    generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
+                )
+            } catch (_: Exception) {
+                // Best effort only; a destroyed service must never fail or extend shutdown for diagnostics.
+            }
+        }
         diagnosticSampler.shutdownNow()
         // Accepted writes drain before the lifecycle-owned helper closes and before any writer lease release.
         writer.shutdown {
