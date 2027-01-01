@@ -5,12 +5,10 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '**/*.mdx'
-      - '**/*.rst'
-      - '**/*.txt'
+    # Dependency Review compares repository dependency-graph snapshots by base/head commit SHA.
+    # A docs-only main merge still becomes the base SHA of future PRs; skipping this workflow on
+    # path filters leaves that SHA without a snapshot and makes every PR look like it adds all
+    # dependencies. Always submit the main graph, including documentation-only merges.
   workflow_dispatch:
 
 permissions:

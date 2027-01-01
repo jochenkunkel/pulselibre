@@ -117,6 +117,14 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         private const val LIVE_REFRESH_BATCH_SIZE = 2_000
 
         /**
+         * One-time repair marker for projections written before the retention/cascade fix. Existing databases whose
+         * signature was already advanced while stale rows remained are rebuilt once on the next refresh. The marker
+         * is written in the same transaction as the new projection and signature.
+         */
+        private const val PROJECTION_REPAIR_KEY = "projection_repair_v1"
+        private const val PROJECTION_REPAIR_VERSION = "1"
+
+        /**
          * One refresh at a time per process. Several screens refresh from their own threads and connections; run in
          * parallel they parsed the same events several times and raced on the shared cursor in `unified_state`.
          */
@@ -148,7 +156,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         fun invalidateHistorical(db: SQLiteDatabase) {
             val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_state'", null)
                 .use { it.moveToFirst() }
-            if (exists) db.execSQL("DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2')")
+            if (exists) db.execSQL(
+                "DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2', '$PROJECTION_REPAIR_KEY')"
+            )
         }
 
         fun clearDerived(db: SQLiteDatabase, schema: String = "main") {
@@ -285,7 +295,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         val cursorRowGone = cursor > 0 &&
             query("SELECT 1 FROM events WHERE id = ?", arrayOf(cursor.toString())).use { !it.moveToFirst() }
         if (maxId < cursor || cursorRowGone) {
-            db.execSQL("DELETE FROM unified_measurements WHERE origin = 'live'")
+            CirqaSqliteWriteGate.withWrite {
+                db.execSQL("DELETE FROM unified_measurements WHERE origin = 'live'")
+            }
             cursor = 0L
             unreadable = 0L
         }
@@ -298,23 +310,30 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
             query("SELECT id, payload_json FROM events WHERE kind = 'reading' AND id > ? ORDER BY id LIMIT $LIVE_REFRESH_BATCH_SIZE",
                 arrayOf(cursor.toString())).use { rows -> while (rows.moveToNext()) batch += rows.getLong(0) to rows.getString(1) }
             if (batch.isEmpty()) { cursor = maxId; break }
+            // JSON parsing is read-only work and belongs outside the write gate; only the row writes and the
+            // cursor update need to be atomic under the fair gate.
+            val parsedRows = ArrayList<LiveReadingFields.Row>()
+            var batchUnreadable = 0
+            for ((id, json) in batch) {
+                cancellation?.throwIfCanceled()
+                val item = try { JSONObject(json) } catch (_: Exception) { batchUnreadable++; continue }
+                if (!LiveReadingFields.isReading(item)) continue
+                val receivedAtMs = LiveReadingFields.receivedAtMs(item)
+                if (receivedAtMs == null) { batchUnreadable++; continue }
+                parsedRows += LiveReadingFields.rows(id, item, receivedAtMs)
+            }
             CirqaSqliteWriteGate.withWrite {
             db.beginTransaction()
             try {
-                for ((id, json) in batch) {
-                    val item = try { JSONObject(json) } catch (_: Exception) { unreadable++; continue }
-                    if (!LiveReadingFields.isReading(item)) continue
-                    val receivedAtMs = LiveReadingFields.receivedAtMs(item)
-                    if (receivedAtMs == null) { unreadable++; continue }
-                    for (row in LiveReadingFields.rows(id, item, receivedAtMs)) {
-                        insert.clearBindings()
-                        insert.bindString(1, LiveReadingFields.DEVICE_ID); insert.bindString(2, row.metric)
-                        insert.bindLong(3, row.timeMs); insert.bindDouble(4, row.value); insert.bindString(5, row.unit)
-                        insert.bindString(6, row.sampleId); insert.bindLong(7, row.timeMs)
-                        insert.executeInsert()
-                    }
+                for (row in parsedRows) {
+                    insert.clearBindings()
+                    insert.bindString(1, LiveReadingFields.DEVICE_ID); insert.bindString(2, row.metric)
+                    insert.bindLong(3, row.timeMs); insert.bindDouble(4, row.value); insert.bindString(5, row.unit)
+                    insert.bindString(6, row.sampleId); insert.bindLong(7, row.timeMs)
+                    insert.executeInsert()
                 }
                 cursor = batch.last().first
+                unreadable += batchUnreadable
                 setState("live_event_id", cursor.toString())
                 setState("live_unreadable", unreadable.toString())
                 db.setTransactionSuccessful()
@@ -558,13 +577,17 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         ).toString()
         val signature = ProjectionSignature.encode(legacySignature, active)
         val previous = state(ProjectionSignature.STATE_KEY)
-        if (previous == signature) return
-
         val previousProjection = ProjectionSignature.decode(previous)
+        val repairNeeded = previousProjection != null &&
+            state(PROJECTION_REPAIR_KEY) != PROJECTION_REPAIR_VERSION
+        if (previous == signature && !repairNeeded) return
+
         CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
-            if (previousProjection == null || previousProjection.legacySignature != legacySignature) {
+            if (repairNeeded || previousProjection == null ||
+                previousProjection.legacySignature != legacySignature ||
+                requiresConservativeRebuild(previousProjection, active)) {
                 rebuildHistoricalProjection()
             } else {
                 val changed = (previousProjection.active.keys + active.keys).filter {
@@ -572,25 +595,47 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                 }
                 for (source in changed) {
                     cancellation?.throwIfCanceled()
+                    val oldGeneration = previousProjection.active[source]?.id
+                    val newGeneration = active[source]?.id
                     val range = sourceRange(source)
-                    if (range != null) db.execSQL(
-                        """DELETE FROM unified_measurements
-                           WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ? AND sample_id IN (
-                               SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
-                           )""",
-                        arrayOf<Any>(range.first, range.second, source)
-                    )
-                    active[source]?.let { generation -> insertActiveGeneration(source, generation.id) }
+                    if (range != null) deleteProjectionForSource(source, oldGeneration, range)
+                    if (newGeneration != null) insertActiveGeneration(source, newGeneration)
                     range?.let { refreshDuplicateFlags(it.first, it.second) }
                     cancellation?.throwIfCanceled()
                 }
             }
+            setState(PROJECTION_REPAIR_KEY, PROJECTION_REPAIR_VERSION)
             setState(ProjectionSignature.STATE_KEY, signature)
             cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         }
     }
+
+    /**
+     * Incremental source replacement deletes old projected rows through the source's provenance and old generation
+     * rows. Productive retention (FitSelectiveRetention, SleepPhaseRetention, ObservationRollups) deletes the
+     * canonical observation (cascading fit_observation_provenance) and the generation rows, reducing the active
+     * generation's output_count. In that case the old sample ids/times are no longer discoverable incrementally, so
+     * the conservative, always-correct recovery is a full projection rebuild inside the same transaction.
+     */
+    private fun requiresConservativeRebuild(
+        previousProjection: ProjectionSignature.Snapshot,
+        active: Map<String, ProjectionSignature.ActiveGeneration>
+    ): Boolean {
+        for ((source, before) in previousProjection.active) {
+            val after = active[source]
+            if (after == before) continue
+            if (after == null || after.observationCount < before.observationCount) return true
+            if (before.observationCount > 0 &&
+                generationRowCount(before.id) < before.observationCount) return true
+        }
+        return false
+    }
+
+    private fun generationRowCount(generation: String): Long =
+        query("SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?", arrayOf(generation))
+            .use { rows -> if (rows.moveToFirst()) rows.getLong(0) else 0L }
 
     private fun rebuildHistoricalProjection() {
         db.execSQL("DELETE FROM unified_measurements WHERE origin IN ('import', 'band')")
@@ -615,15 +660,31 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
 
     private fun sourceRange(source: String): Pair<Long, Long>? = query(
         """SELECT MIN(measured_at_ms), MAX(measured_at_ms) FROM (
-               SELECT u.measured_at_ms FROM unified_measurements u
-               JOIN fit_observation_provenance p ON p.sample_id = u.sample_id
-               WHERE u.origin='band' AND p.source_sha256=?
+               SELECT measured_at_ms FROM fit_observation_provenance WHERE source_sha256 = ?
                UNION ALL
                SELECT g.measured_at_ms FROM fit_generation_observations g
-               JOIN fit_decoder_generations d ON d.generation_id=g.generation_id WHERE d.source_sha256=?
+               WHERE g.generation_id IN (
+                   SELECT generation_id FROM fit_decoder_generations WHERE source_sha256 = ?
+               )
            )""",
         arrayOf(source, source)
     ).use { rows -> if (!rows.moveToFirst() || rows.isNull(0) || rows.isNull(1)) null else rows.getLong(0) to rows.getLong(1) }
+
+    private fun deleteProjectionForSource(source: String, oldGeneration: String?, range: Pair<Long, Long>) {
+        // Bound the deletion to the changed source's old/new time range through the existing time index. The
+        // provenance branch removes ordinary projected rows; the old-generation branch also covers replay-only
+        // sample ids that never entered observations/provenance.
+        db.execSQL(
+            """DELETE FROM unified_measurements INDEXED BY unified_measurements_by_time
+               WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ?
+                 AND (sample_id IN (
+                          SELECT sample_id FROM fit_observation_provenance WHERE source_sha256 = ?
+                      ) OR sample_id IN (
+                          SELECT sample_id FROM fit_generation_observations WHERE generation_id = ?
+                      ))""",
+            arrayOf<Any?>(range.first, range.second, source, oldGeneration)
+        )
+    }
 
     private fun insertActiveGeneration(source: String, generation: String) {
         db.execSQL(
@@ -640,9 +701,15 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         )
     }
 
+    /**
+     * Re-evaluates duplicate decisions in the changed source's old/new time range. The existing series/origin primary
+     * key would make SQLite scan every band row for each changed source; forcing the time index bounds the work to
+     * the rows in that range instead.
+     */
     private fun refreshDuplicateFlags(startMs: Long, endMs: Long) {
         db.execSQL(
-            """UPDATE unified_measurements AS u SET display_duplicate = CASE WHEN EXISTS (
+            """UPDATE unified_measurements AS u INDEXED BY unified_measurements_by_time
+               SET display_duplicate = CASE WHEN EXISTS (
                    SELECT 1 FROM fit_observation_provenance provenance
                    JOIN fit_active_generations current ON current.source_sha256 = provenance.source_sha256
                    JOIN fit_generation_observations own ON own.generation_id = current.generation_id
