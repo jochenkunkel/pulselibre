@@ -2080,6 +2080,14 @@ class CirqaDatabase(
             arrayOf(decoderVersion, profileVersion)
         ).use { rows -> buildSet { while (rows.moveToNext()) add(rows.getString(0)) } }
 
+    /** Generation of this source for the exact decoder/profile target, or null when it was never persisted. */
+    internal fun fitDecoderGenerationId(sourceSha256: String, decoderVersion: String, profileVersion: String): String? =
+        readableDatabase.rawQuery(
+            """SELECT generation_id FROM fit_decoder_generations
+               WHERE source_sha256 = ? AND decoder_version = ? AND profile_version = ?""",
+            arrayOf(sourceSha256, decoderVersion, profileVersion)
+        ).use { rows -> if (rows.moveToFirst()) rows.getString(0) else null }
+
     /** Sources whose active generation matches the requested decoder and profile. */
     fun fitSourcesWithActiveGeneration(decoderVersion: String, profileVersion: String): Set<String> =
         activeFitSources(readableDatabase, decoderVersion, profileVersion)
