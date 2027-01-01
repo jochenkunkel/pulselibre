@@ -74,6 +74,8 @@ class EventPersistenceDiagnosticsContractTest {
         assertTrue(lookupMethod.contains("future.cancel(false)"))
         assertTrue(lookupMethod.contains("cancelSignalQuietly(signal)"))
         assertTrue(lookupMethod.contains("databaseReadBusy.set(false)"))
+        assertTrue("busy release must be ownership-guarded against a stale wrapper finally",
+            lookupMethod.contains("databaseReadOwner.compareAndSet(token, null)"))
         assertEquals("only one diagnostic worker executor", 1, Regex("Executors\\.newSingleThreadExecutor").findAll(collector).count())
 
         val tracker = File(src, "RecorderPersistenceReferenceTracker.kt").readText()

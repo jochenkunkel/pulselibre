@@ -13,6 +13,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Gathers [DiagnosticsSnapshot] without any BLE access or side effects. Call on a worker thread. */
 internal object DiagnosticsCollector {
@@ -27,6 +28,7 @@ internal object DiagnosticsCollector {
         Thread(runnable, "diagnostics-database-read").apply { isDaemon = true }
     }
     private val databaseReadBusy = AtomicBoolean(false)
+    private val databaseReadOwner = AtomicReference<Any?>(null)
 
     fun collect(
         context: Context,
@@ -187,6 +189,12 @@ internal object DiagnosticsCollector {
         if (!databaseReadBusy.compareAndSet(false, true)) {
             return EventPersistenceResult(EventPersistenceStatus.BUSY, "previous_read_active")
         }
+        val readToken = Any()
+        databaseReadOwner.set(readToken)
+        fun releaseOwnedRead(token: Any) {
+            // An old wrapper finally must never clear busy after a newer lookup has already acquired the worker.
+            if (databaseReadOwner.compareAndSet(token, null)) databaseReadBusy.set(false)
+        }
         val signal = CancellationSignal()
         val port = read ?: DatabaseEventPersistenceReadPort(context)
         val future = FutureTask {
@@ -195,7 +203,7 @@ internal object DiagnosticsCollector {
             } finally {
                 // The real read end releases the shared worker before the result is visible; a timeout that
                 // returns early leaves busy set until this callable actually returns.
-                databaseReadBusy.set(false)
+                releaseOwnedRead(readToken)
             }
         }
         databaseReadExecutor.execute {
@@ -203,7 +211,7 @@ internal object DiagnosticsCollector {
                 future.run()
             } finally {
                 // Covers a task cancelled before the callable starts; never releases a still-running read early.
-                databaseReadBusy.set(false)
+                releaseOwnedRead(readToken)
             }
         }
         return try {
