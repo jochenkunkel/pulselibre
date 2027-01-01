@@ -10,6 +10,7 @@ import android.os.Debug
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.WorkManager
+import de.pulselibre.activities.ActivityMigrationWork
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -522,6 +523,7 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
         val taskWallNs: List<Long>,
         val maxQueueWaitMs: Long,
         val maxStoreCallMs: Long,
+        val storeCallMaxMs: Long,
         val readerSamples: List<Pair<Long, Long>>, // (offsetNs, count)
         val gateLockIntervalsNs: List<Long>,
     )
@@ -670,6 +672,7 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
             taskWallNs = taskWalls.toList(),
             maxQueueWaitMs = snapshot.maxQueueWaitMs,
             maxStoreCallMs = snapshot.maxStoreCallMs,
+            storeCallMaxMs = snapshot.maxStoreCallMs,
             readerSamples = readerSamples.toList(),
             gateLockIntervalsNs = lockIntervals.toList()
         )
