@@ -230,6 +230,60 @@ class BoundedLiveWriteQueueTest {
     }
 
     @Test
+    fun backlogAboveSoftHealthLine8DuringSlowStoreStaysCapacityBoundedAndLosesNothing() {
+        val capacity = 64
+        val softHealthLine = 8
+        val executor = Executors.newSingleThreadExecutor()
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = capacity)
+        val writerEntered = CountDownLatch(1)
+        val releaseWriter = CountDownLatch(1)
+        val lastTaskDone = CountDownLatch(1)
+        val persisted = AtomicInteger()
+        try {
+            assertTrue(queue.submit(onComplete = {
+                if (it == LiveWriteTaskResult.PERSISTED) persisted.incrementAndGet()
+            }) {
+                writerEntered.countDown()
+                releaseWriter.await(2, TimeUnit.SECONDS)
+                LiveWriteOutcome.PERSISTED
+            }.accepted)
+            assertTrue("writer must be blocked before submitting backlog", writerEntered.await(2, TimeUnit.SECONDS))
+            // Deterministic model of the failed 20-Hz burst: one slow store call while nine
+            // follow-up tasks arrive -> 10 in flight. This exceeds the former soft line 8 but is
+            // far below the product capacity and every accepted task still persists.
+            repeat(9) { index ->
+                assertTrue(queue.submit(onComplete = {
+                    if (it == LiveWriteTaskResult.PERSISTED) persisted.incrementAndGet()
+                }) {
+                    if (index == 8) lastTaskDone.countDown()
+                    LiveWriteOutcome.PERSISTED
+                }.accepted)
+            }
+            val blocked = queue.snapshot()
+            assertEquals(10, blocked.inFlight)
+            assertEquals(10, blocked.peakInFlight)
+            assertTrue("slow store backlog can legitimately exceed soft health line", blocked.peakInFlight > softHealthLine)
+            assertTrue("backlog must stay within capacity", blocked.peakInFlight <= capacity)
+
+            releaseWriter.countDown()
+            assertTrue("queued work must complete after slow writer releases", lastTaskDone.await(2, TimeUnit.SECONDS))
+            queue.shutdown()
+            assertTrue("executor must terminate", executor.awaitTermination(2, TimeUnit.SECONDS))
+            val finalSnapshot = queue.snapshot()
+            assertEquals(10L, finalSnapshot.persisted)
+            assertEquals(0L, finalSnapshot.failed)
+            assertEquals(0L, finalSnapshot.admissionRejected)
+            assertEquals(0, finalSnapshot.inFlight)
+            assertEquals(10, persisted.get())
+        } finally {
+            releaseWriter.countDown()
+            queue.shutdown()
+            executor.shutdownNow()
+            executor.awaitTermination(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
     fun snapshotReportsActiveWriterAndStoreCallBeforeTheyFinish() {
         val executor = Executors.newSingleThreadExecutor()
         val queue = BoundedLiveWriteQueue(executor = executor, capacity = 1)

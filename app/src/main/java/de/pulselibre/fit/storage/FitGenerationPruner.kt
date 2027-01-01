@@ -2,12 +2,13 @@ package de.pulselibre.fit.storage
 
 import android.database.sqlite.SQLiteDatabase
 import de.pulselibre.CirqaSqliteWriteGate
+import de.pulselibre.CoordinatedWriteKind
 
 /** Deletes decoder generations that no active FIT source references, with their dependent fields and observations. */
 internal object FitGenerationPruner {
     fun prune(db: SQLiteDatabase): Int {
         val stale = "SELECT generation_id FROM fit_decoder_generations WHERE generation_id NOT IN (SELECT generation_id FROM fit_active_generations)"
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.beginTransaction()
             try {
                 val count = db.rawQuery("SELECT COUNT(*) FROM ($stale)", null)

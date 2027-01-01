@@ -368,10 +368,16 @@ class FitImportLiveWriteIsolationTest {
                     """INSERT INTO events(line_sha256, received_at_utc, dashboard_time, kind, service, payload_json)
                        VALUES('raw-holder', '2026-12-24T09:51:00Z', '2026-12-24T09:51:00.000000000Z', 'reading', 6, '{}')"""
                 )
-                val liveLog = CirqaLocalLog(CirqaDatabaseEventLineStore(context))
+                val phases = RecorderWritePhaseTracker()
+                val liveLog = CirqaLocalLog(CirqaDatabaseEventLineStore(context, phases), phases)
                 val busySeen = CountDownLatch(1)
                 val busyCount = AtomicLong(0)
-                liveLog.onSqliteBusyForTest = { busyCount.incrementAndGet(); busySeen.countDown() }
+                val phaseAtBusy = java.util.concurrent.atomic.AtomicReference<RecorderWritePhaseSnapshot?>()
+                liveLog.onSqliteBusyForTest = {
+                    busyCount.incrementAndGet()
+                    phaseAtBusy.set(phases.snapshot())
+                    busySeen.countDown()
+                }
                 val metrics = CopyOnWriteArrayList<CirqaAppendMetrics>()
                 liveLog.onAppendMetrics = { metrics.add(it) }
                 val worker = Executors.newSingleThreadExecutor()
@@ -386,6 +392,8 @@ class FitImportLiveWriteIsolationTest {
                 assertTrue("an uncoordinated raw writer must trigger the bounded SQLite busy path",
                     busySeen.await(10, TimeUnit.SECONDS))
                 assertEquals("first attempt uses the real SQLite busy timeout", 1L, busyCount.get())
+                assertEquals("real SQLite lock is distinct from coordinated gate wait",
+                    RecorderWritePhase.SQLITE_BUSY_RETRY, phaseAtBusy.get()?.current)
                 rawWriter.endTransaction() // release the raw writer; the retry must persist the accepted reading
                 assertTrue("live append should retry and persist", finished.await(10, TimeUnit.SECONDS))
                 assertTrue(outcome.get() == true)
@@ -402,6 +410,61 @@ class FitImportLiveWriteIsolationTest {
                 rawWriter.close()
             }
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun recorderPhaseSnapshotNamesCoordinatedGateOwnerAndPersistsAfterRelease() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-gate-phase-").toFile()
+        val context = isolatedContext(base, root)
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = Thread({
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
+                held.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+        }, "test-fit-gate-holder")
+        val phases = RecorderWritePhaseTracker()
+        val lineStore = CirqaDatabaseEventLineStore(context, phases)
+        try {
+            CirqaDatabase(context).use { it.ensureHistoricalStoreCopied() }
+            holder.start()
+            assertTrue("FIT fixture holds coordinated gate", held.await(5, TimeUnit.SECONDS))
+            val log = CirqaLocalLog(lineStore, phases)
+            val completed = CountDownLatch(1)
+            val outcome = java.util.concurrent.atomic.AtomicReference<Boolean?>()
+            val writer = Thread({
+                outcome.set(log.append("reading", mapOf("service" to 6, "bpm" to 73)))
+                completed.countDown()
+            }, "test-recorder-gate-waiter")
+            writer.start()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var waiting: RecorderWritePhaseSnapshot? = null
+            while (System.nanoTime() < deadline) {
+                val observed = phases.snapshot()
+                if (observed.current == RecorderWritePhase.WRITE_GATE_WAIT) {
+                    waiting = observed
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertEquals("live path reports its actual blocking phase", RecorderWritePhase.WRITE_GATE_WAIT, waiting?.current)
+            assertEquals("owner operation is identified without payload", CoordinatedWriteKind.FIT_IMPORT, waiting?.gateOwner)
+            assertTrue("active phase age grows while the gate is held", (waiting?.activeMs ?: 0L) >= 1L)
+            release.countDown()
+            assertTrue("writer completes after gate release", completed.await(8, TimeUnit.SECONDS))
+            assertEquals(true, outcome.get())
+            val finished = phases.snapshot()
+            assertEquals(RecorderWritePhase.IDLE, finished.current)
+            assertTrue("completed gate wait is measured", (finished.durations[RecorderWritePhase.WRITE_GATE_WAIT]?.maxMs ?: 0L) >= 1L)
+            assertEquals("accepted event independently exists exactly once", 1L,
+                CirqaDatabase(context).use { it.eventCount() })
+        } finally {
+            release.countDown()
+            holder.join(2_000)
+            lineStore.close()
+            root.deleteRecursively()
+        }
     }
 
     @Test fun persistentUncoordinatedSqliteLockFailsClosedAfterBoundedRetriesWithoutFalsePersistence() {

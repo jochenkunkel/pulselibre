@@ -175,7 +175,7 @@ internal class DatabaseCanonicalObservationStore(
         }
         return try {
             val outcome = lifecycle.withOpenStore {
-                withCoordinatedSqliteWrite {
+                withCoordinatedSqliteWrite(CoordinatedWriteKind.OBSERVATION_WRITE) {
                     var committed = false
                     var commitFailure: SQLiteException? = null
                     var bodyFailure: SQLiteException? = null
@@ -362,7 +362,7 @@ internal class DatabaseCanonicalObservationStore(
             val report = lifecycle.withOpenStore {
                 try {
                     phaseObserver?.invoke(AtomicWritePhase.GATE_REQUESTED)
-                    withCoordinatedSqliteWrite {
+                    withCoordinatedSqliteWrite(CoordinatedWriteKind.OBSERVATION_WRITE) {
                         gateAcquired = true
                         phaseObserver?.invoke(AtomicWritePhase.GATE_ACQUIRED)
                         var plan = preliminary

@@ -29,7 +29,7 @@ internal object ActivityDataDeletion {
 
     fun ensureSchema(db: SQLiteDatabase) {
         if (db.hasUserTable(TABLE)) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (source_sha256 TEXT PRIMARY KEY NOT NULL CHECK(length(source_sha256)=64))")
         }
     }
@@ -104,7 +104,7 @@ internal object ActivityDataDeletion {
             if (it.moveToFirst()) it.getLong(0) else return Result.MISSING_SOURCE_RECORD
         }
 
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         db.beginTransaction()
         try {
             val buckets = affectedBuckets(db, sha)

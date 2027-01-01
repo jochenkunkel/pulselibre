@@ -85,7 +85,7 @@ object ObservationRollups {
         FitRetentionLedger.ensureSchema(db)
         if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_by_time") &&
             db.hasUserTable(THINNING_TABLE) && db.hasUserTable(STATE_TABLE)) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
                 tier_hours INTEGER NOT NULL CHECK(tier_hours IN (1, 3, 24)),
@@ -179,7 +179,7 @@ object ObservationRollups {
         val metrics = metricList()
         val sources = db.rawQuery("""SELECT DISTINCT source_sha256 FROM fit_observation_provenance WHERE metric IN ($metrics) AND measured_at_ms < ?""",
             arrayOf(cutoff.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             val generations = db.rawQuery("""SELECT DISTINCT generation_id FROM fit_generation_observations WHERE metric IN ($metrics) AND measured_at_ms < ?""",
@@ -272,7 +272,7 @@ object ObservationRollups {
             arrayOf(dayStart.toString(), dayEnd.toString())).use { c ->
             while (c.moveToNext()) series.getOrPut(Triple(c.getString(0), c.getString(1), c.getString(2))) { mutableListOf() } += Value(c.getLong(3), c.getDouble(4), c.getString(5))
         }
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             // Disabled tiers are retained. Never erase a historical bucket on
@@ -314,7 +314,7 @@ object ObservationRollups {
         val origin = if (live) " AND origin='live'" else ""
         val cutoff = if (live) LiveRollups.liveCutoff(db) else rawCutoff(db)
         var removed = 0
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             for (tier in settings.enabledCoarseHours()) {
@@ -611,7 +611,7 @@ object RollupBackup {
 
     /** Replaces rollups, thinning times and cutoff with the backup's (called after the data rows were restored). */
     fun restore(db: SQLiteDatabase, lines: List<Line>) {
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             replaceWithinTransaction(db, lines.asSequence())

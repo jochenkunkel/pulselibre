@@ -22,14 +22,21 @@ internal interface CirqaLineHandle : Closeable {
  */
 internal class CirqaDatabaseEventLineStore(
     private val open: () -> CirqaLineHandle,
+    private val writePhases: RecorderWritePhaseTracker?,
 ) : CirqaEventLineStore, Closeable {
-    constructor(context: Context) : this({
+    constructor(open: () -> CirqaLineHandle) : this(open, null)
+
+    constructor(context: Context, writePhases: RecorderWritePhaseTracker? = null) : this({
         val database = CirqaDatabase(context)
         object : CirqaLineHandle {
-            override fun insertLine(line: String): Boolean = database.insertLine(line)
+            override fun insertLine(line: String): Boolean = if (writePhases == null) {
+                database.insertLine(line)
+            } else {
+                database.insertRecorderLine(line, writePhases)
+            }
             override fun close() = database.close()
         }
-    })
+    }, writePhases)
 
     internal enum class CloseState { OPEN, CLOSING, CLOSED, FAILED }
 
@@ -54,16 +61,23 @@ internal class CirqaDatabaseEventLineStore(
     internal val isOpen: Boolean get() = lock.withLock { handle != null }
     internal val closeState: CloseState get() = lock.withLock { state }
 
-    override fun appendLine(line: String): Boolean = lock.withLock {
-        if (state != CloseState.OPEN) return false
-        val writer = handle ?: open().also {
-            handle = it
-            openCount++
+    override fun appendLine(line: String): Boolean {
+        writePhases?.enter(RecorderWritePhase.STORE_LOCK_WAIT)
+        return lock.withLock {
+            if (state != CloseState.OPEN) return false
+            val writer = handle ?: run {
+                writePhases?.enter(RecorderWritePhase.STORE_HANDLE_OPEN)
+                open().also {
+                    handle = it
+                    openCount++
+                }
+            }
+            // The handle owns the next phase boundary (gate/SQLite for the recorder, or UNKNOWN for a test double).
+            beforeInsertForTest?.invoke(line)
+            val persisted = writer.insertLine(line)
+            afterInsertForTest?.invoke(line, persisted)
+            persisted
         }
-        beforeInsertForTest?.invoke(line)
-        val persisted = writer.insertLine(line)
-        afterInsertForTest?.invoke(line, persisted)
-        persisted
     }
 
     override fun close() {

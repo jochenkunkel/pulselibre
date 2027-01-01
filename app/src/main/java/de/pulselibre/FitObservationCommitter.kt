@@ -109,7 +109,7 @@ internal object FitObservationCommitter {
             )
         }
         val changedMetrics = records.asSequence().map { it.metric }.toSet()
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
         db.beginTransaction()
         try {
             db.execSQL(
@@ -627,7 +627,7 @@ internal object FitObservationCommitter {
                 it.definitionCount in 0..1_000_000 && it.observedMessageCount in 0..1_000_000
         }) { "FIT field inventory does not match validated source or limits" }
         if (ActivityDataDeletion.isDeleted(db, sourceSha256)) return false
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.FIT_IMPORT) {
         db.beginTransaction()
         try {
             val registered = db.rawQuery(
