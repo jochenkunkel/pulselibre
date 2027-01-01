@@ -1701,18 +1701,51 @@ class MainActivity : AppCompatActivity() {
         maintenanceWasBusy: Boolean = false,
         maintenanceLease: DashboardWorkerWatch.HistoricalSyncLease? = null,
         bleReservation: CirqaBleReservation? = null,
+        logicalGeneration: Int? = null,
+        logicalManualSync: Boolean? = null,
+        logicalAutomaticSync: Boolean? = null,
         onResult: (String) -> Unit
     ) {
+        val requestedGeneration = logicalGeneration
+        if (requestedGeneration != null && !historyDownloadHeaderController.isCurrent(requestedGeneration)) {
+            syncLog("history request dropped: stale logical generation attempt=$attempt")
+            // Defensive cleanup: a stale caller may already have passed a retained reservation or lease.
+            maintenanceLease?.release()
+            bleReservation?.let(::releaseHistoryReservation)
+            if (recordingPaused && !destroyed) {
+                runOnUiThread { if (!destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true) }
+            }
+            return
+        }
+        // Retries keep the original request intent even after the interim long-wait result cleared the UI flags.
+        val manualIntent = logicalManualSync ?: manualHistoricalSyncActive
+        val automaticIntent = logicalAutomaticSync ?: automaticHistoricalSyncActive
         val acceptedReservation = bleReservation ?: CirqaBleSessionGate.reserveHistory(
-            if (manualHistoricalSyncActive)
+            if (manualIntent)
                 de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.MANUAL_SYNC
             else de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
         )
         if (acceptedReservation == null) {
             if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-            onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-job-already-reserved")
+            // A history request that was already admitted keeps ownership; never force a second parallel
+            // session or surface the internal BLE reservation as a technical error to the user.
+            syncLog("history request already admitted/running: keep existing request")
+            onResult(getString(R.string.main_hist_already_requested))
             return
         }
+        // A new logical request claims its generation as soon as its admission reservation succeeds,
+        // before maintenance/owner waits. A retry carries its original generation explicitly.
+        val gen = requestedGeneration ?: historyDownloadHeaderController.beginAttempt(1)
+        if (!historyDownloadHeaderController.isCurrent(gen)) {
+            releaseHistoryReservation(acceptedReservation)
+            syncLog("history request dropped: stale after admission reservation attempt=$attempt")
+            return
+        }
+        fun deliverResult(message: String) {
+            if (historyDownloadHeaderController.isCurrent(gen)) onResult(message)
+            else syncLog("stale history result dropped attempt=$attempt")
+        }
+        if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
         if (pendingHistoryReservation == null || pendingHistoryReservation === acceptedReservation) {
             pendingHistoryReservation = acceptedReservation
         }
@@ -1727,17 +1760,22 @@ class MainActivity : AppCompatActivity() {
                 val idle = DashboardWorkerWatch.awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)
                 runOnUiThread {
                     when {
+                        !historyDownloadHeaderController.isCurrent(gen) -> {
+                            lease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                            syncLog("history request dropped: stale before maintenance wait completed attempt=$attempt")
+                        }
                         !idle -> {
                             syncLog("wait: database maintenance timeout step=${DashboardWorkerWatch.maintenanceStep()}")
                             lease.release()
                             releaseHistoryReservation(acceptedReservation)
                             if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-                            onResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
+                            deliverResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
                         }
                         destroyed -> {
                             lease.release()
                             releaseHistoryReservation(acceptedReservation)
-                            onResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                            deliverResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
                         }
                         else -> runHistoricalDownload(
                             progress = progress,
@@ -1747,6 +1785,9 @@ class MainActivity : AppCompatActivity() {
                             maintenanceWasBusy = maintenanceWasBusy || maintenanceWasBusyAtRequest,
                             maintenanceLease = lease,
                             bleReservation = acceptedReservation,
+                            logicalGeneration = gen,
+                            logicalManualSync = manualIntent,
+                            logicalAutomaticSync = automaticIntent,
                             onResult = onResult
                         )
                     }
@@ -1770,7 +1811,11 @@ class MainActivity : AppCompatActivity() {
                         if (destroyed || pendingHistoryReservation !== acceptedReservation) {
                             maintenanceLease.release()
                             releaseHistoryReservation(acceptedReservation)
-                            onResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                            deliverResult("CIRQA historical sync: terminal=failed,reason=screen-closed-before-connect")
+                        } else if (!historyDownloadHeaderController.isCurrent(gen)) {
+                            maintenanceLease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                            syncLog("history request dropped: stale during owner wait attempt=$attempt")
                         } else {
                             runHistoricalDownload(
                                 progress = progress,
@@ -1780,6 +1825,9 @@ class MainActivity : AppCompatActivity() {
                                 maintenanceWasBusy = maintenanceWasBusy,
                                 maintenanceLease = maintenanceLease,
                                 bleReservation = acceptedReservation,
+                                logicalGeneration = gen,
+                                logicalManualSync = manualIntent,
+                                logicalAutomaticSync = automaticIntent,
                                 onResult = onResult,
                             )
                         }
@@ -1801,12 +1849,10 @@ class MainActivity : AppCompatActivity() {
                 maintenanceLease.release()
                 releaseHistoryReservation(acceptedReservation)
                 if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-                onResult("CIRQA historical sync: terminal=failed,reason=history-reservation-stale")
+                deliverResult("CIRQA historical sync: terminal=failed,reason=history-reservation-stale")
             }
             return
         }
-        if (attempt == 1) deferredRetry = null // a new download supersedes a waiting retry
-        val gen = historyDownloadHeaderController.beginAttempt(attempt)
         fun updateHeader(p: HistorySyncProgress, begin: Boolean = false) = runOnUiThread {
             if (destroyed) return@runOnUiThread
             if (begin) {
@@ -1820,13 +1866,13 @@ class MainActivity : AppCompatActivity() {
             maintenanceLease.release()
             releaseHistoryReservation(acceptedReservation)
             updateHeader(HistorySyncProgress(HistorySyncStage.FAILED))
-            onResult("CIRQA historical sync: terminal=failed,reason=$reason")
+            deliverResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }) { paused ->
         fun failBeforeTransport(reason: String) {
             maintenanceLease.release()
             releaseHistoryReservation(acceptedReservation)
             if (paused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-            onResult("CIRQA historical sync: terminal=failed,reason=$reason")
+            deliverResult("CIRQA historical sync: terminal=failed,reason=$reason")
         }
         val identity = WearableIdentity(CirqaWearableProfile.IDENTITY_ID)
         historicalDownloadHandle?.cancel("A newer historical sync replaced this attempt")
@@ -1860,6 +1906,10 @@ class MainActivity : AppCompatActivity() {
         var syncFinishedSynchronously = false
         fun handleResult(message: String) {
             syncFinishedSynchronously = true
+            if (!historyDownloadHeaderController.isCurrent(gen)) {
+                syncLog("stale history result dropped attempt=$attempt")
+                return
+            }
             historicalDownloadHandle = null
             maintenanceLease.release()
             // #791 (S10 29.11.): the probe also reports progress ("ML-Test: Verbinde …", 5024 host data) through this
@@ -1868,8 +1918,15 @@ class MainActivity : AppCompatActivity() {
             BandActivityStore.record(getSharedPreferences(BandActivityStore.PREFS, MODE_PRIVATE), message, System.currentTimeMillis())
             runOnUiThread { if (!destroyed) { refreshBandActivity?.invoke(); dashboardRefresh?.invoke(); requestStreakSummaryRefresh(force = true); syncPositionTrackWithBand() } }
             val delay = HistorySyncRetryPolicy.delayFor(message, attempt)
-            // A quick retry (8 s) keeps the recording paused; before a long wait or at the end it runs again.
-            val keepPaused = delay != null && delay <= HistorySyncRetryPolicy.DELAY_MS
+            // A quick retry (8 s) keeps the recording paused and the BLE reservation; before a long wait
+            // or at the end it runs again. Long waits release the reservation so live can reconnect and
+            // re-enter normal History admission when the retry becomes due.
+            val keepPaused = HistorySyncRetryPolicy.keepsPausedAndReservation(delay)
+            val retainedReservation = if (keepPaused) acceptedReservation else null
+            if (delay != null && !keepPaused) {
+                releaseHistoryReservation(acceptedReservation)
+                syncLog("retry reservation released for long wait delayMs=$delay")
+            }
             syncLog("retry delayMs=$delay keepPaused=$keepPaused")
             if (!keepPaused) runOnUiThread { resumeRecordingAfterHistoryTransport(recordingWasPaused = paused) }
             if (delay != null) {
@@ -1879,7 +1936,7 @@ class MainActivity : AppCompatActivity() {
                 // the waiting report is shown meanwhile, so a busy band does not look like a hang
                 if (delay > HistorySyncRetryPolicy.DELAY_MS) {
                     updateHeader(HistorySyncProgress.fromReport(message))
-                    onResult(message)
+                    deliverResult(message)
                 }
                 // #803/7: once stop or save went out, a repeat only fetches files – it never sends end commands again,
                 // because by then a new activity could be running on the band.
@@ -1889,14 +1946,14 @@ class MainActivity : AppCompatActivity() {
                     pausedRetryPending = false
                     when {
                         destroyed -> {
-                            releaseHistoryReservation(acceptedReservation)
-                            onResult(message)
+                            retainedReservation?.let(::releaseHistoryReservation)
+                            deliverResult(message)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         !historyDownloadHeaderController.isCurrent(gen) -> {
                             // #803/8: another download started meanwhile and owns the band and the probe
                             syncLog("retry dropped: newer download")
-                            releaseHistoryReservation(acceptedReservation)
+                            retainedReservation?.let(::releaseHistoryReservation)
                             if (paused && keepPaused) restartRecordingAfterSync()
                         }
                         HistorySyncRetryPolicy.waitForForeground(activityInForeground, paused && keepPaused) -> {
@@ -1906,22 +1963,26 @@ class MainActivity : AppCompatActivity() {
                                 if (historyDownloadHeaderController.isCurrent(gen))
                                     runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                                         recordingPaused = false, maintenanceWasBusy = maintenanceWasBusy,
-                                        bleReservation = acceptedReservation, onResult = onResult)
+                                        bleReservation = retainedReservation, logicalGeneration = gen,
+                                        logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
+                                        onResult = onResult)
                                 else {
-                                    releaseHistoryReservation(acceptedReservation)
+                                    retainedReservation?.let(::releaseHistoryReservation)
                                     syncLog("retry dropped: newer download")
                                 }
                             }
                         }
                         else -> runHistoricalDownload(progress, attempt + 1, endActivity = retryEnd,
                             recordingPaused = paused && keepPaused, maintenanceWasBusy = maintenanceWasBusy,
-                            bleReservation = acceptedReservation, onResult = onResult)
+                            bleReservation = retainedReservation, logicalGeneration = gen,
+                            logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
+                            onResult = onResult)
                     }
                 }, delay)
             } else {
                 releaseHistoryReservation(acceptedReservation)
                 updateHeader(HistorySyncProgress.fromReport(message))
-                onResult(message)
+                deliverResult(message)
                 val deferredMaintenance = DashboardWorkerWatch.consumeDeferredMaintenanceRequest()
                 // The BLE operation ends once the verified files are durably journaled. Decode,
                 // generation activation and SQLite writes run independently on the maintenance worker.
@@ -1932,8 +1993,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val operationHandle = try { session.syncHistory(
-            reason = if (automaticHistoricalSyncActive) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
+            reason = if (automaticIntent) WearableSyncReason.AUTOMATIC else WearableSyncReason.MANUAL,
             listener = WearableEventListener { event ->
+                if (!historyDownloadHeaderController.isCurrent(gen)) {
+                    syncLog("stale history callback dropped attempt=$attempt")
+                    return@WearableEventListener
+                }
                 when (event) {
                     is WearableEvent.Progress -> {
                         if (event.operation != WearableOperation.HISTORICAL_SYNC) return@WearableEventListener
