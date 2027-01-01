@@ -31,6 +31,51 @@ internal enum class CoordinatedWriteKind {
     OTHER,
 }
 
+/** Fixed classification of maintenance state observed at a write-gate wait; never stores SQL or payloads. */
+internal enum class RecorderMaintenanceCorrelation {
+    NOT_RUNNING,
+    FIT_IMPORT,
+    ROLLUP,
+    RETENTION,
+    GENERATION,
+    OTHER,
+    UNKNOWN,
+}
+
+internal data class RecorderWaitCorrelation(
+    val gateOwner: CoordinatedWriteKind?,
+    val maintenance: RecorderMaintenanceCorrelation,
+    val backupPhase: BackupProgress.Phase?,
+    val fitImportActive: Boolean?,
+)
+
+internal data class RecorderGateOwnerHistory(
+    val kind: CoordinatedWriteKind?,
+    val waitCount: Long,
+    val totalWaitMs: Long,
+    val maxWaitMs: Long,
+)
+
+internal data class RecorderTaskDiagnostics(
+    val completedTasks: Long,
+    val slowestTaskTotalMs: Long?,
+    val slowestTaskPhasesMs: Map<RecorderWritePhase, Long>,
+    val slowestTaskSqliteAttempts: Int?,
+    val slowestTaskBusyBackoffs: Int?,
+    val slowestTaskBusyBackoffMs: Long?,
+    val slowestTaskGateWaitMs: Long?,
+    val slowestTaskErrorCode: String?,
+    val slowestTaskExhausted: Boolean?,
+    val maxSqliteAttemptsPerTask: Int?,
+    val maxBusyBackoffsPerTask: Int?,
+    val maxBusyBackoffWaitMs: Long?,
+    val lastErrorCode: String?,
+    val lastErrorExhausted: Boolean?,
+    val exhaustedTaskCount: Long,
+    val lastWaitCorrelation: RecorderWaitCorrelation?,
+    val slowestTaskCorrelation: RecorderWaitCorrelation?,
+)
+
 internal data class RecorderPhaseDuration(val count: Long, val totalMs: Long, val maxMs: Long)
 
 internal data class RecorderWritePhaseSnapshot(
@@ -38,7 +83,17 @@ internal data class RecorderWritePhaseSnapshot(
     val activeMs: Long?,
     val durations: Map<RecorderWritePhase, RecorderPhaseDuration>,
     val gateOwner: CoordinatedWriteKind?,
+    val gateOwnerHistory: List<RecorderGateOwnerHistory> = emptyList(),
+    val taskDiagnostics: RecorderTaskDiagnostics? = null,
 )
+
+/**
+ * Bounded, cross-service observation of the currently active backup phase. This is an operation-type
+ * correlation only; it is not a SQLite lock holder and never carries row, SQL or health data.
+ */
+internal object RecorderEnvironmentCorrelation {
+    @Volatile internal var backupPhase: BackupProgress.Phase? = null
+}
 
 /**
  * One bounded phase recorder per recorder service. The recorder path updates fixed-size enum-indexed arrays under
@@ -48,11 +103,15 @@ internal data class RecorderWritePhaseSnapshot(
 internal class RecorderWritePhaseTracker(
     private val nanoTime: java.util.function.LongSupplier = java.util.function.LongSupplier { System.nanoTime() },
     private val gateOwner: () -> CoordinatedWriteKind? = CirqaSqliteWriteGate::activeOwner,
+    private val maintenanceActive: () -> Boolean = { DashboardWorkerWatch.isMaintenanceBusy() },
+    private val maintenanceStage: () -> String? = { DashboardWorkerWatch.maintenanceStage },
+    private val backupPhase: () -> BackupProgress.Phase? = { RecorderEnvironmentCorrelation.backupPhase },
 ) {
     private val lock = Any()
-    private val counts = LongArray(RecorderWritePhase.entries.size)
-    private val totalsNs = LongArray(RecorderWritePhase.entries.size)
-    private val maximaNs = LongArray(RecorderWritePhase.entries.size)
+    private val phaseSlots = RecorderWritePhase.entries.size
+    private val counts = LongArray(phaseSlots)
+    private val totalsNs = LongArray(phaseSlots)
+    private val maximaNs = LongArray(phaseSlots)
     private var current = RecorderWritePhase.IDLE
     private var startedAtNs: Long = 0L
     /**
@@ -64,6 +123,53 @@ internal class RecorderWritePhaseTracker(
     /** Incremented under [lock] on every state change so stale gate-owner samples can be rejected. */
     @Volatile private var version = 0L
 
+    private val kindSlots = CoordinatedWriteKind.entries.size + 1
+    private val unknownKindIndex = CoordinatedWriteKind.entries.size
+    private val gateOwnerCounts = LongArray(kindSlots)
+    private val gateOwnerTotalsNs = LongArray(kindSlots)
+    private val gateOwnerMaxNs = LongArray(kindSlots)
+
+    private val taskObserved = BooleanArray(phaseSlots)
+    private val taskPhaseNs = LongArray(phaseSlots)
+    private val slowestTaskObserved = BooleanArray(phaseSlots)
+    private val slowestTaskPhaseNs = LongArray(phaseSlots)
+    private var taskActive = false
+    private var taskTotalNs = 0L
+    private var taskMaxGateWaitNs = 0L
+    private var taskMaxGateOwnerIndex = unknownKindIndex
+    private var taskMaxGateMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+    private var taskMaxGateBackupPhaseOrdinal = -1
+    private var taskMaxGateFitImport = -1
+    private var hasSlowestTask = false
+    private var slowestTaskTotalNs = 0L
+    private var slowestAttempts = -1
+    private var slowestBackoffs = -1
+    private var slowestBackoffWaitNs = 0L
+    private var slowestGateWaitNs = 0L
+    private var slowestErrorCode: String? = null
+    private var slowestExhausted: Boolean? = null
+    private var slowestGateOwnerIndex = unknownKindIndex
+    private var slowestMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+    private var slowestBackupPhaseOrdinal = -1
+    private var slowestFitImport = -1
+    private var completedTasks = 0L
+    private var maxSqliteAttempts = -1
+    private var maxBusyBackoffs = -1
+    private var maxBusyBackoffWaitNs = 0L
+    private var lastErrorCode: String? = null
+    private var lastErrorExhausted: Boolean? = null
+    private var exhaustedTaskCount = 0L
+
+    private var waitOwnerIndex = unknownKindIndex
+    private var waitMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+    private var waitBackupPhaseOrdinal = -1
+    private var waitFitImport = -1
+    private var hasLastWait = false
+    private var lastWaitOwnerIndex = unknownKindIndex
+    private var lastWaitMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+    private var lastWaitBackupPhaseOrdinal = -1
+    private var lastWaitFitImport = -1
+
     fun enter(next: RecorderWritePhase) {
         when (next) {
             RecorderWritePhase.IDLE -> finishPhase()
@@ -73,11 +179,87 @@ internal class RecorderWritePhaseTracker(
                 synchronized(lock) {
                     val now = nanoTime.getAsLong()
                     accrueLocked(now)
+                    if (next == RecorderWritePhase.WRITE_GATE_WAIT) captureWaitContextLocked()
                     current = next
                     startedAtNs = now
                     version++
                 }
             }
+        }
+    }
+
+    /** Begin one payload-free writer task; all per-task phase accumulators are fixed arrays. */
+    fun beginTask() {
+        synchronized(lock) {
+            taskActive = true
+            taskObserved.fill(false)
+            taskPhaseNs.fill(0L)
+            taskTotalNs = 0L
+            taskMaxGateWaitNs = 0L
+            taskMaxGateOwnerIndex = unknownKindIndex
+            taskMaxGateMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+            taskMaxGateBackupPhaseOrdinal = -1
+            taskMaxGateFitImport = -1
+        }
+    }
+
+    /** Close one writer task with bounded code-only metrics supplied by CirqaLocalLog. */
+    fun finishTask(metrics: CirqaAppendMetrics) {
+        synchronized(lock) {
+            if (!taskActive) return
+            taskActive = false
+            completedTasks++
+            val attempts = metrics.sqliteAttempts.coerceAtLeast(0)
+            val backoffs = metrics.busyBackoffs.coerceAtLeast(0)
+            val backoffWaitNs = metrics.busyRetryWaitNs.coerceAtLeast(0L)
+            if (attempts > maxSqliteAttempts) maxSqliteAttempts = attempts
+            if (backoffs > maxBusyBackoffs) maxBusyBackoffs = backoffs
+            if (backoffWaitNs > maxBusyBackoffWaitNs) maxBusyBackoffWaitNs = backoffWaitNs
+            if (metrics.errorCode != null) {
+                lastErrorCode = metrics.errorCode
+                lastErrorExhausted = metrics.exhausted
+            }
+            if (metrics.exhausted) exhaustedTaskCount++
+            if (!hasSlowestTask || taskTotalNs > slowestTaskTotalNs) {
+                hasSlowestTask = true
+                slowestTaskTotalNs = taskTotalNs
+                System.arraycopy(taskObserved, 0, slowestTaskObserved, 0, phaseSlots)
+                System.arraycopy(taskPhaseNs, 0, slowestTaskPhaseNs, 0, phaseSlots)
+                slowestAttempts = attempts
+                slowestBackoffs = backoffs
+                slowestBackoffWaitNs = backoffWaitNs
+                slowestGateWaitNs = taskMaxGateWaitNs
+                slowestErrorCode = metrics.errorCode
+                slowestExhausted = metrics.exhausted
+                slowestGateOwnerIndex = taskMaxGateOwnerIndex
+                slowestMaintenance = taskMaxGateMaintenance
+                slowestBackupPhaseOrdinal = taskMaxGateBackupPhaseOrdinal
+                slowestFitImport = taskMaxGateFitImport
+            }
+        }
+    }
+
+    private fun captureWaitContextLocked() {
+        val owner = gateOwner()
+        waitOwnerIndex = owner?.ordinal ?: unknownKindIndex
+        val active = maintenanceActive()
+        val stageText = if (active) maintenanceStage().orEmpty() else ""
+        waitMaintenance = when {
+            !active -> RecorderMaintenanceCorrelation.NOT_RUNNING
+            stageText.startsWith("FIT-import") -> RecorderMaintenanceCorrelation.FIT_IMPORT
+            stageText.startsWith("fine-rollups") || stageText.startsWith("Live-rollups") ||
+                stageText.startsWith("post-sync") -> RecorderMaintenanceCorrelation.ROLLUP
+            stageText.startsWith("FIT-retention") -> RecorderMaintenanceCorrelation.RETENTION
+            stageText.startsWith("FIT-generations") || stageText.startsWith("FIT-inventory") ->
+                RecorderMaintenanceCorrelation.GENERATION
+            stageText.isBlank() -> RecorderMaintenanceCorrelation.UNKNOWN
+            else -> RecorderMaintenanceCorrelation.OTHER
+        }
+        waitBackupPhaseOrdinal = backupPhase()?.ordinal ?: -1
+        waitFitImport = when {
+            owner == CoordinatedWriteKind.FIT_IMPORT || waitMaintenance == RecorderMaintenanceCorrelation.FIT_IMPORT -> 1
+            owner == null || waitMaintenance == RecorderMaintenanceCorrelation.UNKNOWN -> -1
+            else -> 0
         }
     }
 
@@ -122,6 +304,48 @@ internal class RecorderWritePhaseTracker(
             startedAtNs = 0L
             stopPhase = null
             stopStartedAtNs = 0L
+            gateOwnerCounts.fill(0L)
+            gateOwnerTotalsNs.fill(0L)
+            gateOwnerMaxNs.fill(0L)
+            taskObserved.fill(false)
+            taskPhaseNs.fill(0L)
+            slowestTaskObserved.fill(false)
+            slowestTaskPhaseNs.fill(0L)
+            taskActive = false
+            taskTotalNs = 0L
+            taskMaxGateWaitNs = 0L
+            taskMaxGateOwnerIndex = unknownKindIndex
+            taskMaxGateMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+            taskMaxGateBackupPhaseOrdinal = -1
+            taskMaxGateFitImport = -1
+            hasSlowestTask = false
+            slowestTaskTotalNs = 0L
+            slowestAttempts = -1
+            slowestBackoffs = -1
+            slowestBackoffWaitNs = 0L
+            slowestGateWaitNs = 0L
+            slowestErrorCode = null
+            slowestExhausted = null
+            slowestGateOwnerIndex = unknownKindIndex
+            slowestMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+            slowestBackupPhaseOrdinal = -1
+            slowestFitImport = -1
+            completedTasks = 0L
+            maxSqliteAttempts = -1
+            maxBusyBackoffs = -1
+            maxBusyBackoffWaitNs = 0L
+            lastErrorCode = null
+            lastErrorExhausted = null
+            exhaustedTaskCount = 0L
+            waitOwnerIndex = unknownKindIndex
+            waitMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+            waitBackupPhaseOrdinal = -1
+            waitFitImport = -1
+            hasLastWait = false
+            lastWaitOwnerIndex = unknownKindIndex
+            lastWaitMaintenance = RecorderMaintenanceCorrelation.UNKNOWN
+            lastWaitBackupPhaseOrdinal = -1
+            lastWaitFitImport = -1
             version++
         }
     }
@@ -133,6 +357,35 @@ internal class RecorderWritePhaseTracker(
         val countsCopy: LongArray
         val totalsCopy: LongArray
         val maximaCopy: LongArray
+        val gateCountsCopy: LongArray
+        val gateTotalsCopy: LongArray
+        val gateMaxCopy: LongArray
+        val taskObservedCopy: BooleanArray
+        val taskPhaseCopy: LongArray
+        val hasTask: Boolean
+        val taskCompleted: Long
+        val slowestTotalNs: Long
+        val slowestAttemptsValue: Int
+        val slowestBackoffsValue: Int
+        val slowestBackoffWaitValue: Long
+        val slowestGateWaitValue: Long
+        val slowestError: String?
+        val slowestExhaustedValue: Boolean?
+        val maxAttemptsValue: Int
+        val maxBackoffsValue: Int
+        val maxBackoffWaitValue: Long
+        val lastError: String?
+        val lastExhausted: Boolean?
+        val exhaustedTasks: Long
+        val hasLastWaitValue: Boolean
+        val lastOwner: Int
+        val lastMaintenance: RecorderMaintenanceCorrelation
+        val lastBackupOrdinal: Int
+        val lastFitImportValue: Int
+        val slowestOwner: Int
+        val slowestMaintenanceValue: RecorderMaintenanceCorrelation
+        val slowestBackupOrdinal: Int
+        val slowestFitImportValue: Int
         synchronized(lock) {
             observedVersion = version
             observedCurrent = when {
@@ -147,6 +400,35 @@ internal class RecorderWritePhaseTracker(
             countsCopy = counts.copyOf()
             totalsCopy = totalsNs.copyOf()
             maximaCopy = maximaNs.copyOf()
+            gateCountsCopy = gateOwnerCounts.copyOf()
+            gateTotalsCopy = gateOwnerTotalsNs.copyOf()
+            gateMaxCopy = gateOwnerMaxNs.copyOf()
+            taskObservedCopy = slowestTaskObserved.copyOf()
+            taskPhaseCopy = slowestTaskPhaseNs.copyOf()
+            hasTask = hasSlowestTask
+            taskCompleted = completedTasks
+            slowestTotalNs = slowestTaskTotalNs
+            slowestAttemptsValue = slowestAttempts
+            slowestBackoffsValue = slowestBackoffs
+            slowestBackoffWaitValue = slowestBackoffWaitNs
+            slowestGateWaitValue = slowestGateWaitNs
+            slowestError = slowestErrorCode
+            slowestExhaustedValue = slowestExhausted
+            maxAttemptsValue = maxSqliteAttempts
+            maxBackoffsValue = maxBusyBackoffs
+            maxBackoffWaitValue = maxBusyBackoffWaitNs
+            lastError = lastErrorCode
+            lastExhausted = lastErrorExhausted
+            exhaustedTasks = exhaustedTaskCount
+            hasLastWaitValue = hasLastWait
+            lastOwner = lastWaitOwnerIndex
+            lastMaintenance = lastWaitMaintenance
+            lastBackupOrdinal = lastWaitBackupPhaseOrdinal
+            lastFitImportValue = lastWaitFitImport
+            slowestOwner = slowestGateOwnerIndex
+            slowestMaintenanceValue = slowestMaintenance
+            slowestBackupOrdinal = slowestBackupPhaseOrdinal
+            slowestFitImportValue = slowestFitImport
         }
         val now = nanoTime.getAsLong()
         val ownerCandidate = if (observedCurrent == RecorderWritePhase.WRITE_GATE_WAIT) gateOwner() else null
@@ -163,13 +445,69 @@ internal class RecorderWritePhaseTracker(
                     maxMs = TimeUnit.NANOSECONDS.toMillis(maximaCopy[index]),
                 )
             }.toMap()
+        val gateHistory = buildList {
+            CoordinatedWriteKind.entries.forEachIndexed { index, kind ->
+                if (gateCountsCopy[index] > 0L) {
+                    add(RecorderGateOwnerHistory(
+                        kind = kind,
+                        waitCount = gateCountsCopy[index],
+                        totalWaitMs = TimeUnit.NANOSECONDS.toMillis(gateTotalsCopy[index]),
+                        maxWaitMs = TimeUnit.NANOSECONDS.toMillis(gateMaxCopy[index]),
+                    ))
+                }
+            }
+            if (gateCountsCopy[unknownKindIndex] > 0L) {
+                add(RecorderGateOwnerHistory(
+                    kind = null,
+                    waitCount = gateCountsCopy[unknownKindIndex],
+                    totalWaitMs = TimeUnit.NANOSECONDS.toMillis(gateTotalsCopy[unknownKindIndex]),
+                    maxWaitMs = TimeUnit.NANOSECONDS.toMillis(gateMaxCopy[unknownKindIndex]),
+                ))
+            }
+        }
+        val taskDiagnostics = if (taskCompleted == 0L) null else RecorderTaskDiagnostics(
+            completedTasks = taskCompleted,
+            slowestTaskTotalMs = if (hasTask) TimeUnit.NANOSECONDS.toMillis(slowestTotalNs) else null,
+            slowestTaskPhasesMs = if (!hasTask) emptyMap() else RecorderWritePhase.entries
+                .filter { it != RecorderWritePhase.IDLE && taskObservedCopy[it.ordinal] }
+                .associateWith { TimeUnit.NANOSECONDS.toMillis(taskPhaseCopy[it.ordinal]) },
+            slowestTaskSqliteAttempts = slowestAttemptsValue.takeIf { it >= 0 },
+            slowestTaskBusyBackoffs = slowestBackoffsValue.takeIf { it >= 0 },
+            slowestTaskBusyBackoffMs = if (hasTask) TimeUnit.NANOSECONDS.toMillis(slowestBackoffWaitValue) else null,
+            slowestTaskGateWaitMs = if (hasTask) TimeUnit.NANOSECONDS.toMillis(slowestGateWaitValue) else null,
+            slowestTaskErrorCode = slowestError,
+            slowestTaskExhausted = slowestExhaustedValue,
+            maxSqliteAttemptsPerTask = maxAttemptsValue.takeIf { it >= 0 },
+            maxBusyBackoffsPerTask = maxBackoffsValue.takeIf { it >= 0 },
+            maxBusyBackoffWaitMs = if (maxBackoffsValue >= 0) TimeUnit.NANOSECONDS.toMillis(maxBackoffWaitValue) else null,
+            lastErrorCode = lastError,
+            lastErrorExhausted = lastExhausted,
+            exhaustedTaskCount = exhaustedTasks,
+            lastWaitCorrelation = if (hasLastWaitValue) correlation(
+                lastOwner, lastMaintenance, lastBackupOrdinal, lastFitImportValue,
+            ) else null,
+            slowestTaskCorrelation = if (hasTask && slowestGateWaitValue > 0L) correlation(
+                slowestOwner, slowestMaintenanceValue, slowestBackupOrdinal, slowestFitImportValue,
+            ) else null,
+        )
         return RecorderWritePhaseSnapshot(
             current = observedCurrent,
             activeMs = observedStartedAtNs?.let { TimeUnit.NANOSECONDS.toMillis((now - it).coerceAtLeast(0L)) },
             durations = durations,
             gateOwner = coherentOwner,
+            gateOwnerHistory = gateHistory,
+            taskDiagnostics = taskDiagnostics,
         )
     }
+
+    private fun correlation(ownerIndex: Int, maintenance: RecorderMaintenanceCorrelation,
+                            backupOrdinal: Int, fitImport: Int): RecorderWaitCorrelation =
+        RecorderWaitCorrelation(
+            gateOwner = CoordinatedWriteKind.entries.getOrNull(ownerIndex),
+            maintenance = maintenance,
+            backupPhase = BackupProgress.Phase.entries.getOrNull(backupOrdinal),
+            fitImportActive = when (fitImport) { 1 -> true; 0 -> false; else -> null },
+        )
 
     /** Caller holds [lock]. */
     private fun accrueLocked(now: Long) {
@@ -187,7 +525,40 @@ internal class RecorderWritePhaseTracker(
     private fun recordLocked(phase: RecorderWritePhase, elapsed: Long) {
         val index = phase.ordinal
         if (counts[index] != Long.MAX_VALUE) counts[index]++
-        totalsNs[index] = if (Long.MAX_VALUE - totalsNs[index] < elapsed) Long.MAX_VALUE else totalsNs[index] + elapsed
+        totalsNs[index] = saturatingAdd(totalsNs[index], elapsed)
         if (elapsed > maximaNs[index]) maximaNs[index] = elapsed
+        if (taskActive && phase != RecorderWritePhase.DRAIN_WAIT && phase != RecorderWritePhase.DRAINED) {
+            taskObserved[index] = true
+            taskPhaseNs[index] = saturatingAdd(taskPhaseNs[index], elapsed)
+            taskTotalNs = saturatingAdd(taskTotalNs, elapsed)
+        }
+        if (phase == RecorderWritePhase.WRITE_GATE_WAIT) {
+            val ownerIndex = waitOwnerIndex.coerceIn(0, kindSlots - 1)
+            // Uncontended acquisitions have no observed gate holder and no correlated environment; they must
+            // neither inflate the unknown-owner history nor overwrite the last meaningful wait correlation.
+            val ownerObserved = waitOwnerIndex != unknownKindIndex
+            val environmentObserved = (waitMaintenance != RecorderMaintenanceCorrelation.NOT_RUNNING &&
+                waitMaintenance != RecorderMaintenanceCorrelation.UNKNOWN) || waitBackupPhaseOrdinal >= 0
+            if (ownerObserved || environmentObserved) {
+                if (gateOwnerCounts[ownerIndex] != Long.MAX_VALUE) gateOwnerCounts[ownerIndex]++
+                gateOwnerTotalsNs[ownerIndex] = saturatingAdd(gateOwnerTotalsNs[ownerIndex], elapsed)
+                if (elapsed > gateOwnerMaxNs[ownerIndex]) gateOwnerMaxNs[ownerIndex] = elapsed
+                hasLastWait = true
+                lastWaitOwnerIndex = waitOwnerIndex
+                lastWaitMaintenance = waitMaintenance
+                lastWaitBackupPhaseOrdinal = waitBackupPhaseOrdinal
+                lastWaitFitImport = waitFitImport
+            }
+            if (taskActive && elapsed > taskMaxGateWaitNs) {
+                taskMaxGateWaitNs = elapsed
+                taskMaxGateOwnerIndex = waitOwnerIndex
+                taskMaxGateMaintenance = waitMaintenance
+                taskMaxGateBackupPhaseOrdinal = waitBackupPhaseOrdinal
+                taskMaxGateFitImport = waitFitImport
+            }
+        }
     }
+
+    private fun saturatingAdd(a: Long, b: Long): Long =
+        if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
 }

@@ -18,6 +18,13 @@ internal data class CirqaAppendMetrics(
     val sqliteCallNs: Long,
     val busyRetryWaitNs: Long,
     val busyRetries: Int,
+    /** Actual SQLite insert attempts in this task (1..BUSY_RETRIES), independent of retry sleeps. */
+    val sqliteAttempts: Int = 1,
+    /** Actual BUSY backoff sleeps performed in this task (0..BUSY_RETRIES-1). */
+    val busyBackoffs: Int = 0,
+    /** Bounded error classification; null when the task persisted or no error was observed. */
+    val errorCode: String? = null,
+    val exhausted: Boolean = false,
 )
 
 /**
@@ -57,6 +64,7 @@ class CirqaLocalLog private constructor(
 
     fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
         val phases = writePhases
+        phases?.beginTask()
         phases?.enter(RecorderWritePhase.APPEND_MONITOR_WAIT)
         return synchronized(this) {
             appendWhileMonitorHeld(type, fields, phases)
@@ -74,11 +82,15 @@ class CirqaLocalLog private constructor(
         var sqliteCallNs = 0L
         var retryWaitNs = 0L
         var retries = 0
+        var sqliteAttempts = 0
+        var busyBackoffs = 0
+        var exhausted = false
         try {
             val line = lineBuilder(type, fields)
             // A transient SQLITE_BUSY ("database is locked") from a concurrent connection of this process must not
             // look like a full store: the recorder stops if the bounded retry cannot persist the row.
             repeat(BUSY_RETRIES) { attempt ->
+                sqliteAttempts++
                 try {
                     val callStartedNs = System.nanoTime()
                     try {
@@ -90,10 +102,14 @@ class CirqaLocalLog private constructor(
                     }
                 } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
                     retries++
-                    if (attempt == BUSY_RETRIES - 1) lastFailureCode = "sqlite_busy_exhausted"
+                    if (attempt == BUSY_RETRIES - 1) {
+                        lastFailureCode = "sqlite_busy_exhausted"
+                        exhausted = true
+                    }
                     phases?.enter(RecorderWritePhase.SQLITE_BUSY_RETRY)
                     try { onSqliteBusyForTest?.invoke() } catch (_: Exception) { }
                     if (attempt < BUSY_RETRIES - 1) {
+                        busyBackoffs++
                         val waitStartedNs = System.nanoTime()
                         phases?.enter(RecorderWritePhase.SQLITE_BUSY_BACKOFF)
                         try {
@@ -119,21 +135,24 @@ class CirqaLocalLog private constructor(
             }
             return false
         } finally {
+            val metrics = CirqaAppendMetrics(
+                type = type,
+                elapsedNs = (System.nanoTime() - startedNs).coerceAtLeast(0L),
+                sqliteCallNs = sqliteCallNs,
+                busyRetryWaitNs = retryWaitNs,
+                busyRetries = retries,
+                sqliteAttempts = sqliteAttempts,
+                busyBackoffs = busyBackoffs,
+                errorCode = lastFailureCode,
+                exhausted = exhausted,
+            )
+            phases?.finishPhase()
             try {
-                onAppendMetrics?.invoke(
-                    CirqaAppendMetrics(
-                        type = type,
-                        elapsedNs = (System.nanoTime() - startedNs).coerceAtLeast(0L),
-                        sqliteCallNs = sqliteCallNs,
-                        busyRetryWaitNs = retryWaitNs,
-                        busyRetries = retries,
-                    )
-                )
+                onAppendMetrics?.invoke(metrics)
             } catch (_: Exception) {
                 // Observability must never affect write outcome or queue drain.
-            } finally {
-                phases?.finishPhase()
             }
+            phases?.finishTask(metrics)
         }
     }
 
