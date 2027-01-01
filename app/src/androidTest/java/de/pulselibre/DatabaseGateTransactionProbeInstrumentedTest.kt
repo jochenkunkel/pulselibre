@@ -94,6 +94,8 @@ class DatabaseGateTransactionProbeInstrumentedTest {
         val gateHolds = ArrayList<Double>()
         val appendWaits = ArrayList<Double>()
         val appendWrites = ArrayList<Double>()
+        val gateWaits = ArrayList<Double>()
+        val postReleases = ArrayList<Double>()
         val appendEndToEnd = ArrayList<Double>()
         try {
             repeat(rounds) { round ->
@@ -159,6 +161,8 @@ class DatabaseGateTransactionProbeInstrumentedTest {
                     val waitNs = ConcurrentLinkedQueue<Long>()
                     val writeNs = ConcurrentLinkedQueue<Long>()
                     val endToEndNs = ConcurrentLinkedQueue<Long>()
+                    val taskStartedNs = AtomicLong()
+                    val appendDoneNs = AtomicLong()
                     val submitted = System.nanoTime()
                     val done = CountDownLatch(1)
                     val accepted = queue.submit(
@@ -169,9 +173,11 @@ class DatabaseGateTransactionProbeInstrumentedTest {
                         }
                     ) {
                         val started = System.nanoTime()
+                        taskStartedNs.set(started)
                         waitNs += started - submitted
                         val ok = liveLog.append("reading", mapOf("service" to 6, "bpm" to 71, "synthetic" to true))
-                        writeNs += System.nanoTime() - started
+                        appendDoneNs.set(System.nanoTime())
+                        writeNs += appendDoneNs.get() - started
                         if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
                     }
                     assertTrue("live offer must be accepted", accepted.accepted)
@@ -191,7 +197,9 @@ class DatabaseGateTransactionProbeInstrumentedTest {
                     val waitSample = waitNs.single() / 1_000_000.0
                     val writeSample = writeNs.single() / 1_000_000.0
                     val endSample = endToEndNs.single() / 1_000_000.0
-                    assertTrue("live append must wait for the bulk gate holder", waitSample >= 1.0)
+                    val gateWaitSample = (gateReleased.get() - taskStartedNs.get()).coerceAtLeast(0L) / 1_000_000.0
+                    val postReleaseSample = (appendDoneNs.get() - gateReleased.get()).coerceAtLeast(0L) / 1_000_000.0
+                    assertTrue("live append must wait for the bulk gate holder (gateWait=${gateWaitSample}ms)", gateWaitSample >= 1.0)
                     CirqaDatabase(context).use { check ->
                         val r = check.readableDatabase
                         r.assertQuickCheckOk()
@@ -208,13 +216,17 @@ class DatabaseGateTransactionProbeInstrumentedTest {
                     appendWaits += waitSample
                     appendWrites += writeSample
                     appendEndToEnd += endSample
+                    gateWaits += gateWaitSample
+                    postReleases += postReleaseSample
                     println(
                         "DB_GATE_TX_PROBE round=${round + 1} bulkRows=$bulkRows " +
                             "gateHoldMs=${"%.3f".format(java.util.Locale.ROOT, gateMs)} " +
                             "holdBeforeTxMs=${"%.3f".format(java.util.Locale.ROOT, beforeTxNs / 1_000_000.0)} " +
                             "transactionMs=${"%.3f".format(java.util.Locale.ROOT, txMs)} " +
-                            "appendWaitMs=${"%.3f".format(java.util.Locale.ROOT, waitSample)} " +
-                            "appendWriteMs=${"%.3f".format(java.util.Locale.ROOT, writeSample)} " +
+                            "appendQueueWaitMs=${"%.3f".format(java.util.Locale.ROOT, waitSample)} " +
+                            "gateWaitMs=${"%.3f".format(java.util.Locale.ROOT, gateWaitSample)} " +
+                            "appendPostGateMs=${"%.3f".format(java.util.Locale.ROOT, postReleaseSample)} " +
+                            "appendTaskMs=${"%.3f".format(java.util.Locale.ROOT, writeSample)} " +
                             "appendEndToEndMs=${"%.3f".format(java.util.Locale.ROOT, endSample)} " +
                             "busyRetries=${busyRetries.get()} busyWaitMs=${busyWaitMs.get()} queuePeak=${queue.snapshot().peakInFlight} " +
                             "dbWal=${fileBytes(context, CirqaDatabase.DATABASE_NAME)} dirBefore=$dirBefore dirAfter=${directoryBytes(context.root)} " +
@@ -231,8 +243,10 @@ class DatabaseGateTransactionProbeInstrumentedTest {
                 "DB_GATE_TX_PROBE_SUMMARY samples=$rounds bulkRows=$bulkRows " +
                     "gateHoldMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(gateHolds))} " +
                     "transactionMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(txDurations))} " +
-                    "appendWaitMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(appendWaits))} " +
-                    "appendWriteMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(appendWrites))} " +
+                    "gateWaitMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(gateWaits))} " +
+                    "appendPostGateMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(postReleases))} " +
+                    "appendQueueWaitMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(appendWaits))} " +
+                    "appendTaskMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(appendWrites))} " +
                     "appendEndToEndMs[p50]=${"%.3f".format(java.util.Locale.ROOT, median(appendEndToEnd))} " +
                     "scope=synthetic_sqlite_no_hardware"
             )
