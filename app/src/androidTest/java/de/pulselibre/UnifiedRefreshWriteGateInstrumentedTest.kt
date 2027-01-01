@@ -1,0 +1,596 @@
+package de.pulselibre
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
+import android.os.Debug
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * P0 UNIFIED_REFRESH: correctness of targeted incremental projection updates and a fully synthetic
+ * API-35 measurement of the write-gate hold against live appends, readers and a full-rebuild reference.
+ * No device, hardware or production database is touched.
+ */
+@RunWith(AndroidJUnit4::class)
+class UnifiedRefreshWriteGateInstrumentedTest {
+    // ---------------------------------------------------------------------------------------------------------
+    // Functional projection tests (small in-memory schema, no Android state).
+    // ---------------------------------------------------------------------------------------------------------
+    private lateinit var db: SQLiteDatabase
+    private val t0 = 1_795_000_000_000L
+
+    private fun sha(ch: Char) = ch.toString().repeat(64)
+
+    @Before fun createSchema() {
+        db = SQLiteDatabase.create(null)
+        db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE observations(
+            device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
+            unit TEXT NOT NULL, sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER,
+            PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
+        db.execSQL("CREATE INDEX observations_by_time ON observations(measured_at_ms)")
+        db.execSQL("""CREATE TABLE fit_observation_provenance(
+            sample_id TEXT PRIMARY KEY NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL,
+            measured_at_ms INTEGER NOT NULL, source_sha256 TEXT NOT NULL, record_ordinal INTEGER NOT NULL,
+            global_message_number INTEGER NOT NULL, field_number INTEGER NOT NULL, quality TEXT NOT NULL,
+            decoder_version TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX fit_provenance_by_source ON fit_observation_provenance(source_sha256, record_ordinal)")
+        db.execSQL("CREATE INDEX fit_provenance_by_metric_time ON fit_observation_provenance(metric, measured_at_ms)")
+        db.execSQL("""CREATE TABLE fit_decoder_generations(
+            generation_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL, decoder_version TEXT NOT NULL,
+            profile_version TEXT NOT NULL, output_digest TEXT NOT NULL, output_count INTEGER NOT NULL,
+            decoded_field_count INTEGER NOT NULL DEFAULT 0, completed_at_ms INTEGER NOT NULL,
+            UNIQUE(source_sha256, decoder_version, profile_version), UNIQUE(generation_id, source_sha256))""")
+        db.execSQL("""CREATE TABLE fit_generation_observations(
+            generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL,
+            measured_at_ms INTEGER NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, received_at_ms INTEGER,
+            record_ordinal INTEGER NOT NULL, global_message_number INTEGER NOT NULL, field_number INTEGER NOT NULL,
+            quality TEXT NOT NULL, timestamp_origin TEXT NOT NULL, PRIMARY KEY(generation_id, sample_id))""")
+        db.execSQL("CREATE INDEX fit_generation_observations_by_time ON fit_generation_observations(measured_at_ms)")
+        db.execSQL("""CREATE TABLE fit_active_generations(
+            source_sha256 TEXT PRIMARY KEY NOT NULL, generation_id TEXT NOT NULL UNIQUE)""")
+    }
+
+    @After fun closeSchema() = db.close()
+
+    private fun generation(source: String, gen: String, decoder: String = "17") {
+        db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version, output_digest, output_count, completed_at_ms) VALUES(?,?,?,?,?,0,0)",
+            arrayOf(gen, source, decoder, "21.223.0", gen))
+    }
+
+    private fun row(gen: String, sample: String, metric: String, unit: String, at: Long, value: Double,
+                    origin: String = "DIRECT", writeLegacy: Boolean = true) {
+        db.execSQL("""INSERT OR IGNORE INTO fit_generation_observations(generation_id, sample_id, device_id, metric,
+            measured_at_ms, value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
+            VALUES(?, ?, 'fit', ?, ?, ?, ?, NULL, 0, 55, 27, 'PROFILE_VALID', ?)""",
+            arrayOf<Any?>(gen, sample, metric, at, value, unit, origin))
+        if (writeLegacy) {
+            db.execSQL("INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms) VALUES('fit', ?, ?, ?, ?, ?, NULL)",
+                arrayOf<Any?>(metric, at, value, unit, sample))
+            db.execSQL("INSERT OR IGNORE INTO fit_observation_provenance(sample_id, device_id, metric, measured_at_ms, source_sha256, record_ordinal, global_message_number, field_number, quality, decoder_version) SELECT ?, 'fit', ?, ?, source_sha256, 0, 55, 27, 'PROFILE_VALID', '17' FROM fit_decoder_generations WHERE generation_id=?",
+                arrayOf<Any?>(sample, metric, at, gen))
+        }
+        db.execSQL("UPDATE fit_decoder_generations SET output_count=(SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?) WHERE generation_id=?",
+            arrayOf(gen, gen))
+    }
+
+    private fun activate(source: String, gen: String) {
+        db.execSQL("INSERT INTO fit_active_generations(source_sha256, generation_id) VALUES(?, ?) ON CONFLICT(source_sha256) DO UPDATE SET generation_id=excluded.generation_id",
+            arrayOf(source, gen))
+    }
+
+    private fun flags(): Map<String, Int> = db.rawQuery(
+        "SELECT sample_id, display_duplicate FROM unified_measurements WHERE origin='band' ORDER BY sample_id", null
+    ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
+
+    private fun snapshot(): List<String> = db.rawQuery(
+        """SELECT origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate
+           FROM unified_measurements ORDER BY origin, device_id, metric, measured_at_ms, sample_id""", null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) add((0 until c.columnCount).joinToString("|") { if (c.isNull(it)) "<null>" else c.getString(it) })
+        }
+    }
+
+    private fun assertMatchesFullRebuild(label: String) {
+        val incremental = snapshot()
+        db.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
+        UnifiedMeasurements(db).refresh()
+        assertEquals("$label: incremental projection differs from full rebuild", snapshot(), incremental)
+    }
+
+    @Test fun incrementalRefreshUpdatesDuplicatesAdditionsRemovalsRetentionAndPruning() {
+        val a = sha('a'); val b = sha('b'); val c = sha('c'); val d = sha('d'); val e = sha('0'); val f = sha('f')
+        // Initial active generations.
+        generation(a, sha('1')); activate(a, sha('1'))
+        row(sha('1'), "sa1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('1'), "sa2", "heart_rate", "bpm", t0 + 2000, 61.0)
+        row(sha('1'), "sa3", "stress", "device_scale", t0 + 2000, 30.0)
+        generation(b, sha('2')); activate(b, sha('2'))
+        row(sha('2'), "sb1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('2'), "sb2", "heart_rate", "bpm", t0 + 3000, 62.0)
+        generation(c, sha('3')); activate(c, sha('3'))
+        row(sha('3'), "sc1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        generation(d, sha('4')); activate(d, sha('4'))
+        row(sha('4'), "sd1", "heart_rate", "bpm", t0 + 2000, 61.0, origin = "UNKNOWN")
+        row(sha('4'), "sd2", "heart_rate", "bpm", t0 + 4000, 63.0)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        assertEquals(mapOf("sa1" to 0, "sa2" to 0, "sa3" to 0, "sb1" to 1, "sb2" to 0,
+            "sc1" to 1, "sd1" to 0, "sd2" to 0), flags())
+
+        // Replace source a: sa2/sa3 disappear, sa4 matches sb2 (a < b), sc1 still duplicate via a/b.
+        generation(a, sha('5'), decoder = "18")
+        row(sha('5'), "sa1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('5'), "sa4", "heart_rate", "bpm", t0 + 3000, 62.0)
+        row(sha('5'), "sa5", "stress", "device_scale", t0 + 2000, 30.0)
+        activate(a, sha('5'))
+        unified.refresh()
+        val afterA = flags()
+        assertTrue(afterA.keys.none { it == "sa2" || it == "sa3" })
+        assertEquals(1, afterA["sb2"])
+        assertEquals(1, afterA["sb1"])
+        assertEquals(1, afterA["sc1"])
+        assertMatchesFullRebuild("replace a")
+
+        // A newly added smallest source e makes d's matching row a duplicate; removing e reverts it.
+        generation(e, sha('6')); activate(e, sha('6'))
+        row(sha('6'), "se1", "heart_rate", "bpm", t0 + 4000, 63.0)
+        unified.refresh()
+        assertEquals(0, flags()["se1"])
+        assertEquals(1, flags()["sd2"])
+        assertMatchesFullRebuild("add smallest source")
+        db.execSQL("DELETE FROM fit_active_generations WHERE source_sha256=?", arrayOf(e))
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "se1" })
+        assertEquals(0, flags()["sd2"])
+        assertMatchesFullRebuild("remove source")
+
+        // Retention removes a row from b's active generation in place (same generation id, new output count).
+        db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id=? AND sample_id='sb1'", arrayOf(sha('2')))
+        row(sha('2'), "sb2", "heart_rate", "bpm", t0 + 3000, 62.0) // refresh output_count
+        db.execSQL("UPDATE fit_decoder_generations SET output_count=(SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?) WHERE generation_id=?",
+            arrayOf(sha('2'), sha('2')))
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "sb1" })
+        assertMatchesFullRebuild("retention row removal")
+
+        // Previous active generation pruned after activation: provenance still identifies old projected rows.
+        generation(b, sha('7'), decoder = "18")
+        row(sha('7'), "sb3", "heart_rate", "bpm", t0 + 5000, 64.0)
+        activate(b, sha('7'))
+        db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id=?", arrayOf(sha('2')))
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "sb2" })
+        assertEquals(0, flags()["sb3"])
+        assertMatchesFullRebuild("pruned previous generation")
+
+        // Replay-only generation rows (no observations/provenance) are still replaced/deleted via old generation keys.
+        generation(f, sha('8')); activate(f, sha('8'))
+        row(sha('8'), "sf1", "heart_rate", "bpm", t0 + 6000, 65.0, writeLegacy = false)
+        unified.refresh()
+        assertTrue(flags().containsKey("sf1"))
+        generation(f, sha('9'), decoder = "18")
+        row(sha('9'), "sf2", "heart_rate", "bpm", t0 + 6000, 66.0, writeLegacy = false)
+        activate(f, sha('9'))
+        unified.refresh()
+        assertTrue("replay-only old row must be removed", flags().keys.none { it == "sf1" })
+        assertEquals(0, flags()["sf2"])
+        assertMatchesFullRebuild("replay-only replacement")
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Synthetic gate/live measurement (isolated file database, API 35 only, no hardware).
+    // ---------------------------------------------------------------------------------------------------------
+    private class IsolatedContext(
+        private val base: Context, val root: File, private val prefix: String
+    ) : ContextWrapper(base) {
+        private val names = LinkedHashSet<String>()
+        private val files = File(root, "files").apply { mkdirs() }
+        private val noBackup = File(root, "no_backup").apply { mkdirs() }
+        private val cache = File(root, "cache").apply { mkdirs() }
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = files
+        override fun getNoBackupFilesDir(): File = noBackup
+        override fun getCacheDir(): File = cache
+        override fun getDatabasePath(name: String): File = File(root, name).also { it.parentFile?.mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+            val disk = "${prefix}_$name"; names += disk
+            return base.getSharedPreferences(disk, mode)
+        }
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?): SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+        override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
+                                         errorHandler: DatabaseErrorHandler?): SQLiteDatabase =
+            SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name).absolutePath, factory, errorHandler)
+        fun cleanup() {
+            names.forEach { base.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+            root.deleteRecursively()
+        }
+    }
+
+    private fun isolated(): IsolatedContext {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "unified-refresh-").toFile()
+        return IsolatedContext(base, root, "unified-refresh-${UUID.randomUUID()}-")
+    }
+
+    private fun dbBytes(context: Context): Pair<Long, Long> {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        return main.length() to File(main.path + "-wal").length()
+    }
+
+    private fun pssKb(): Int = try { Debug.getPss() } catch (_: Exception) { -1 }
+
+    private fun p95(values: List<Long>): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        return sorted[((sorted.size - 1) * 95 / 100)] / 1_000_000.0
+    }
+
+    private fun maxMs(values: List<Long>): Double = (values.maxOrNull() ?: 0L) / 1_000_000.0
+    private fun medianMs(values: List<Long>): Double =
+        if (values.isEmpty()) 0.0 else values.sorted()[values.size / 2] / 1_000_000.0
+
+    private data class LoadResult(
+        val wallMs: Double,
+        val livePersisted: Int,
+        val accepted: Long,
+        val rejected: Long,
+        val busyRetries: Int,
+        val gateWaitsNs: List<Long>,
+        val insertNs: List<Long>,
+        val taskWallNs: List<Long>,
+        val maxQueueWaitMs: Long,
+        val maxStoreCallMs: Long,
+        val observedCounts: Set<Long>,
+    )
+
+    private fun runWithLiveLoad(
+        context: IsolatedContext,
+        reader: (() -> Long)? = null,
+        refresh: () -> Unit
+    ): LoadResult {
+        val liveDb = CirqaDatabase(context)
+        val liveStore = object : CirqaEventLineStore {
+            val gateWaits = CopyOnWriteArrayList<Long>()
+            val insertTimes = CopyOnWriteArrayList<Long>()
+            override fun appendLine(line: String): Boolean {
+                val started = System.nanoTime()
+                var acquired = started
+                var inserted = false
+                var finished = started
+                CirqaSqliteWriteGate.withWrite {
+                    acquired = System.nanoTime()
+                    inserted = liveDb.insertLine(line)
+                    finished = System.nanoTime()
+                }
+                gateWaits += (acquired - started).coerceAtLeast(0L)
+                insertTimes += (finished - acquired).coerceAtLeast(0L)
+                return inserted
+            }
+        }
+        val log = CirqaLocalLog(liveStore)
+        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "synthetic-live-writer") }
+        val queue = BoundedLiveWriteQueue(executor = executor, capacity = 64)
+        val busyRetries = AtomicLong()
+        log.onAppendMetrics = { m -> busyRetries.addAndGet(m.busyRetries.toLong()) }
+        val stop = AtomicBoolean(false)
+        val liveDone = CountDownLatch(1)
+        val producerFailure = AtomicReference<Throwable?>()
+        val submitted = AtomicLong()
+        val persisted = AtomicLong()
+        val rejected = AtomicLong()
+        val taskWalls = CopyOnWriteArrayList<Long>()
+        val observedCounts = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        val readerThread = reader?.let { query ->
+            Thread {
+                while (!stop.get()) {
+                    try { observedCounts += query() } catch (_: Exception) { }
+                    Thread.sleep(5L)
+                }
+            }.also { it.start() }
+        }
+        val producer = Thread {
+            try {
+                var i = 0
+                while (!stop.get()) {
+                    val submittedAt = System.nanoTime()
+                    val taskDone = CountDownLatch(1)
+                    val result = queue.submit(onComplete = { completion ->
+                        if (completion == LiveWriteTaskResult.PERSISTED) persisted.incrementAndGet()
+                        taskWalls += (System.nanoTime() - submittedAt)
+                        taskDone.countDown()
+                    }) {
+                        val ok = log.append("reading", mapOf(
+                            "service" to 6, "bpm" to (60 + (i % 40)),
+                            "syntheticUnifiedRefresh" to true
+                        ))
+                        if (ok) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                    }
+                    if (!result.accepted) rejected.incrementAndGet()
+                    submitted.incrementAndGet()
+                    taskDone.await(30, TimeUnit.SECONDS)
+                    i++
+                    Thread.sleep(15L)
+                }
+            } catch (t: Throwable) { producerFailure.set(t) } finally { liveDone.countDown() }
+        }
+        producer.start()
+        Thread.sleep(80L) // let the live path run before the projection transaction starts
+        val started = System.nanoTime()
+        var refreshFailure: Throwable? = null
+        var wallMs = 0.0
+        try {
+            refresh()
+        } catch (t: Throwable) {
+            refreshFailure = t
+        } finally {
+            wallMs = (System.nanoTime() - started) / 1_000_000.0
+            stop.set(true)
+            producer.join(30_000)
+            liveDone.await(15, TimeUnit.SECONDS)
+            readerThread?.join(5_000)
+            queue.shutdown { }
+            executor.shutdown()
+            executor.awaitTermination(15, TimeUnit.SECONDS)
+            try { liveDb.close() } catch (_: Exception) { }
+        }
+        val failure = refreshFailure ?: producerFailure.get()
+        if (failure != null) throw AssertionError("synthetic refresh/live load failed: $failure", failure)
+        val snapshot = queue.snapshot()
+        assertEquals("all accepted live tasks must persist", persisted.get(), snapshot.persisted)
+        assertEquals("no live failures", 0L, snapshot.failed)
+        assertEquals("no live admission rejects", 0L, rejected.get())
+        return LoadResult(
+            wallMs = wallMs,
+            livePersisted = persisted.get().toInt(),
+            accepted = submitted.get(),
+            rejected = rejected.get(),
+            busyRetries = busyRetries.get().toInt(),
+            gateWaitsNs = liveStore.gateWaits.toList(),
+            insertNs = liveStore.insertTimes.toList(),
+            taskWallNs = taskWalls.toList(),
+            maxQueueWaitMs = snapshot.maxQueueWaitMs,
+            maxStoreCallMs = snapshot.maxStoreCallMs,
+            observedCounts = observedCounts
+        )
+    }
+
+    private fun populate(context: Context, days: Int) {
+        val startMs = t0
+        CirqaDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            for (firstDay in 0 until days step 30) {
+                val lastDay = minOf(firstDay + 30, days)
+                val firstMinute = firstDay * 1440
+                val lastMinute = lastDay * 1440
+                db.beginTransaction()
+                try {
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDay - 1})
+                        INSERT INTO fit_sources(source_sha256, file_bytes, relative_path, validated_at_ms, decoder_version, profile_version)
+                        SELECT printf('%064x', n + 1), 1000, 'synthetic/' || n || '.fit', 0, 'bench', 'bench' FROM d""")
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDay - 1})
+                        INSERT INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version,
+                            output_digest, output_count, decoded_field_count, completed_at_ms)
+                        SELECT printf('%064x', n + 100000), printf('%064x', n + 1), 'bench', 'bench', printf('%064x', 0),
+                            2736, 0, 0 FROM d""")
+                    db.execSQL("""WITH RECURSIVE d(n) AS (SELECT $firstDay UNION ALL SELECT n + 1 FROM d WHERE n < ${lastDay - 1})
+                        INSERT INTO fit_active_generations(source_sha256, generation_id)
+                        SELECT printf('%064x', n + 1), printf('%064x', n + 100000) FROM d""")
+                    db.execSQL("DROP TABLE IF EXISTS temp.bench_rows")
+                    db.execSQL("""CREATE TEMP TABLE bench_rows AS
+                        WITH RECURSIVE m(n) AS (SELECT $firstMinute UNION ALL SELECT n + 1 FROM m WHERE n < ${lastMinute - 1})
+                        SELECT n, 'heart_rate' AS metric, 'bpm' AS unit, 50 + ((n + 1) * 7) % 60 AS value FROM m
+                        UNION ALL SELECT n, 'respiration', 'breaths/min', 10 + (n + 1) % 8 FROM m WHERE n % 2 = 0
+                        UNION ALL SELECT n, 'stress', 'device_scale', ((n + 1) * 13) % 100 FROM m WHERE n % 3 = 0
+                        UNION ALL SELECT n, 'spo2', 'percent', 90 + (n + 1) % 10 FROM m WHERE n % 15 = 0""")
+                    db.execSQL("""INSERT INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms)
+                        SELECT 'cirqa-fit', metric, $startMs + n * 60000, value, unit, metric || '-' || n, NULL FROM temp.bench_rows""")
+                    db.execSQL("""INSERT INTO fit_observation_provenance(sample_id, device_id, metric, measured_at_ms, source_sha256,
+                            record_ordinal, global_message_number, field_number, quality, decoder_version)
+                        SELECT metric || '-' || n, 'cirqa-fit', metric, $startMs + n * 60000, printf('%064x', n / 1440 + 1),
+                            n % 1440, 55, 27, 'PROFILE_VALID', 'bench' FROM temp.bench_rows""")
+                    db.execSQL("""INSERT INTO fit_generation_observations(generation_id, sample_id, device_id, metric, measured_at_ms,
+                            value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
+                        SELECT printf('%064x', n / 1440 + 100000), metric || '-' || n, 'cirqa-fit', metric,
+                            $startMs + n * 60000, value, unit, NULL, n % 1440, 55, 27, 'PROFILE_VALID', 'DIRECT'
+                        FROM temp.bench_rows""")
+                    db.execSQL("DROP TABLE temp.bench_rows")
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+            }
+        }
+    }
+
+    private fun changedSources(days: Int, changed: Int): List<Int> =
+        if (changed <= 1) listOf(0) else (0 until changed).map { it * (days - 1) / (changed - 1) }.distinct()
+
+    private fun activateNewGenerationsForBenchmark(context: Context, days: Int, changed: Int) {
+        val selected = changedSources(days, changed)
+        CirqaDatabase(context).use { helper ->
+            val db = helper.writableDatabase
+            db.beginTransaction()
+            try {
+                for (day in selected) {
+                    val source = String.format("%064x", day + 1)
+                    val oldGen = String.format("%064x", day + 100000)
+                    val newGen = String.format("%064x", day + 500000)
+                    db.execSQL("""INSERT OR IGNORE INTO fit_decoder_generations(generation_id, source_sha256, decoder_version, profile_version,
+                        output_digest, output_count, decoded_field_count, completed_at_ms)
+                        VALUES(?, ?, 'bench2', 'bench2', ?, 2737, 0, 0)""",
+                        arrayOf(newGen, source, String.format("%064x", 0)))
+                    db.execSQL("""INSERT OR IGNORE INTO fit_generation_observations(generation_id, sample_id, device_id, metric,
+                        measured_at_ms, value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
+                        SELECT ?, sample_id, device_id, metric, measured_at_ms, value, unit, received_at_ms, record_ordinal,
+                            global_message_number, field_number, quality, timestamp_origin
+                        FROM fit_generation_observations WHERE generation_id=?""", arrayOf(newGen, oldGen))
+                    val extraAt = t0 + day * 86_400_000L + 3_600_000L + 17L
+                    val extraSample = "changed-$day"
+                    db.execSQL("""INSERT OR IGNORE INTO fit_generation_observations(generation_id, sample_id, device_id, metric,
+                        measured_at_ms, value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
+                        VALUES(?, ?, 'cirqa-fit', 'heart_rate', ?, 71.0, 'bpm', NULL, 1440, 55, 27, 'PROFILE_VALID', 'DIRECT')""",
+                        arrayOf(newGen, extraSample, extraAt))
+                    db.execSQL("UPDATE fit_decoder_generations SET output_count=(SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?) WHERE generation_id=?",
+                        arrayOf(newGen, newGen))
+                    db.execSQL("INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms) VALUES('cirqa-fit', 'heart_rate', ?, 71.0, 'bpm', ?, NULL)",
+                        arrayOf<Any?>(extraAt, extraSample))
+                    db.execSQL("""INSERT OR IGNORE INTO fit_observation_provenance(sample_id, device_id, metric, measured_at_ms, source_sha256,
+                        record_ordinal, global_message_number, field_number, quality, decoder_version)
+                        VALUES(?, 'cirqa-fit', 'heart_rate', ?, ?, 1440, 55, 27, 'PROFILE_VALID', 'bench2')""",
+                        arrayOf<Any?>(extraSample, extraAt, source))
+                    db.execSQL("UPDATE fit_active_generations SET generation_id=? WHERE source_sha256=?", arrayOf(newGen, source))
+                }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+    }
+
+    private fun bandDigest(db: SQLiteDatabase): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        db.rawQuery("""SELECT origin, device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms, fit_message, display_duplicate
+            FROM unified_measurements WHERE origin='band' ORDER BY origin, device_id, metric, measured_at_ms, sample_id""", null)
+            .use { c -> while (c.moveToNext()) for (i in 0 until c.columnCount) {
+                val v = if (c.isNull(i)) "<null>" else c.getString(i)
+                digest.update(v.toByteArray(Charsets.UTF_8)); digest.update(0)
+            } }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun bandCount(db: SQLiteDatabase): Long = db.rawQuery(
+        "SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null
+    ).use { it.moveToFirst(); it.getLong(0) }
+
+    @Test fun syntheticRefreshGateHoldWithLiveWritersReadersAndFullRebuildReference() {
+        val days = 60
+        val changedCount = 6
+        val context = isolated()
+        try {
+            populate(context, days)
+            val fixtureBytes = dbBytes(context)
+            val fixtureRows = CirqaDatabase(context).use { helper ->
+                val d = helper.writableDatabase
+                listOf("observations", "fit_observation_provenance", "fit_generation_observations")
+                    .associateWith { table -> d.rawQuery("SELECT COUNT(*) FROM $table", null).use { it.moveToFirst(); it.getLong(0) } }
+            }
+            println("UNIFIED_REFRESH_GATE_FIXTURE days=$days changedSources=$changedCount " +
+                "dbBytes=${fixtureBytes.first} walBytes=${fixtureBytes.second} rows=$fixtureRows " +
+                "databaseBudgetTarget=not_reached_2_9GB scope=synthetic_api35_no_hardware")
+
+            // Warm schema and initial full historical projection (excluded from before/after measurement).
+            val warmStarted = System.nanoTime()
+            CirqaDatabase(context).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                UnifiedMeasurements(helper.writableDatabase).refresh()
+            }
+            val warmMs = (System.nanoTime() - warmStarted) / 1_000_000.0
+            val baselineBand = CirqaDatabase(context).use { bandCount(it.writableDatabase) }
+            val baselineDigest = CirqaDatabase(context).use { bandDigest(it.writableDatabase) }
+            assertEquals((days * 2736).toLong(), baselineBand)
+            println("UNIFIED_REFRESH_GATE_WARMUP warmMs=${"%.1f".format(java.util.Locale.ROOT, warmMs)} bandRows=$baselineBand")
+
+            activateNewGenerationsForBenchmark(context, days, changedCount)
+            val expectedNewBand = baselineBand + changedCount
+
+            // A) Incremental source refresh with live writes and a reader observing atomic visibility.
+            val bandDbA = CirqaDatabase(context)
+            val readerHelper = CirqaDatabase(context)
+            val incremental = try {
+                runWithLiveLoad(context,
+                    reader = {
+                        readerHelper.readableDatabase.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null)
+                            .use { it.moveToFirst(); it.getLong(0) }
+                    }
+                ) { UnifiedMeasurements(bandDbA.writableDatabase).refresh() }
+            } finally { bandDbA.close(); readerHelper.close() }
+            val (afterIncBand, afterIncDigest) = CirqaDatabase(context).use {
+                bandCount(it.writableDatabase) to bandDigest(it.writableDatabase)
+            }
+            assertEquals(expectedNewBand, afterIncBand)
+            val observed = incremental.observedCounts
+            assertTrue("reader saw partial band projection: $observed (old=$baselineBand new=$expectedNewBand)",
+                observed.all { it == baselineBand || it == expectedNewBand })
+            val incEvents = countLiveMarkerEvents(context)
+            assertEquals(incremental.livePersisted.toLong(), incEvents)
+            assertEquals(0, incremental.busyRetries)
+            val incBytes = dbBytes(context)
+            println("UNIFIED_REFRESH_GATE incremental " +
+                "wallMs=${"%.1f".format(java.util.Locale.ROOT, incremental.wallMs)} " +
+                "bandRowsBefore=$baselineBand bandRowsAfter=$afterIncBand " +
+                "liveAccepted=${incremental.accepted} livePersisted=${incremental.livePersisted} liveFailed=0 liveRejected=${incremental.rejected} " +
+                "busyRetries=${incremental.busyRetries} " +
+                "gateWaitMs[p50=${"%.3f".format(java.util.Locale.ROOT, medianMs(incremental.gateWaitsNs))} " +
+                "p95=${"%.3f".format(java.util.Locale.ROOT, p95(incremental.gateWaitsNs))} " +
+                "max=${"%.3f".format(java.util.Locale.ROOT, maxMs(incremental.gateWaitsNs))}] " +
+                "insertMs[p50=${"%.3f".format(java.util.Locale.ROOT, medianMs(incremental.insertNs))} " +
+                "p95=${"%.3f".format(java.util.Locale.ROOT, p95(incremental.insertNs))} " +
+                "max=${"%.3f".format(java.util.Locale.ROOT, maxMs(incremental.insertNs))}] " +
+                "taskWallMs[max=${"%.3f".format(java.util.Locale.ROOT, maxMs(incremental.taskWallNs))}] " +
+                "queueMaxWaitMs=${incremental.maxQueueWaitMs} storeCallMaxMs=${incremental.maxStoreCallMs} " +
+                "readerDistinctCounts=$observed dbBytes=${incBytes.first} walBytes=${incBytes.second} " +
+                "pssKb=${pssKb()} scope=synthetic_api35_no_hardware")
+
+            // B) Full rebuild reference with the same fixture and live load; projection must match exactly.
+            // Drain any events committed after refresh's live step, then clear only the historical state marker.
+            CirqaDatabase(context).use { UnifiedMeasurements(it.writableDatabase).refresh() }
+            CirqaDatabase(context).use { helper ->
+                helper.writableDatabase.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
+            }
+            val bandDbB = CirqaDatabase(context)
+            val full = try {
+                runWithLiveLoad(context) { UnifiedMeasurements(bandDbB.writableDatabase).refresh() }
+            } finally { bandDbB.close() }
+            val (afterFullBand, afterFullDigest) = CirqaDatabase(context).use {
+                bandCount(it.writableDatabase) to bandDigest(it.writableDatabase)
+            }
+            assertEquals(expectedNewBand, afterFullBand)
+            assertEquals("incremental projection differs from full rebuild after live load", afterIncDigest, afterFullDigest)
+            assertEquals(full.livePersisted.toLong(), countLiveMarkerEvents(context))
+            assertEquals(0, full.busyRetries)
+            val fullBytes = dbBytes(context)
+            println("UNIFIED_REFRESH_GATE full_rebuild " +
+                "wallMs=${"%.1f".format(java.util.Locale.ROOT, full.wallMs)} " +
+                "bandRows=$afterFullBand parityWithIncremental=true " +
+                "liveAccepted=${full.accepted} livePersisted=${full.livePersisted} liveFailed=0 liveRejected=${full.rejected} " +
+                "busyRetries=${full.busyRetries} " +
+                "gateWaitMs[p50=${"%.3f".format(java.util.Locale.ROOT, medianMs(full.gateWaitsNs))} " +
+                "p95=${"%.3f".format(java.util.Locale.ROOT, p95(full.gateWaitsNs))} " +
+                "max=${"%.3f".format(java.util.Locale.ROOT, maxMs(full.gateWaitsNs))}] " +
+                "insertMs[p50=${"%.3f".format(java.util.Locale.ROOT, medianMs(full.insertNs))} " +
+                "p95=${"%.3f".format(java.util.Locale.ROOT, p95(full.insertNs))} " +
+                "max=${"%.3f".format(java.util.Locale.ROOT, maxMs(full.insertNs))}] " +
+                "taskWallMs[max=${"%.3f".format(java.util.Locale.ROOT, maxMs(full.taskWallNs))}] " +
+                "queueMaxWaitMs=${full.maxQueueWaitMs} storeCallMaxMs=${full.maxStoreCallMs} " +
+                "dbBytes=${fullBytes.first} walBytes=${fullBytes.second} pssKb=${pssKb()} " +
+                "databaseBudgetTarget=not_reached_2_9GB scope=synthetic_api35_no_hardware")
+        } finally {
+            context.cleanup()
+        }
+    }
+
+    private fun countLiveMarkerEvents(context: Context): Long = CirqaDatabase(context).use { helper ->
+        helper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM events WHERE kind='reading' AND payload_json LIKE '%\"syntheticUnifiedRefresh\":true%'", null
+        ).use { it.moveToFirst(); it.getLong(0) }
+    }
+}
