@@ -200,7 +200,7 @@ internal object FitSelectiveRetention {
                    settings: AggregationPreferences.Settings, authorized: Boolean): Outcome {
         if (!authorized || settings.rawDays == 0 || series.metric !in METRICS) return Outcome(0,"protected or unauthorized")
         val cutoff = de.pulselibre.datenaggregation.RetentionPolicy.calendarCutoff(Instant.ofEpochMilli(now), settings.rawDays, zone)
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         db.beginTransaction()
         try {
             ObservationRollups.ensureSchema(db)

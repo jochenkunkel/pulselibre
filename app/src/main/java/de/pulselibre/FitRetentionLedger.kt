@@ -79,7 +79,7 @@ internal object FitRetentionLedger {
     fun ensureSchema(db: SQLiteDatabase) {
         if (db.hasUserTable(TABLE) && db.hasUserColumn(TABLE, "source_sha256") &&
             db.hasUserIndex("${TABLE}_series") && db.hasUserIndex("${TABLE}_source")) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
                 generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL,
                 metric TEXT NOT NULL, unit TEXT NOT NULL, day_start_ms INTEGER NOT NULL, day_end_ms INTEGER NOT NULL,

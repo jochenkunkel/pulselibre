@@ -17,7 +17,7 @@ internal object CirqaRawNotificationArchive {
     /** Caller owns the database/session and must catch storage errors. */
     fun archive(db: SQLiteDatabase, bytes: ByteArray, at: Long): Boolean {
         if (bytes.isEmpty() || bytes.size > DownloadedFileArchive.MAX_BYTES || at < 0) return false
-        withCoordinatedSqliteWrite {
+        withCoordinatedSqliteWrite(CoordinatedWriteKind.MAINTENANCE) {
             DownloadedFileArchive.store(db, bytes, REFERENCE, "notification", at)
         }
         return true

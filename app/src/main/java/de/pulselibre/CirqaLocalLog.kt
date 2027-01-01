@@ -28,6 +28,7 @@ class CirqaLocalLog private constructor(
     private val context: Context?,
     private val lineStore: CirqaEventLineStore,
     private val lineBuilder: (type: String, fields: Map<String, Any?>) -> String,
+    @Volatile internal var writePhases: RecorderWritePhaseTracker?,
 ) {
     constructor(context: Context) : this(
         context = context,
@@ -35,12 +36,17 @@ class CirqaLocalLog private constructor(
             CirqaDatabase(context).use { db -> db.insertLine(line) }
         },
         lineBuilder = Companion::buildLine,
+        writePhases = null,
     )
 
     internal constructor(
         lineStore: CirqaEventLineStore,
         lineBuilder: (type: String, fields: Map<String, Any?>) -> String = Companion::buildLine,
-    ) : this(context = null, lineStore = lineStore, lineBuilder = lineBuilder)
+    ) : this(context = null, lineStore = lineStore, lineBuilder = lineBuilder, writePhases = null)
+
+    internal constructor(lineStore: CirqaEventLineStore, writePhases: RecorderWritePhaseTracker) : this(
+        context = null, lineStore = lineStore, lineBuilder = Companion::buildLine, writePhases = writePhases,
+    )
 
     /** Test observation for a real SQLite BUSY result, used to release a competing FIT transaction deterministically. */
     @Volatile internal var onSqliteBusyForTest: (() -> Unit)? = null
@@ -49,8 +55,21 @@ class CirqaLocalLog private constructor(
     /** Bounded, non-sensitive classification for the most recent append; never includes SQL or event contents. */
     @Volatile internal var lastFailureCode: String? = null
 
-    @Synchronized fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
+    fun append(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
+        val phases = writePhases
+        phases?.enter(RecorderWritePhase.APPEND_MONITOR_WAIT)
+        return synchronized(this) {
+            appendWhileMonitorHeld(type, fields, phases)
+        }
+    }
+
+    private fun appendWhileMonitorHeld(
+        type: String,
+        fields: Map<String, Any?>,
+        phases: RecorderWritePhaseTracker?,
+    ): Boolean {
         val startedNs = System.nanoTime()
+        phases?.enter(RecorderWritePhase.EVENT_BUILD)
         lastFailureCode = null
         var sqliteCallNs = 0L
         var retryWaitNs = 0L
@@ -72,9 +91,11 @@ class CirqaLocalLog private constructor(
                 } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
                     retries++
                     if (attempt == BUSY_RETRIES - 1) lastFailureCode = "sqlite_busy_exhausted"
+                    phases?.enter(RecorderWritePhase.SQLITE_BUSY_RETRY)
                     try { onSqliteBusyForTest?.invoke() } catch (_: Exception) { }
                     if (attempt < BUSY_RETRIES - 1) {
                         val waitStartedNs = System.nanoTime()
+                        phases?.enter(RecorderWritePhase.SQLITE_BUSY_BACKOFF)
                         try {
                             Thread.sleep(BUSY_RETRY_DELAY_MS)
                         } catch (_: InterruptedException) {
@@ -110,6 +131,8 @@ class CirqaLocalLog private constructor(
                 )
             } catch (_: Exception) {
                 // Observability must never affect write outcome or queue drain.
+            } finally {
+                phases?.finishPhase()
             }
         }
     }

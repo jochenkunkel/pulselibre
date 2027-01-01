@@ -25,7 +25,7 @@ object FineObservationRollups {
         if (!live) FitRetentionLedger.ensureSchema(db)
         val TABLE = if (live) LIVE_TABLE else FineObservationRollups.TABLE
         if (db.hasUserTable(TABLE) && db.hasUserIndex("${TABLE}_time")) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS $TABLE (
                 device_id TEXT NOT NULL, metric TEXT NOT NULL, unit TEXT NOT NULL,
                 tier_minutes INTEGER NOT NULL CHECK(tier_minutes IN (5, 15)),
@@ -191,7 +191,7 @@ object FineObservationRollups {
             .use { it.moveToFirst() }
         if (!hasRawTable) return 0
         var removed = 0
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             val rawCutoff = if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db)
@@ -386,7 +386,7 @@ object FineObservationRollups {
         // Never read from before the proven raw boundary. Incomplete first
         // buckets are excluded below, independently for each tier.
         var committedWritten = 0
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.ROLLUP) {
         db.beginTransaction()
         try {
             val earliestBucketStart = maxOf(fromMs, if (live) LiveRollups.liveCutoff(db) else ObservationRollups.rawCutoff(db))

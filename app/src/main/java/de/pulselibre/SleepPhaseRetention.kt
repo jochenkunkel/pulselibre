@@ -9,7 +9,7 @@ internal object SleepPhaseRetention {
 
     fun ensureSchema(db: SQLiteDatabase) {
         if (db.hasUserTable(TABLE)) return
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
             db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE (id INTEGER PRIMARY KEY CHECK(id=1), cutoff_ms INTEGER NOT NULL)")
         }
     }
@@ -30,7 +30,7 @@ internal object SleepPhaseRetention {
         val before = cutoff(db)
         val effective = maxOf(target, before)
         if (effective <= 0L) return 0
-        CirqaSqliteWriteGate.withWrite {
+        CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.MAINTENANCE) {
         db.beginTransaction()
         try {
             val generations = db.rawQuery(
