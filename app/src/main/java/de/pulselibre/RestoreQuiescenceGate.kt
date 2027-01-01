@@ -32,6 +32,13 @@ internal object RestoreQuiescenceGate {
 
     fun isExclusive(): Boolean = lock.withLock { owner != null }
 
+    /** Test-only cleanup for fail-closed close-failure scenarios that deliberately leak a writer lease. */
+    internal fun resetForTest() = lock.withLock {
+        owner = null
+        activeWriters = 0
+        noWriters.signalAll()
+    }
+
     fun awaitWritersIdle(timeoutMs: Long): Boolean = lock.withLock {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (activeWriters > 0) {
