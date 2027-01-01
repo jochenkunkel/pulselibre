@@ -800,7 +800,7 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertEquals(7, read.current?.queue?.peakInFlight)
 
             RecorderLiveQueueDiagnosticsStore.finish(
-                prefs, c, snapshot(), clean = true, storePhases = storePhases(),
+                prefs, c, snapshot().copy(peakInFlight = 7), clean = true, storePhases = storePhases(),
                 generationStartedAtElapsedMs = 2_000L, nowMs = 5_000L, nowElapsedMs = 5_000L,
             )
             // Newer generation finished without ACTIVE slot; old B callback cannot overwrite C terminal evidence.
