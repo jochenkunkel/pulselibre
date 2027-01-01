@@ -13,7 +13,6 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -269,39 +268,46 @@ class EventPersistenceDiagnosticsTest {
     }
 
     @Test fun testLaboratoryOffersReadOnlyEventPersistenceLookup() {
+        fun views(root: View): List<View> {
+            val result = mutableListOf<View>()
+            fun visit(view: View) {
+                result += view
+                if (view is ViewGroup) {
+                    for (index in 0 until view.childCount) visit(view.getChildAt(index))
+                }
+            }
+            visit(root)
+            return result
+        }
         ActivityScenario.launch(CirqaTestLaboratoryActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val views = mutableListOf<View>()
-                fun visit(view: View) {
-                    views += view
-                    if (view is ViewGroup) {
-                        for (index in 0 until view.childCount) visit(view.getChildAt(index))
-                    }
-                }
-                visit(activity.findViewById(android.R.id.content))
-                assertTrue(views.filterIsInstance<TextView>().any {
+                val all = views(activity.findViewById(android.R.id.content))
+                assertTrue(all.filterIsInstance<TextView>().any {
                     it.text.toString().contains("Einzelereignis-Persistenzprüfung")
                 })
-                val button = views.filterIsInstance<Button>().first {
+                val button = all.filterIsInstance<Button>().first {
                     it.text.toString() == "Vorhandensein prüfen"
                 }
-                val input = views.filterIsInstance<EditText>().first()
+                val input = all.filterIsInstance<EditText>().first()
                 assertFalse("lookup key must not be saved in instance state", input.isSaveEnabled)
                 input.setText("not-a-key")
                 button.performClick()
-                val deadline = System.currentTimeMillis() + 5_000
-                var output = ""
-                while (System.currentTimeMillis() < deadline) {
-                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                        output = views.filterIsInstance<TextView>().map { it.text.toString() }
-                            .firstOrNull { it.startsWith("Ergebnis:") }.orEmpty()
-                    }
-                    if (output.isNotEmpty()) break
-                    Thread.sleep(25)
-                }
-                assertTrue("read-only invalid key result shown: $output", output.contains("NICHT VERFÜGBAR"))
-                assertFalse("lookup key must not be rendered: $output", output.contains("not-a-key"))
             }
+            val deadline = System.currentTimeMillis() + 5_000
+            var output = ""
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity { activity ->
+                    output = views(activity.findViewById(android.R.id.content))
+                        .filterIsInstance<TextView>()
+                        .map { it.text.toString() }
+                        .firstOrNull { it.startsWith("Ergebnis:") }
+                        .orEmpty()
+                }
+                if (output.isNotEmpty()) break
+                Thread.sleep(25)
+            }
+            assertTrue("read-only invalid key result shown: $output", output.contains("NICHT VERFÜGBAR"))
+            assertFalse("lookup key must not be rendered: $output", output.contains("not-a-key"))
         }
     }
 
