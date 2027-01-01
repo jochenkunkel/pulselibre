@@ -559,17 +559,15 @@ class UnifiedRefreshWriteGateInstrumentedTest {
             CirqaDatabase(context).use { helper ->
                 helper.writableDatabase.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
             }
+            val fullEventsBefore = countLiveMarkerEvents(context)
             val bandDbB = CirqaDatabase(context)
             val full = try {
                 runWithLiveLoad(context) { UnifiedMeasurements(bandDbB.writableDatabase).refresh() }
             } finally { bandDbB.close() }
+            val fullEventsAfter = countLiveMarkerEvents(context)
             val (afterFullBand, afterFullDigest) = CirqaDatabase(context).use {
                 bandCount(it.writableDatabase) to bandDigest(it.writableDatabase)
             }
-            assertEquals(expectedNewBand, afterFullBand)
-            assertEquals("incremental projection differs from full rebuild after live load", afterIncDigest, afterFullDigest)
-            assertEquals(full.livePersisted.toLong(), countLiveMarkerEvents(context))
-            assertEquals(0, full.busyRetries)
             val fullBytes = dbBytes(context)
             println("UNIFIED_REFRESH_GATE full_rebuild " +
                 "wallMs=${"%.1f".format(java.util.Locale.ROOT, full.wallMs)} " +
@@ -586,6 +584,10 @@ class UnifiedRefreshWriteGateInstrumentedTest {
                 "queueMaxWaitMs=${full.maxQueueWaitMs} storeCallMaxMs=${full.maxStoreCallMs} " +
                 "dbBytes=${fullBytes.first} walBytes=${fullBytes.second} pssKb=${pssKb()} " +
                 "databaseBudgetTarget=not_reached_2_9GB scope=synthetic_api35_no_hardware")
+            assertEquals(expectedNewBand, afterFullBand)
+            assertEquals("incremental projection differs from full rebuild after live load", afterIncDigest, afterFullDigest)
+            assertEquals(full.livePersisted.toLong(), fullEventsAfter - fullEventsBefore)
+            assertEquals(0, full.busyRetries)
         } finally {
             context.cleanup()
         }
