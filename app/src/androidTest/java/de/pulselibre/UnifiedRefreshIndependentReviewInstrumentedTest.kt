@@ -183,7 +183,7 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
         assertEquals("same-sample correction must replace value", 64.0,
             db.rawQuery("SELECT value FROM unified_measurements WHERE sample_id='sa1'", null).use { it.moveToFirst(); it.getDouble(0) }, 0.0)
         assertEquals(1, afterA["sb2"])
-        assertEquals(1, afterA["sb1"])
+        assertEquals("value correction removes duplicate with b/c", 0, afterA["sb1"])
         assertEquals(1, afterA["sc1"])
         assertEquals(0, afterA["sa4"])
         assertMatchesFullRebuild("replace same-size generation with correction")
@@ -834,8 +834,8 @@ class UnifiedRefreshIndependentReviewInstrumentedTest {
                 while (!stop.get()) {
                     val t = System.nanoTime()
                     try {
-                        probeDb.execSQL("BEGIN IMMEDIATE")
-                        probeDb.execSQL("ROLLBACK")
+                        probeDb.beginTransactionNonExclusive()
+                        try { /* no writes; just hold/rollback the SQLite write transaction */ } finally { probeDb.endTransaction() }
                         if (!CirqaSqliteWriteGate.lock.isLocked && first.get() >= 0L) break
                     } catch (_: SQLiteException) {
                         attempts.incrementAndGet()
