@@ -312,7 +312,8 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                 if (receivedAtMs == null) { batchUnreadable++; continue }
                 parsedRows += LiveReadingFields.rows(id, item, receivedAtMs)
             }
-            CirqaSqliteWriteGate.withWrite {            db.beginTransaction()
+            CirqaSqliteWriteGate.withWrite(CoordinatedWriteKind.UNIFIED_REFRESH) {
+            db.beginTransaction()
             try {
                 for (row in parsedRows) {
                     insert.clearBindings()
