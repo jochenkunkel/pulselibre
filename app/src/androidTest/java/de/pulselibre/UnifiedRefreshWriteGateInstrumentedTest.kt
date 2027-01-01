@@ -240,7 +240,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         return main.length() to File(main.path + "-wal").length()
     }
 
-    private fun pssKb(): Int = try { Debug.getPss() } catch (_: Exception) { -1 }
+    private fun pssKb(): Long = try { Debug.getPss() } catch (_: Exception) { -1L }
 
     private fun p95(values: List<Long>): Double {
         if (values.isEmpty()) return 0.0
@@ -450,7 +450,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
                     db.execSQL("""INSERT OR IGNORE INTO fit_generation_observations(generation_id, sample_id, device_id, metric,
                         measured_at_ms, value, unit, received_at_ms, record_ordinal, global_message_number, field_number, quality, timestamp_origin)
                         VALUES(?, ?, 'cirqa-fit', 'heart_rate', ?, 71.0, 'bpm', NULL, 1440, 55, 27, 'PROFILE_VALID', 'DIRECT')""",
-                        arrayOf(newGen, extraSample, extraAt))
+                        arrayOf<Any?>(newGen, extraSample, extraAt))
                     db.execSQL("UPDATE fit_decoder_generations SET output_count=(SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?) WHERE generation_id=?",
                         arrayOf(newGen, newGen))
                     db.execSQL("INSERT OR IGNORE INTO observations(device_id, metric, measured_at_ms, value, unit, sample_id, received_at_ms) VALUES('cirqa-fit', 'heart_rate', ?, 71.0, 'bpm', ?, NULL)",
