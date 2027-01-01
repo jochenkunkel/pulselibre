@@ -219,6 +219,13 @@ object DatabaseBackup {
         writeSnapshot(context, destination, BackupProgress.NONE)
 
     private fun writeSnapshot(context: Context, destination: OutputStream, progress: BackupProgress): DatabaseBackupReport {
+        // Bounded, payload-free operation-phase correlation for recorder diagnostics. This is an operation
+        // type only and never identifies a native SQLite lock holder.
+        val tracked = BackupProgress { phase, done, total ->
+            RecorderEnvironmentCorrelation.backupPhase = phase
+            progress.update(phase, done, total)
+        }
+        try {
             synchronized(restoreLock) {
                 // The archive is built in the cache first: say so clearly instead of failing halfway with a disk error.
                 val database = DatabaseFiles.sizes(context).databaseBytes
@@ -228,9 +235,9 @@ object DatabaseBackup {
                 }
                 val temp = File.createTempFile("pulselibre-backup-", ".zip", context.cacheDir)
                 try {
-                    val report = writeArchive(context, temp, progress)
+                    val report = writeArchive(context, temp, tracked)
                     val size = temp.length().coerceAtLeast(1)
-                    progress.update(BackupProgress.Phase.COPY, 0, 100)
+                    tracked.update(BackupProgress.Phase.COPY, 0, 100)
                     BufferedInputStream(FileInputStream(temp)).use { source ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         var copied = 0L
@@ -242,7 +249,7 @@ object DatabaseBackup {
                             require(copied <= MAX_ARCHIVE_BYTES) { "Backup-Datei überschreitet das Größenlimit" }
                             destination.write(buffer, 0, count)
                             val percent = (copied * 100 / size).toInt()
-                            if (percent != shown) { shown = percent; progress.update(BackupProgress.Phase.COPY, percent, 100) }
+                            if (percent != shown) { shown = percent; tracked.update(BackupProgress.Phase.COPY, percent, 100) }
                         }
                         destination.flush()
                     }
@@ -251,6 +258,9 @@ object DatabaseBackup {
                     temp.delete()
                 }
             }
+        } finally {
+            RecorderEnvironmentCorrelation.backupPhase = null
+        }
     }
 
     /** Read, bound, checksum and validate the complete archive before showing overwrite confirmation. */

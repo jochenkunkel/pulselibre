@@ -2,6 +2,7 @@ package de.pulselibre
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.time.Instant
@@ -187,11 +188,116 @@ internal object RecorderLiveQueueDiagnosticsStore {
                 .put("total_ms", duration.totalMs)
                 .put("max_ms", duration.maxMs))
         }
+        val historyRows = JSONArray()
+        snapshot.gateOwnerHistory.forEach { row ->
+            historyRows.put(JSONObject()
+                .put("kind", row.kind?.name ?: JSONObject.NULL)
+                .put("wait_count", row.waitCount)
+                .put("total_wait_ms", row.totalWaitMs)
+                .put("max_wait_ms", row.maxWaitMs))
+        }
         return JSONObject()
             .put("current", snapshot.current.name)
             .put("active_ms", snapshot.activeMs ?: JSONObject.NULL)
             .put("gate_owner", snapshot.gateOwner?.name ?: JSONObject.NULL)
             .put("durations", durationRows)
+            .put("gate_owner_history", historyRows)
+            .put("task_diagnostics", snapshot.taskDiagnostics?.let(::encodeTaskDiagnostics) ?: JSONObject.NULL)
+    }
+
+    private fun encodeTaskDiagnostics(task: RecorderTaskDiagnostics): JSONObject {
+        val phases = JSONObject()
+        task.slowestTaskPhasesMs.forEach { (phase, ms) -> phases.put(phase.name, ms) }
+        fun putOptional(target: JSONObject, key: String, value: Any?) =
+            target.put(key, value ?: JSONObject.NULL)
+        return JSONObject()
+            .put("completed_tasks", task.completedTasks)
+            .put("slowest_task_phases_ms", phases)
+            .put("exhausted_task_count", task.exhaustedTaskCount)
+            .put("last_wait_correlation", encodeCorrelation(task.lastWaitCorrelation))
+            .put("slowest_task_correlation", encodeCorrelation(task.slowestTaskCorrelation))
+            .also { json ->
+                putOptional(json, "slowest_task_total_ms", task.slowestTaskTotalMs)
+                putOptional(json, "slowest_task_sqlite_attempts", task.slowestTaskSqliteAttempts)
+                putOptional(json, "slowest_task_busy_backoffs", task.slowestTaskBusyBackoffs)
+                putOptional(json, "slowest_task_busy_backoff_ms", task.slowestTaskBusyBackoffMs)
+                putOptional(json, "slowest_task_gate_wait_ms", task.slowestTaskGateWaitMs)
+                putOptional(json, "slowest_task_error_code", task.slowestTaskErrorCode)
+                putOptional(json, "slowest_task_exhausted", task.slowestTaskExhausted)
+                putOptional(json, "max_sqlite_attempts_per_task", task.maxSqliteAttemptsPerTask)
+                putOptional(json, "max_busy_backoffs_per_task", task.maxBusyBackoffsPerTask)
+                putOptional(json, "max_busy_backoff_wait_ms", task.maxBusyBackoffWaitMs)
+                putOptional(json, "last_error_code", task.lastErrorCode)
+                putOptional(json, "last_error_exhausted", task.lastErrorExhausted)
+            }
+    }
+
+    private fun encodeCorrelation(value: RecorderWaitCorrelation?): Any = value?.let {
+        JSONObject()
+            .put("gate_owner", it.gateOwner?.name ?: JSONObject.NULL)
+            .put("maintenance", it.maintenance.name)
+            .put("backup_phase", it.backupPhase?.name ?: JSONObject.NULL)
+            .put("fit_import_active", it.fitImportActive ?: JSONObject.NULL)
+    } ?: JSONObject.NULL
+
+    private fun decodeOptionalLong(json: JSONObject, key: String): Long? =
+        if (!json.has(key) || json.isNull(key)) null else json.getLong(key)
+
+    private fun decodeOptionalInt(json: JSONObject, key: String): Int? =
+        if (!json.has(key) || json.isNull(key)) null else json.getInt(key)
+
+    private fun decodeOptionalString(json: JSONObject, key: String): String? =
+        if (!json.has(key) || json.isNull(key)) null else json.getString(key)
+
+    private fun decodeOptionalBoolean(json: JSONObject, key: String): Boolean? =
+        if (!json.has(key) || json.isNull(key)) null else json.getBoolean(key)
+
+    private fun decodeCorrelation(json: JSONObject?): RecorderWaitCorrelation? {
+        if (json == null) return null
+        val ownerText = decodeOptionalString(json, "gate_owner")
+        val gateOwner = if (ownerText == null) null
+        else try { CoordinatedWriteKind.valueOf(ownerText) } catch (_: Exception) { null }
+        val maintenanceText = decodeOptionalString(json, "maintenance")
+        val maintenance = if (maintenanceText == null) RecorderMaintenanceCorrelation.UNKNOWN
+        else try { RecorderMaintenanceCorrelation.valueOf(maintenanceText) } catch (_: Exception) {
+            RecorderMaintenanceCorrelation.UNKNOWN
+        }
+        val backupText = decodeOptionalString(json, "backup_phase")
+        val backupPhase = if (backupText == null) null
+        else try { BackupProgress.Phase.valueOf(backupText) } catch (_: Exception) { null }
+        return RecorderWaitCorrelation(
+            gateOwner = gateOwner,
+            maintenance = maintenance,
+            backupPhase = backupPhase,
+            fitImportActive = decodeOptionalBoolean(json, "fit_import_active"),
+        )
+    }
+
+    private fun decodeTaskDiagnostics(json: JSONObject?): RecorderTaskDiagnostics? {
+        if (json == null) return null
+        val phaseJson = json.optJSONObject("slowest_task_phases_ms") ?: JSONObject()
+        val phases = RecorderWritePhase.entries.mapNotNull { phase ->
+            if (phaseJson.has(phase.name)) phase to phaseJson.getLong(phase.name) else null
+        }.toMap()
+        return RecorderTaskDiagnostics(
+            completedTasks = json.optLong("completed_tasks"),
+            slowestTaskTotalMs = decodeOptionalLong(json, "slowest_task_total_ms"),
+            slowestTaskPhasesMs = phases,
+            slowestTaskSqliteAttempts = decodeOptionalInt(json, "slowest_task_sqlite_attempts"),
+            slowestTaskBusyBackoffs = decodeOptionalInt(json, "slowest_task_busy_backoffs"),
+            slowestTaskBusyBackoffMs = decodeOptionalLong(json, "slowest_task_busy_backoff_ms"),
+            slowestTaskGateWaitMs = decodeOptionalLong(json, "slowest_task_gate_wait_ms"),
+            slowestTaskErrorCode = decodeOptionalString(json, "slowest_task_error_code"),
+            slowestTaskExhausted = decodeOptionalBoolean(json, "slowest_task_exhausted"),
+            maxSqliteAttemptsPerTask = decodeOptionalInt(json, "max_sqlite_attempts_per_task"),
+            maxBusyBackoffsPerTask = decodeOptionalInt(json, "max_busy_backoffs_per_task"),
+            maxBusyBackoffWaitMs = decodeOptionalLong(json, "max_busy_backoff_wait_ms"),
+            lastErrorCode = decodeOptionalString(json, "last_error_code"),
+            lastErrorExhausted = decodeOptionalBoolean(json, "last_error_exhausted"),
+            exhaustedTaskCount = json.optLong("exhausted_task_count"),
+            lastWaitCorrelation = decodeCorrelation(json.optJSONObject("last_wait_correlation")),
+            slowestTaskCorrelation = decodeCorrelation(json.optJSONObject("slowest_task_correlation")),
+        )
     }
 
     private fun decode(raw: String?): RecorderGenerationQueueSample? = runCatching {
@@ -208,11 +314,31 @@ internal object RecorderLiveQueueDiagnosticsStore {
                     phase to RecorderPhaseDuration(row.getLong("count"), row.getLong("total_ms"), row.getLong("max_ms"))
                 }
             }.toMap()
+            val historyJson = json.optJSONArray("gate_owner_history")
+            val history = if (historyJson == null) emptyList() else buildList {
+                for (index in 0 until historyJson.length()) {
+                    val row = historyJson.optJSONObject(index) ?: continue
+                    val kind = decodeOptionalString(row, "kind")?.let {
+                        runCatching { CoordinatedWriteKind.valueOf(it) }.getOrNull()
+                    }
+                    add(RecorderGateOwnerHistory(
+                        kind = kind,
+                        waitCount = row.optLong("wait_count"),
+                        totalWaitMs = row.optLong("total_wait_ms"),
+                        maxWaitMs = row.optLong("max_wait_ms"),
+                    ))
+                }
+            }
+            val taskDiagnostics = if (json.has("task_diagnostics") && !json.isNull("task_diagnostics")) {
+                decodeTaskDiagnostics(json.optJSONObject("task_diagnostics"))
+            } else null
             RecorderWritePhaseSnapshot(
                 current = RecorderWritePhase.valueOf(json.getString("current")),
                 activeMs = if (json.isNull("active_ms")) null else json.getLong("active_ms"),
                 durations = durations,
                 gateOwner = if (json.isNull("gate_owner")) null else CoordinatedWriteKind.valueOf(json.getString("gate_owner")),
+                gateOwnerHistory = history,
+                taskDiagnostics = taskDiagnostics,
             )
         }
         RecorderGenerationQueueSample(
@@ -304,6 +430,59 @@ internal object RecorderLiveQueueDiagnosticsFormat {
                 })
             }
             append("; SQLite BEGIN/COMMIT: UNBEKANNT (Recorder-Einzelzeile nutzt Autocommit; Android-API trennt diese Zeiten nicht)")
+            appendFormatTaskDiagnostics(phases)
         }
+    }
+
+    private fun knownUi(value: Boolean?): String = when (value) {
+        true -> "ja"
+        false -> "nein"
+        null -> "UNBEKANNT"
+    }
+
+    private fun correlationText(value: RecorderWaitCorrelation?): String =
+        if (value == null) "UNBEKANNT (keine Gate-Wartezeit beobachtet)"
+        else "Gate-Eigentümer=${value.gateOwner?.name ?: "UNBEKANNT"}, Maintenance=${value.maintenance.name}, " +
+            "Backup=${value.backupPhase?.name ?: "nein"}, Import=${knownUi(value.fitImportActive)}"
+
+    private fun StringBuilder.appendFormatTaskDiagnostics(phases: RecorderWritePhaseSnapshot) {
+        appendLine()
+        val gateHistory = phases.gateOwnerHistory
+        append("Gate-Eigentümer-Historie (Klassifikation, KEIN Nachweis des tatsächlichen nativen SQLite-Lock-Halters): ")
+        if (gateHistory.isEmpty()) append("UNBEKANNT") else append(gateHistory.joinToString(", ") { row ->
+            "${row.kind?.name ?: "UNBEKANNT"} n=${row.waitCount} gesamt=${row.totalWaitMs}ms max=${row.maxWaitMs}ms"
+        })
+        val task = phases.taskDiagnostics
+        if (task == null) {
+            appendLine()
+            append("Taskdiagnostik: UNBEKANNT (keine abgeschlossenen Schreibaufträge beobachtet)")
+            return
+        }
+        appendLine()
+        append("Langsamster Schreibauftrag: Dauer=${task.slowestTaskTotalMs?.let { "${it} ms" } ?: "UNBEKANNT"}; ")
+        append("SQLite-Versuche=${task.slowestTaskSqliteAttempts ?: "UNBEKANNT"}; ")
+        append("BUSY-Backoffs=${task.slowestTaskBusyBackoffs ?: "UNBEKANNT"} ")
+        append("(Wartezeit=${task.slowestTaskBusyBackoffMs?.let { "${it} ms" } ?: "UNBEKANNT"}); ")
+        append("Gate-Wartezeit=${task.slowestTaskGateWaitMs?.let { "${it} ms" } ?: "UNBEKANNT"}; ")
+        append("Fehlercode=${task.slowestTaskErrorCode ?: "kein Fehler beobachtet"}; ")
+        append("Retries ausgeschöpft=${knownUi(task.slowestTaskExhausted)}")
+        appendLine()
+        val taskPhases = RecorderWritePhase.entries.filter {
+            it != RecorderWritePhase.IDLE && it != RecorderWritePhase.DRAIN_WAIT && it != RecorderWritePhase.DRAINED
+        }
+        append("Phasen kumuliert (langsamster Task): ")
+        append(taskPhases.joinToString(", ") { phase ->
+            "${phase.name}=${task.slowestTaskPhasesMs[phase]?.let { "${it}ms" } ?: "UNBEKANNT"}"
+        })
+        appendLine()
+        append("Task-Summen: n=${task.completedTasks}; max SQLite-Versuche=${task.maxSqliteAttemptsPerTask ?: "UNBEKANNT"}; ")
+        append("max BUSY-Backoffs=${task.maxBusyBackoffsPerTask ?: "UNBEKANNT"}; ")
+        append("max Backoff-Wartezeit=${task.maxBusyBackoffWaitMs?.let { "${it} ms" } ?: "UNBEKANNT"}; ")
+        append("ausgeschöpfte Tasks=${task.exhaustedTaskCount}; ")
+        append("letzter Fehlercode=${task.lastErrorCode ?: "kein Fehler beobachtet"}; ")
+        append("letzte Retries ausgeschöpft=${knownUi(task.lastErrorExhausted)}")
+        appendLine()
+        appendLine("Korrelation letzte Gate-Wartezeit: ${correlationText(task.lastWaitCorrelation)}")
+        append("Korrelation langsamster Task: ${correlationText(task.slowestTaskCorrelation)}")
     }
 }
