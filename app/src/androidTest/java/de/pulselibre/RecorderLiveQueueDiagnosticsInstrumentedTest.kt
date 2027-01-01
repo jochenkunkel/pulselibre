@@ -918,4 +918,40 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             prefs.edit().clear().commit()
         }
     }
+
+    @Test fun publicServiceWrappersSampleWithCurrentMonotonicTimeNotGenerationStart() {
+        prefs.edit().clear().commit()
+        try {
+            val generation = "raw-long-lived-public-wrapper"
+            val fp = RecorderLiveQueueDiagnosticsStore.fingerprint(generation)
+            val oldStart = android.os.SystemClock.elapsedRealtime() - 120_000L
+            RecorderLiveQueueDiagnosticsStore.begin(
+                context, generation, snapshot(), storePhases(), generationStartedAtElapsedMs = oldStart,
+            )
+            var read = RecorderLiveQueueDiagnosticsStore.read(context, true, fp)
+            assertEquals(fp, read.current?.generationFingerprint)
+            assertTrue("begin timestamp is now, not 120s old generation start: age=${read.snapshotAgeMs}",
+                (read.snapshotAgeMs ?: Long.MAX_VALUE) < 10_000L)
+            assertTrue("public publish on long-lived generation must be fresh",
+                RecorderLiveQueueDiagnosticsStore.publish(
+                    context, generation, snapshot(), storePhases(), generationStartedAtElapsedMs = oldStart,
+                ))
+            read = RecorderLiveQueueDiagnosticsStore.read(context, true, fp)
+            assertEquals(fp, read.current?.generationFingerprint)
+            assertTrue("publish timestamp is current monotonic time: age=${read.snapshotAgeMs}",
+                (read.snapshotAgeMs ?: Long.MAX_VALUE) < 10_000L)
+            RecorderLiveQueueDiagnosticsStore.finish(
+                context, generation, snapshot().copy(inFlight = 0), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = oldStart,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(context, false, fp)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastCompleted?.state)
+            val terminalAge = android.os.SystemClock.elapsedRealtime() -
+                (read.lastCompleted?.sampledAtElapsedMs ?: 0L)
+            assertTrue("finish timestamp is current monotonic time, not generation start: $terminalAge",
+                terminalAge < 10_000L)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
 }

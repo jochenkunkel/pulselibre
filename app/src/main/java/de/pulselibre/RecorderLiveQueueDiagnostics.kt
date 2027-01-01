@@ -212,7 +212,8 @@ internal object RecorderLiveQueueDiagnosticsStore {
         storePhases: RecorderWritePhaseSnapshot?,
         generationStartedAtElapsedMs: Long = SystemClock.elapsedRealtime(),
     ) = begin(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases,
-        generationStartedAtElapsedMs = generationStartedAtElapsedMs)
+        generationStartedAtElapsedMs = generationStartedAtElapsedMs,
+        nowMs = System.currentTimeMillis(), nowElapsedMs = SystemClock.elapsedRealtime())
 
     fun publish(
         context: Context,
@@ -221,7 +222,8 @@ internal object RecorderLiveQueueDiagnosticsStore {
         storePhases: RecorderWritePhaseSnapshot?,
         generationStartedAtElapsedMs: Long = SystemClock.elapsedRealtime(),
     ): Boolean = publish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot,
-        storePhases, generationStartedAtElapsedMs = generationStartedAtElapsedMs)
+        storePhases, generationStartedAtElapsedMs = generationStartedAtElapsedMs,
+        nowMs = System.currentTimeMillis(), nowElapsedMs = SystemClock.elapsedRealtime())
 
     fun finish(
         context: Context,
@@ -231,7 +233,8 @@ internal object RecorderLiveQueueDiagnosticsStore {
         storePhases: RecorderWritePhaseSnapshot?,
         generationStartedAtElapsedMs: Long = SystemClock.elapsedRealtime(),
     ) = finish(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, clean, storePhases,
-        generationStartedAtElapsedMs = generationStartedAtElapsedMs)
+        generationStartedAtElapsedMs = generationStartedAtElapsedMs,
+        nowMs = System.currentTimeMillis(), nowElapsedMs = SystemClock.elapsedRealtime())
 
     fun read(
         context: Context,
@@ -396,6 +399,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
     ) = markServiceDestroyed(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases,
         generationStartedAtElapsedMs,
+        nowMs = System.currentTimeMillis(), nowElapsedMs = SystemClock.elapsedRealtime(),
     )
 
     internal fun markServiceDestroyed(
@@ -422,6 +426,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
     ) = markTerminalExportFailed(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), generation, snapshot, storePhases,
         generationStartedAtElapsedMs,
+        nowMs = System.currentTimeMillis(), nowElapsedMs = SystemClock.elapsedRealtime(),
     )
 
     internal fun markTerminalExportFailed(
