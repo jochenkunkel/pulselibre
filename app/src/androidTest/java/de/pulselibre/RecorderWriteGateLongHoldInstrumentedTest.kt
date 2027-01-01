@@ -157,7 +157,8 @@ class RecorderWriteGateLongHoldInstrumentedTest {
                 try {
                     assertTrue("gate holder acquired for $duration ms", gateHeld.await(4, TimeUnit.SECONDS))
                     link.emit(bpm)
-                    assertTrue("reading task enters real WRITE_GATE_WAIT for $duration ms", await(5_000) {
+                    // The 15 s sampler publishes the blocked task phase on its next real tick.
+                    assertTrue("reading task enters real WRITE_GATE_WAIT for $duration ms", await(20_000) {
                         val snap = queue.snapshot()
                         val read = RecorderLiveQueueDiagnosticsStore.read(
                             context, recorderServiceAlive = true, expectedGenerationFingerprint = generationFp,
