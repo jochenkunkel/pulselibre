@@ -3230,6 +3230,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
         store.close()
         val shareDir = File(app.cacheDir, "activity_share").apply { mkdirs() }
         val out = File(shareDir, "synthetic_export_${trackId}_${System.nanoTime()}.geojson")
+        FileProviderTestIsolation.resetCacheForTest()
         try {
             ActivityScenario.launch(ExportActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -3267,6 +3268,7 @@ class ActivitySourceSignatureCacheInstrumentedTest {
             } catch (_: Exception) { }
             PositionTrackStore(app).use { it.deleteSession(trackId) }
             out.delete()
+            FileProviderTestIsolation.resetCacheForTest()
         }
     }
 
