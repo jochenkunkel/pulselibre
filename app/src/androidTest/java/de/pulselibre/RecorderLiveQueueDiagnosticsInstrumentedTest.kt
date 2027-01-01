@@ -1,11 +1,17 @@
 package de.pulselibre
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +97,76 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             ),
         ),
     )
+
+    @Test fun collectorCapturesRecorderSnapshotBeforeSlowDatabaseReadAndRecorderOnlyPathStaysLight() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "recorder-collector-order-").toFile()
+        val context = object : ContextWrapper(base) {
+            override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
+            override fun getDatabasePath(name: String): File = File(root, name)
+            override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+            override fun getSharedPreferences(name: String, mode: Int) =
+                base.getSharedPreferences("test-f1807-$name", mode)
+        }
+        val isolatedPrefs = context.getSharedPreferences(RecorderLiveQueueDiagnosticsStore.PREFS_NAME, 0)
+        isolatedPrefs.edit().clear().commit()
+        RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+        try {
+            val first = "raw-collector-order-a"
+            val second = "raw-collector-order-b"
+            RecorderLiveQueueDiagnosticsStore.begin(
+                isolatedPrefs, first, snapshot().copy(inFlight = 1, peakInFlight = 2),
+                storePhases(), generationStartedAtElapsedMs = 1_000L,
+                nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val result = AtomicReference<DiagnosticsSnapshot?>(null)
+            val failure = AtomicReference<Throwable?>(null)
+            val collector = Thread({
+                try {
+                    result.set(DiagnosticsCollector.collect(
+                        context,
+                        nowMs = 1_800_000_000_000L,
+                        databaseReadTimeoutMs = 5_000L,
+                        databaseRead = { _ ->
+                            entered.countDown()
+                            release.await(10, TimeUnit.SECONDS)
+                            DatabaseDiagnosticsData(integrity = "ok")
+                        },
+                    ))
+                } catch (t: Throwable) {
+                    failure.set(t)
+                }
+            }, "f18-07-collector-order")
+            collector.start()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            // Mutate the recorder diagnostics while the database read is still blocked. The export must already
+            // have captured the earlier recorder snapshot together with the liveness sample (F18-07).
+            RecorderLiveQueueDiagnosticsStore.begin(
+                isolatedPrefs, second, snapshot().copy(inFlight = 7, peakInFlight = 9),
+                storePhases(), generationStartedAtElapsedMs = 2_000L,
+                nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            release.countDown()
+            collector.join(5_000L)
+            assertNull("collector thread failed: ${failure.get()}", failure.get())
+            val snapshot = requireNotNull(result.get())
+            val captured = requireNotNull(snapshot.recorderQueue)
+            assertTrue("collector must capture recorder snapshot before slow database read: $captured",
+                captured.contains("Queue=1, Peak=2"))
+            assertFalse("later recorder mutation must not leak into earlier liveness sample: $captured",
+                captured.contains("Queue=7, Peak=9"))
+
+            val latest = DiagnosticsCollector.collectRecorderQueue(context, nowMs = 1_800_000_000_000L)
+            assertNotNull(latest)
+            assertTrue("recorder-only refresh reads the current snapshot", latest.contains("Queue=7, Peak=9"))
+        } finally {
+            RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+            isolatedPrefs.edit().clear().commit()
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun serviceDestroyedMarkerStaysUnconfirmedAndLaterFinishOrActiveGenerationWins() {
         prefs.edit().clear().commit()

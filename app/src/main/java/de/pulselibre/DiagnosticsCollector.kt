@@ -44,6 +44,9 @@ internal object DiagnosticsCollector {
         val heartbeat = prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it in 0..nowMs }
         val currentGenerationFingerprint = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
             ?.let { RecorderLiveQueueDiagnosticsStore.fingerprint(it) }
+        // Capture recorder freshness/liveness/snapshot BEFORE a potentially slow database check so the export
+        // does not mix a fresh service-liveness sample with a much later recorder snapshot (F18-07).
+        val recorderQueue = readRecorderQueue(context, flagFresh, serviceAlive, currentGenerationFingerprint)
         val diagnostics = readBoundedDatabaseDiagnostics(context, databaseReadTimeoutMs, databaseRead)
         val fitDir = File(context.filesDir, "verified_fit")
         val importDiagnostics = FitImportDiagnosticsReader.collect(
@@ -79,17 +82,37 @@ internal object DiagnosticsCollector {
             lastStall = DashboardWorkerWatch.lastStall(context),
             provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
             canonicalIntegration = WearableCanonicalDiagnostics.summary(context),
-            recorderQueue = RecorderLiveQueueDiagnosticsFormat.report(
-                RecorderLiveQueueDiagnosticsStore.read(
-                    context,
-                    recorderServiceAlive = flagFresh && serviceAlive,
-                    expectedGenerationFingerprint = currentGenerationFingerprint,
-                )
-            ),
+            recorderQueue = recorderQueue,
             fitImport = importDiagnostics,
             capturedAtMs = nowMs
         )
     }
+
+    /**
+     * Lightweight recorder-only refresh path for future UI wiring (Agent 3): no database access, no quick_check,
+     * no counts/FIT inventory, no WriteGate/store lock. Captures liveness, freshness and queue snapshot together.
+     */
+    fun collectRecorderQueue(context: Context, nowMs: Long = System.currentTimeMillis()): String {
+        val prefs = context.getSharedPreferences(CirqaContinuousRecordingService.PREFS, Context.MODE_PRIVATE)
+        val flagFresh = RecorderStatus.isRunning(prefs, nowMs)
+        val serviceAlive = AutoStartRecording.isServiceAlive(context)
+        val currentGenerationFingerprint = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            ?.let { RecorderLiveQueueDiagnosticsStore.fingerprint(it) }
+        return readRecorderQueue(context, flagFresh, serviceAlive, currentGenerationFingerprint)
+    }
+
+    private fun readRecorderQueue(
+        context: Context,
+        flagFresh: Boolean,
+        serviceAlive: Boolean,
+        currentGenerationFingerprint: String?,
+    ): String = RecorderLiveQueueDiagnosticsFormat.report(
+        RecorderLiveQueueDiagnosticsStore.read(
+            context,
+            recorderServiceAlive = flagFresh && serviceAlive,
+            expectedGenerationFingerprint = currentGenerationFingerprint,
+        )
+    )
 
     private fun readBoundedDatabaseDiagnostics(
         context: Context,
