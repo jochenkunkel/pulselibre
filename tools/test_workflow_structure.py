@@ -173,6 +173,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.UnifiedMeasurementsTest",
                 "de.pulselibre.UnifiedRefreshWriteGateInstrumentedTest",
                 "de.pulselibre.UnifiedRefreshIndependentReviewInstrumentedTest",
+                "de.pulselibre.F1477RepairMarkerIndependentReviewInstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
