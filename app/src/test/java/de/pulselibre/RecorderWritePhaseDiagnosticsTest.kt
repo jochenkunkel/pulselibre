@@ -194,11 +194,18 @@ class RecorderWritePhaseDiagnosticsTest {
 
         val snapshot = tracker.snapshot()
         assertNull("current live gate owner is gone after task finish", snapshot.gateOwner)
-        val history = snapshot.gateOwnerHistory.single()
-        assertEquals(CoordinatedWriteKind.BACKUP, history.kind)
-        assertEquals(1L, history.waitCount)
-        assertEquals(100L, history.totalWaitMs)
-        assertEquals(100L, history.maxWaitMs)
+        assertEquals(RecorderGateOwnerEvidence.ENTRY_SAMPLE_ONLY_NO_INTERVALS, snapshot.gateOwnerEvidence)
+        val history = snapshot.gateOwnerHistory
+        val backupHistory = history.single { it.kind == CoordinatedWriteKind.BACKUP }
+        assertEquals(1L, backupHistory.waitCount)
+        assertEquals(100L, backupHistory.totalWaitMs)
+        assertEquals(100L, backupHistory.maxWaitMs)
+        assertEquals(RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL, backupHistory.samplePoint)
+        val unknownHistory = history.single { it.kind == null }
+        assertEquals(1L, unknownHistory.waitCount)
+        assertEquals(1L, unknownHistory.totalWaitMs)
+        assertEquals(1L, unknownHistory.maxWaitMs)
+        assertEquals(RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL, unknownHistory.samplePoint)
         val tasks = requireNotNull(snapshot.taskDiagnostics)
         assertEquals(2L, tasks.completedTasks)
         assertEquals(2_360L, tasks.slowestTaskTotalMs)
@@ -225,10 +232,12 @@ class RecorderWritePhaseDiagnosticsTest {
         assertEquals(RecorderMaintenanceCorrelation.FIT_IMPORT, lastWait.maintenance)
         assertEquals(BackupProgress.Phase.SNAPSHOT, lastWait.backupPhase)
         assertEquals(true, lastWait.fitImportActive)
+        assertEquals(RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL, lastWait.samplePoint)
         val slowestCorrelation = requireNotNull(tasks.slowestTaskCorrelation)
         assertEquals(CoordinatedWriteKind.BACKUP, slowestCorrelation.gateOwner)
         assertEquals(RecorderMaintenanceCorrelation.FIT_IMPORT, slowestCorrelation.maintenance)
         assertEquals(BackupProgress.Phase.SNAPSHOT, slowestCorrelation.backupPhase)
+        assertEquals(RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL, slowestCorrelation.samplePoint)
 
         val report = RecorderLiveQueueDiagnosticsFormat.report(RecorderLiveQueueDiagnostics(
             current = RecorderGenerationQueueSample(
@@ -243,11 +252,13 @@ class RecorderWritePhaseDiagnosticsTest {
         assertTrue(report.contains("EVENT_BUILD=UNBEKANNT"))
         assertTrue(report.contains("SQLITE_AUTOCOMMIT_INSERT=2000ms"))
         assertTrue(report.contains("Gate-Eigentümer-Historie"))
+        assertTrue(report.contains("Anfangssample beim Eintritt in WRITE_GATE_WAIT"))
+        assertTrue(report.contains("KEINE Eigentümerintervalle oder kausale Dauerzuordnung"))
         assertTrue(report.contains("BACKUP n=1 gesamt=100ms max=100ms"))
-        assertFalse("uncontended acquisition must not add an unknown-owner history row",
-            report.contains("UNBEKANNT n=1"))
+        assertTrue("an unobserved entry sample stays visible as UNKNOWN instead of disappearing",
+            report.contains("UNBEKANNT n=1 gesamt=1ms max=1ms"))
         assertTrue(report.contains("KEIN Nachweis des tatsächlichen nativen SQLite-Lock-Halters"))
-        assertTrue(report.contains("Korrelation letzte Gate-Wartezeit: Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
+        assertTrue(report.contains("Korrelation letzte Gate-Wartezeit: Anfangssample beim Eintritt (keine Eigentümerintervalle; Wechsel/Übergangszeit UNKNOWN): Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
         assertTrue(report.contains("sqlite_busy_exhausted"))
         assertTrue(report.contains("ausgeschöpfte Tasks=1"))
     }

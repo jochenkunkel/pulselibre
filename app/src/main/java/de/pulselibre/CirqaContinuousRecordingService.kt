@@ -98,6 +98,8 @@ open class CirqaContinuousRecordingService : Service() {
         @Volatile internal var storageFaultPostedForTest: (() -> Unit)? = null
         /** Test seam for start fail-closed paths (lease/store/session marker), production leaves this null. */
         @Volatile internal var startRejectedForTest: ((String) -> Unit)? = null
+        /** Narrow test seam to make the terminal diagnostics finish fail; production leaves this null. */
+        @Volatile internal var diagnosticsFinishFailureForTest: (() -> Unit)? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -114,12 +116,14 @@ open class CirqaContinuousRecordingService : Service() {
     private var diagnosticSampleTask: ScheduledFuture<*>? = null
     @Volatile private var diagnosticsGeneration: String? = null
     @Volatile private var diagnosticsQueue: BoundedLiveWriteQueue? = null
+    @Volatile private var diagnosticsGenerationStartedAtElapsedMs: Long = 0L
     @Volatile private var generationHadStorageFault = false
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
 
     private val storageStopPosted = AtomicBoolean(false)
     @Volatile private var stopPending = false
+    @Volatile private var destroyed = false
 
     private fun write(type: String, fields: Map<String, Any?> = emptyMap()) {
         if (activityWatchOnly && type != "band_activity") return
@@ -153,34 +157,88 @@ open class CirqaContinuousRecordingService : Service() {
         }
     }
 
+    private fun recordRecorderSamplerOperation(
+        generation: String,
+        operation: RecorderSamplerOperation,
+        success: Boolean,
+        errorCategory: RecorderSamplerErrorCategory? = null,
+    ) {
+        try {
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                generation, operation, success, errorCategory,
+            )
+        } catch (_: Exception) {
+            // Status reporting is diagnostic only and must never affect recorder lifecycle or writes.
+        }
+    }
+
     private fun beginRecorderDiagnosticsGeneration(generation: String) {
         val queue = writer
+        val startedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs
         diagnosticsGeneration = generation
         diagnosticsQueue = queue
+        var beginOk = false
         try {
-            RecorderLiveQueueDiagnosticsStore.begin(this, generation, queue.snapshot(), recorderWritePhases.snapshot())
+            RecorderLiveQueueDiagnosticsStore.begin(
+                this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
+                generationStartedAtElapsedMs = startedAtElapsedMs,
+            )
+            beginOk = true
         } catch (_: Exception) {
-            // Diagnostic availability must not affect starting a recorder generation.
+            // Diagnostic availability must not affect starting a recorder generation. A later successful
+            // sampler publish recovers the missing current generation; old readers/processes stay fenced.
         }
+        recordRecorderSamplerOperation(
+            generation, RecorderSamplerOperation.BEGIN, beginOk,
+            if (beginOk) null else RecorderSamplerErrorCategory.BEGIN_FAILED,
+        )
         diagnosticSampleTask?.cancel(false)
-        diagnosticSampleTask = diagnosticSampler.scheduleAtFixedRate({
-            val activeGeneration = diagnosticsGeneration ?: return@scheduleAtFixedRate
-            val activeQueue = diagnosticsQueue ?: return@scheduleAtFixedRate
-            // Stale scheduled work is fenced by the store's generation check. Queue snapshot and
-            // SharedPreferences serialization happen on this dedicated sampler, never the GATT thread.
-            try {
-                RecorderLiveQueueDiagnosticsStore.publish(
-                    this, activeGeneration, activeQueue.snapshot(), recorderWritePhases.snapshot(),
-                )
-            } catch (_: Exception) {
-                // A missing sample remains unknown; recorder writes continue independently.
-            }
-        }, QUEUE_DIAGNOSTICS_INTERVAL_MS, QUEUE_DIAGNOSTICS_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        diagnosticSampleTask = try {
+            diagnosticSampler.scheduleAtFixedRate({
+                if (diagnosticsGeneration != generation) return@scheduleAtFixedRate
+                // Queue snapshot and SharedPreferences serialization happen on this dedicated sampler, never on the
+                // GATT/main thread and never inside the SQLite WriteGate or store lock.
+                try {
+                    val published = RecorderLiveQueueDiagnosticsStore.publish(
+                        this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
+                        generationStartedAtElapsedMs = startedAtElapsedMs,
+                    )
+                    if (published) {
+                        recordRecorderSamplerOperation(generation, RecorderSamplerOperation.PUBLISH, true)
+                    } else {
+                        recordRecorderSamplerOperation(
+                            generation, RecorderSamplerOperation.PUBLISH, false,
+                            RecorderSamplerErrorCategory.PUBLISH_DISCARDED,
+                        )
+                    }
+                } catch (_: Exception) {
+                    // A missing sample remains unknown; the next sampler tick may recover it, writes continue independently.
+                    recordRecorderSamplerOperation(
+                        generation, RecorderSamplerOperation.PUBLISH, false, RecorderSamplerErrorCategory.PUBLISH_FAILED,
+                    )
+                }
+            }, RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS,
+                RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            // A rejected/shut-down scheduler must not prevent recorder start; the visible sampler status records it.
+            recordRecorderSamplerOperation(
+                generation, RecorderSamplerOperation.SCHEDULE, false, RecorderSamplerErrorCategory.SCHEDULE_FAILED,
+            )
+            null
+        }
+        if (diagnosticSampleTask != null) {
+            recordRecorderSamplerOperation(generation, RecorderSamplerOperation.SCHEDULE, true)
+        }
     }
 
     private fun stopRecorderDiagnosticsSampling() {
+        val generation = diagnosticsGeneration
+        val hadTask = diagnosticSampleTask != null
         diagnosticSampleTask?.cancel(false)
         diagnosticSampleTask = null
+        if (hadTask && generation != null) {
+            recordRecorderSamplerOperation(generation, RecorderSamplerOperation.STOP, true)
+        }
     }
 
     private fun writeReading(
@@ -389,15 +447,21 @@ open class CirqaContinuousRecordingService : Service() {
         }
         if (sessionStarted) {
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            if (!RecorderStorageRecoveryGate.completeCleanClose(prefs)) {
-                val failure = IllegalStateException("recovery clean-session marker could not be persisted")
-                if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
-                    failure.addSuppressed(IllegalStateException(
-                        "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
-                    ))
+            val generation = recordingGeneration
+            val ownsCurrentGeneration = generation == null ||
+                prefs.getString(KEY_RECORDING_GENERATION, null) == generation
+            if (ownsCurrentGeneration) {
+                if (!RecorderStorageRecoveryGate.completeCleanClose(prefs)) {
+                    val failure = IllegalStateException("recovery clean-session marker could not be persisted")
+                    if (!RecorderStorageRecoveryGate.recordCloseFailure(prefs)) {
+                        failure.addSuppressed(IllegalStateException(
+                            "recovery diagnostic could not be persisted: ${RecorderStorageRecoveryGate.DIAGNOSTIC_EVENT_STORE_CLOSE_FAILED}"
+                        ))
+                    }
+                    throw failure
                 }
-                throw failure
             }
+            // An old instance must never clear the pre-persisted open-session marker of a newer generation.
             sessionStarted = false
         }
         if (store != null) {
@@ -439,19 +503,25 @@ open class CirqaContinuousRecordingService : Service() {
         restartAfterStop = false
         requestedActivityWatchOnly = false
         requestedVisibleRealtimeOnly = false
-        prefs.edit()
-            .putBoolean(KEY_RUNNING, false)
-            .putBoolean(KEY_STOP_REQUESTED, true)
-            .putBoolean(KEY_FULL_WANTED, false)
-            .putBoolean(KEY_ACTIVITY_WATCH, false)
-            .putBoolean(KEY_VISIBLE_REALTIME, false)
-            .apply()
+        val generation = recordingGeneration
+        val ownsCurrentGeneration = generation == null ||
+            prefs.getString(KEY_RECORDING_GENERATION, null) == generation
+        if (ownsCurrentGeneration) {
+            prefs.edit()
+                .putBoolean(KEY_RUNNING, false)
+                .putBoolean(KEY_STOP_REQUESTED, true)
+                .putBoolean(KEY_FULL_WANTED, false)
+                .putBoolean(KEY_ACTIVITY_WATCH, false)
+                .putBoolean(KEY_VISIBLE_REALTIME, false)
+                .apply()
+        }
         // Deliberately keep writerLease held: RestoreQuiescenceGate stays fail-closed and no automatic restart occurs.
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (destroyed) return START_NOT_STICKY
         if (intent?.action == ACTION_EXIT || ExplicitAppExit.isRequested(this) || PendingRestoreRecovery.isRunning) {
             restartAfterStop = false
             requestedActivityWatchOnly = false
@@ -630,6 +700,7 @@ open class CirqaContinuousRecordingService : Service() {
         if (requestedActivityWatchOnly || requestedVisibleRealtimeOnly) START_STICKY else START_NOT_STICKY
 
     private fun startCollection(): Int {
+        if (destroyed) return START_NOT_STICKY
         if (ExplicitAppExit.isRequested(this)) {
             restartAfterStop = false
             stopCollection("explicit_app_exit")
@@ -682,6 +753,7 @@ open class CirqaContinuousRecordingService : Service() {
         running = true
         recorderWritePhases.reset()
         recordingGeneration = UUID.randomUUID().toString()
+        diagnosticsGenerationStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         generationHadStorageFault = false
         recordingGeneration?.let(::beginRecorderDiagnosticsGeneration)
         activityWatchOnly = requestedActivityWatchOnly
@@ -924,20 +996,68 @@ open class CirqaContinuousRecordingService : Service() {
             return
         }
         val generation = recordingGeneration
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val ownsCurrentGeneration = generation == null ||
+            prefs.getString(KEY_RECORDING_GENERATION, null) == generation
+        if (destroyed) {
+            // A destroyed service instance may only finish the already drained local shutdown. It must never
+            // restart, create a replacement writer/link, overwrite a newer generation's running marker or fake a
+            // clean terminal diagnostics finish over the onDestroy fallback marker.
+            diagnosticsGeneration = null
+            diagnosticsQueue = null
+            pendingExplicitRecovery = false
+            restartAfterStop = false
+            writerLease?.release()
+            writerLease = null
+            activityWatchOnly = false
+            visibleRealtimeOnly = false
+            if (ownsCurrentGeneration) prefs.edit().putBoolean(KEY_RUNNING, false).apply()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            return
+        }
         if (generation != null) {
             recorderWritePhases.enterDrained()
             val cleanClose = !generationHadStorageFault
             try {
+                diagnosticsFinishFailureForTest?.invoke()
                 RecorderLiveQueueDiagnosticsStore.finish(
                     this, generation, writer.snapshot(), cleanClose, recorderWritePhases.snapshot(),
+                    generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
                 )
+                recordRecorderSamplerOperation(generation, RecorderSamplerOperation.FINISH, true)
             } catch (_: Exception) {
-                // Missing terminal diagnostics remain unknown and do not change recorder semantics.
+                // Missing terminal diagnostics remain unknown and do not change recorder semantics. Record an explicit
+                // unconfirmed fallback immediately so clearing diagnosticsGeneration below cannot lose onDestroy's
+                // fallback and no confirmed close is pretended.
+                recordRecorderSamplerOperation(
+                    generation, RecorderSamplerOperation.FINISH, false, RecorderSamplerErrorCategory.FINISH_FAILED,
+                )
+                try {
+                    RecorderLiveQueueDiagnosticsStore.markTerminalExportFailed(
+                        this, generation, writer.snapshot(), recorderWritePhases.snapshot(),
+                        generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
+                    )
+                } catch (_: Exception) {
+                    // Best effort; the terminal state remains unknown/unconfirmed, never completed.
+                }
             }
         }
         diagnosticsGeneration = null
         diagnosticsQueue = null
-        val recoveryRequired = RecorderStorageRecoveryGate.isRequired(getSharedPreferences(PREFS, MODE_PRIVATE))
+        if (!ownsCurrentGeneration) {
+            // A newer service generation exists: this old instance must not restart, clear its running marker or
+            // alter recovery decisions. Only its own lease is released after its drain.
+            pendingExplicitRecovery = false
+            restartAfterStop = false
+            writerLease?.release()
+            writerLease = null
+            activityWatchOnly = false
+            visibleRealtimeOnly = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        val recoveryRequired = RecorderStorageRecoveryGate.isRequired(prefs)
         val explicitRecoveryDrain = pendingExplicitRecovery
         if ((explicitRecoveryDrain ||
                 RecorderStorageRecoveryGate.allowsAutomaticRestartAfterDrain(recoveryRequired, restartAfterStop)) &&
@@ -945,10 +1065,8 @@ open class CirqaContinuousRecordingService : Service() {
             restartAfterStop = false
             stopPending = false
             writer = writerQueueFactory?.invoke() ?: BoundedLiveWriteQueue()
-            requestedActivityWatchOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
-            requestedVisibleRealtimeOnly = getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
+            requestedActivityWatchOnly = prefs.getBoolean(KEY_ACTIVITY_WATCH, requestedActivityWatchOnly)
+            requestedVisibleRealtimeOnly = prefs.getBoolean(KEY_VISIBLE_REALTIME, requestedVisibleRealtimeOnly)
             startCollection()
             return
         }
@@ -958,7 +1076,7 @@ open class CirqaContinuousRecordingService : Service() {
         writerLease = null
         activityWatchOnly = false
         visibleRealtimeOnly = false
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
+        prefs.edit().putBoolean(KEY_RUNNING, false).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -988,8 +1106,19 @@ open class CirqaContinuousRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         if (running) stopCollection("service_destroyed")
         stopRecorderDiagnosticsSampling()
+        diagnosticsGeneration?.let { generation ->
+            try {
+                RecorderLiveQueueDiagnosticsStore.markServiceDestroyed(
+                    this, generation, writer.snapshot(), recorderWritePhases.snapshot(),
+                    generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
+                )
+            } catch (_: Exception) {
+                // Best effort only; a destroyed service must never fail or extend shutdown for diagnostics.
+            }
+        }
         diagnosticSampler.shutdownNow()
         // Accepted writes drain before the lifecycle-owned helper closes and before any writer lease release.
         writer.shutdown {

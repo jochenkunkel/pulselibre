@@ -77,6 +77,9 @@ class AndroidWorkflowTest(unittest.TestCase):
             [
                 "ALL",
                 "de.pulselibre.RecorderDashboardPipelineInstrumentedTest",
+                "de.pulselibre.RecorderLiveQueueDiagnosticsInstrumentedTest",
+                "de.pulselibre.RecorderServiceLifecycleRegressionInstrumentedTest",
+                "de.pulselibre.RecorderWriteGateLongHoldInstrumentedTest",
                 "de.pulselibre.CirqaRecorderQueueIntegrationTest",
                 "de.pulselibre.CirqaRecorderControlsViewTest",
                 "de.pulselibre.MainDashboardPollingControllerTest",

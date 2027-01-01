@@ -31,6 +31,18 @@ internal enum class CoordinatedWriteKind {
     OTHER,
 }
 
+/** Explicitly marks whether owner evidence is only the entry sample or legacy/unverified. */
+internal enum class RecorderOwnerSamplePoint {
+    WAIT_ENTRY_INITIAL,
+    LEGACY_UNSPECIFIED,
+}
+
+/** No interval tracing exists in this diagnostic version; do not interpret entry samples as hold durations. */
+internal enum class RecorderGateOwnerEvidence {
+    ENTRY_SAMPLE_ONLY_NO_INTERVALS,
+    LEGACY_UNVERIFIED_ENTRY_SAMPLE_ONLY,
+}
+
 /** Fixed classification of maintenance state observed at a write-gate wait; never stores SQL or payloads. */
 internal enum class RecorderMaintenanceCorrelation {
     NOT_RUNNING,
@@ -47,6 +59,7 @@ internal data class RecorderWaitCorrelation(
     val maintenance: RecorderMaintenanceCorrelation,
     val backupPhase: BackupProgress.Phase?,
     val fitImportActive: Boolean?,
+    val samplePoint: RecorderOwnerSamplePoint = RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL,
 )
 
 internal data class RecorderGateOwnerHistory(
@@ -54,6 +67,7 @@ internal data class RecorderGateOwnerHistory(
     val waitCount: Long,
     val totalWaitMs: Long,
     val maxWaitMs: Long,
+    val samplePoint: RecorderOwnerSamplePoint = RecorderOwnerSamplePoint.WAIT_ENTRY_INITIAL,
 )
 
 internal data class RecorderTaskDiagnostics(
@@ -85,6 +99,7 @@ internal data class RecorderWritePhaseSnapshot(
     val gateOwner: CoordinatedWriteKind?,
     val gateOwnerHistory: List<RecorderGateOwnerHistory> = emptyList(),
     val taskDiagnostics: RecorderTaskDiagnostics? = null,
+    val gateOwnerEvidence: RecorderGateOwnerEvidence = RecorderGateOwnerEvidence.ENTRY_SAMPLE_ONLY_NO_INTERVALS,
 )
 
 /**
@@ -497,6 +512,7 @@ internal class RecorderWritePhaseTracker(
             gateOwner = coherentOwner,
             gateOwnerHistory = gateHistory,
             taskDiagnostics = taskDiagnostics,
+            gateOwnerEvidence = RecorderGateOwnerEvidence.ENTRY_SAMPLE_ONLY_NO_INTERVALS,
         )
     }
 
@@ -534,15 +550,18 @@ internal class RecorderWritePhaseTracker(
         }
         if (phase == RecorderWritePhase.WRITE_GATE_WAIT) {
             val ownerIndex = waitOwnerIndex.coerceIn(0, kindSlots - 1)
-            // Uncontended acquisitions have no observed gate holder and no correlated environment; they must
-            // neither inflate the unknown-owner history nor overwrite the last meaningful wait correlation.
             val ownerObserved = waitOwnerIndex != unknownKindIndex
             val environmentObserved = (waitMaintenance != RecorderMaintenanceCorrelation.NOT_RUNNING &&
                 waitMaintenance != RecorderMaintenanceCorrelation.UNKNOWN) || waitBackupPhaseOrdinal >= 0
-            if (ownerObserved || environmentObserved) {
-                if (gateOwnerCounts[ownerIndex] != Long.MAX_VALUE) gateOwnerCounts[ownerIndex]++
-                gateOwnerTotalsNs[ownerIndex] = saturatingAdd(gateOwnerTotalsNs[ownerIndex], elapsed)
-                if (elapsed > gateOwnerMaxNs[ownerIndex]) gateOwnerMaxNs[ownerIndex] = elapsed
+            // History buckets are grouped ONLY by the sample taken at WRITE_GATE_WAIT entry. A missing entry
+            // owner is kept as UNKNOWN instead of disappearing; later/actual owner changes are not observed and
+            // therefore not attributed. Uncontended waits may also land in UNKNOWN, which is explicit.
+            if (gateOwnerCounts[ownerIndex] != Long.MAX_VALUE) gateOwnerCounts[ownerIndex]++
+            gateOwnerTotalsNs[ownerIndex] = saturatingAdd(gateOwnerTotalsNs[ownerIndex], elapsed)
+            if (elapsed > gateOwnerMaxNs[ownerIndex]) gateOwnerMaxNs[ownerIndex] = elapsed
+            // Keep the last meaningful entry classification when one exists, but never leave an unknown-only
+            // generation without a last-wait sample. This is still an entry sample, never an interval trace.
+            if (ownerObserved || environmentObserved || !hasLastWait) {
                 hasLastWait = true
                 lastWaitOwnerIndex = waitOwnerIndex
                 lastWaitMaintenance = waitMaintenance
