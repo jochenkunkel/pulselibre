@@ -1,8 +1,13 @@
 # PulseLibre installieren und das CIRQA-Armband verbinden
 
+> **Vorabversion (Pre-release):** PulseLibre befindet sich in Entwicklung. Die hier beschriebenen Builds sind
+> Vorabversionen zum Testen, kein freigegebenes Endprodukt und kein App-Store-Release. Es gibt derzeit keinen
+> öffentlichen Release-Kanal.
+
 > Diese Anleitung entstand beim Umzug eines Armbands auf ein neues Android-Telefon (Samsung Galaxy, Android 15).
 > Bezeichnungen und Menüs können je nach Hersteller und Android-Version leicht abweichen. Die Bildschirmfotos
-> zeigen keine echten Gesundheitsdaten. Bildschirme der Hersteller-App werden nur beschrieben, nicht abgebildet. English version: [INSTALLATION.en.md](INSTALLATION.en.md).
+> zeigen keine echten Gesundheitsdaten. Bildschirme der Hersteller-App sowie herstellerabhängige Android-Systemdialoge
+> werden nur beschrieben, nicht abgebildet. English version: [INSTALLATION.en.md](INSTALLATION.en.md).
 
 ## Überblick
 
@@ -35,8 +40,27 @@ flowchart TD
 
 - Android-Telefon mit Bluetooth (Android 8 oder neuer; empfohlen Android 13+).
 - Das Garmin-CIRQA-Armband, geladen.
-- Die PulseLibre-APK (signierter Release-Build, siehe [APK-Signatur und Updates](../release/APK_SIGNING_AND_UPDATES.md)).
+- Die PulseLibre-APK als **Vorabversion (Pre-release)**, siehe „Woher bekomme ich die APK?“ unten und
+  [APK-Signatur und Updates](../release/APK_SIGNING_AND_UPDATES.md).
 - Beim Umzug: ein aktuelles PulseLibre-Backup vom alten Telefon (**Gerät → Daten und Sicherung öffnen → Backup erstellen**).
+
+## Woher bekomme ich die APK?
+
+Es gibt derzeit **keinen öffentlichen Release-Kanal, kein App-Store-Release und keine stabile Version**. Die
+folgenden Wege liefern ausschließlich Vorabversionen zum Testen:
+
+- **Signiertes CI-Testartefakt:** In der GitHub-Actions-Übersicht des Projekts
+  ([Android CI](https://github.com/jochenkunkel/pulselibre/actions/workflows/android.yml)) einen erfolgreichen
+  Lauf auswählen und dort das Artefakt `pulselibre-signed-release-update-apk` herunterladen. Es wird nur erzeugt,
+  wenn die Signierprüfung erfolgreich war, und ist als CI-Artefakt zeitlich begrenzt (derzeit 7 Tage). Nicht mehr
+  verfügbare Artefakte können nicht nachgeladen werden.
+- **Eigener Build:** Aus dem Quellcode mit dem dokumentierten Signaturverfahren
+  ([APK-Signatur und Updates](../release/APK_SIGNING_AND_UPDATES.md)) einen signierten Release-Build erstellen.
+  Zugangsdaten und Signierschlüssel gehören niemals ins Repository.
+
+Debug-Builds aus Pull Requests sind nicht als Update für eine vorhandene Installation geeignet, da ihnen ein
+stabiler Signierschlüssel fehlen kann. Für eine Aktualisierung muss die neue APK mit **demselben Zertifikat** wie
+die vorhandene Installation signiert sein; andernfalls ist eine Neuinstallation mit vorheriger Sicherung nötig.
 
 ## 1. Armband mit Garmin Connect koppeln
 
@@ -48,6 +72,7 @@ flowchart TD
 
 3. Garmin Connect zeigt **„Verbinden des Geräts“** und bittet, die **Bluetooth-Kopplungsanfrage** in der
    Android-Mitteilungszentrale zu bestätigen. Benachrichtigungsleiste herunterziehen und die Kopplung annehmen.
+   (Die Android-Kopplungsanfrage sieht je nach Hersteller unterschiedlich aus und wird daher nur beschrieben.)
 4. Das Armband **vibriert**, die App meldet **„Gerät verbunden“**. Mit **Weiter** abschließen.
 
 ## 2. Garmin Connect stoppen und archivieren
@@ -85,7 +110,11 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 
    <img src="images/install/05-pulselibre-sammlung-starten.png" alt="PulseLibre: Dialog CIRQA-Sammlung starten" width="270">
 
-3. Unter **Gerät** prüfen, ob das Armband als **verbunden** erscheint und Werte eintreffen.
+3. Unter **Gerät** prüfen, ob das Armband als **verbunden** erscheint und Werte eintreffen. Die Geräteseite ist in
+   aufklappbare Bereiche gegliedert; die folgende Aufnahme zeigt ihre Struktur mit Demodaten (Beispiel ohne
+   gekoppeltes Band):
+
+   <img src="images/handbuch/07-geraet-uebersicht.png" alt="PulseLibre: Geräteseite mit aufklappbaren Bereichen (Demodaten)" width="270">
 
 ## 5. Optional: Daten vom alten Telefon übernehmen
 
@@ -120,4 +149,6 @@ Damit nur noch PulseLibre mit dem Armband spricht:
 - [Benutzerhandbuch](BENUTZERHANDBUCH.md) – alle Bildschirme und Funktionen
 - [Fehlerbehebung](FEHLERBEHEBUNG.md) – z. B. „keine Daten“ oder „Bluetooth-Berechtigung fehlt“
 
-_Die Bilder der Abschnitte 4 und 5 stammen aus einem Emulator mit Demodaten._
+_Die Bilder der Abschnitte 4 und 5 stammen aus einem Emulator mit Demodaten. Der Nearby-devices-Dialog ist als
+Beispiel für einen Android-Berechtigungsdialog abgebildet; weitere Berechtigungs- und Systemdialoge können je nach
+Android-Version und Hersteller abweichen und werden im Text beschrieben._
