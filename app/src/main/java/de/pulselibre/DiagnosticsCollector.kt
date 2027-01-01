@@ -42,6 +42,8 @@ internal object DiagnosticsCollector {
         val serviceAlive = AutoStartRecording.isServiceAlive(context)
         val lastReading = prefs.getLong(CirqaContinuousRecordingService.KEY_LAST_READING_MS, -1L).takeIf { it in 0..nowMs }
         val heartbeat = prefs.getLong(CirqaContinuousRecordingService.KEY_HEARTBEAT_MS, -1L).takeIf { it in 0..nowMs }
+        val currentGenerationFingerprint = prefs.getString(CirqaContinuousRecordingService.KEY_RECORDING_GENERATION, null)
+            ?.let { RecorderLiveQueueDiagnosticsStore.fingerprint(it) }
         val diagnostics = readBoundedDatabaseDiagnostics(context, databaseReadTimeoutMs, databaseRead)
         val fitDir = File(context.filesDir, "verified_fit")
         val importDiagnostics = FitImportDiagnosticsReader.collect(
@@ -78,7 +80,11 @@ internal object DiagnosticsCollector {
             provenanceMigration = GenericProvenanceMigrationDiagnostics.summary(context),
             canonicalIntegration = WearableCanonicalDiagnostics.summary(context),
             recorderQueue = RecorderLiveQueueDiagnosticsFormat.report(
-                RecorderLiveQueueDiagnosticsStore.read(context, recorderServiceAlive = flagFresh && serviceAlive)
+                RecorderLiveQueueDiagnosticsStore.read(
+                    context,
+                    recorderServiceAlive = flagFresh && serviceAlive,
+                    expectedGenerationFingerprint = currentGenerationFingerprint,
+                )
             ),
             fitImport = importDiagnostics,
             capturedAtMs = nowMs

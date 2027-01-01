@@ -114,6 +114,7 @@ open class CirqaContinuousRecordingService : Service() {
     private var diagnosticSampleTask: ScheduledFuture<*>? = null
     @Volatile private var diagnosticsGeneration: String? = null
     @Volatile private var diagnosticsQueue: BoundedLiveWriteQueue? = null
+    @Volatile private var diagnosticsGenerationStartedAtElapsedMs: Long = 0L
     @Volatile private var generationHadStorageFault = false
     private var writerLease: RestoreQuiescenceGate.WriterLease? = null
     private var writerDrainScheduled = false
@@ -155,27 +156,33 @@ open class CirqaContinuousRecordingService : Service() {
 
     private fun beginRecorderDiagnosticsGeneration(generation: String) {
         val queue = writer
+        val startedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs
         diagnosticsGeneration = generation
         diagnosticsQueue = queue
         try {
-            RecorderLiveQueueDiagnosticsStore.begin(this, generation, queue.snapshot(), recorderWritePhases.snapshot())
+            RecorderLiveQueueDiagnosticsStore.begin(
+                this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
+                generationStartedAtElapsedMs = startedAtElapsedMs,
+            )
         } catch (_: Exception) {
-            // Diagnostic availability must not affect starting a recorder generation.
+            // Diagnostic availability must not affect starting a recorder generation. A later successful
+            // sampler publish recovers the missing current generation; old readers/processes stay fenced.
         }
         diagnosticSampleTask?.cancel(false)
         diagnosticSampleTask = diagnosticSampler.scheduleAtFixedRate({
-            val activeGeneration = diagnosticsGeneration ?: return@scheduleAtFixedRate
-            val activeQueue = diagnosticsQueue ?: return@scheduleAtFixedRate
-            // Stale scheduled work is fenced by the store's generation check. Queue snapshot and
-            // SharedPreferences serialization happen on this dedicated sampler, never the GATT thread.
+            if (diagnosticsGeneration != generation) return@scheduleAtFixedRate
+            // Queue snapshot and SharedPreferences serialization happen on this dedicated sampler, never on the
+            // GATT/main thread and never inside the SQLite WriteGate or store lock.
             try {
                 RecorderLiveQueueDiagnosticsStore.publish(
-                    this, activeGeneration, activeQueue.snapshot(), recorderWritePhases.snapshot(),
+                    this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
+                    generationStartedAtElapsedMs = startedAtElapsedMs,
                 )
             } catch (_: Exception) {
-                // A missing sample remains unknown; recorder writes continue independently.
+                // A missing sample remains unknown; the next sampler tick may recover it, writes continue independently.
             }
-        }, QUEUE_DIAGNOSTICS_INTERVAL_MS, QUEUE_DIAGNOSTICS_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        }, RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS,
+            RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun stopRecorderDiagnosticsSampling() {
@@ -682,6 +689,7 @@ open class CirqaContinuousRecordingService : Service() {
         running = true
         recorderWritePhases.reset()
         recordingGeneration = UUID.randomUUID().toString()
+        diagnosticsGenerationStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         generationHadStorageFault = false
         recordingGeneration?.let(::beginRecorderDiagnosticsGeneration)
         activityWatchOnly = requestedActivityWatchOnly
@@ -930,6 +938,7 @@ open class CirqaContinuousRecordingService : Service() {
             try {
                 RecorderLiveQueueDiagnosticsStore.finish(
                     this, generation, writer.snapshot(), cleanClose, recorderWritePhases.snapshot(),
+                    generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
                 )
             } catch (_: Exception) {
                 // Missing terminal diagnostics remain unknown and do not change recorder semantics.

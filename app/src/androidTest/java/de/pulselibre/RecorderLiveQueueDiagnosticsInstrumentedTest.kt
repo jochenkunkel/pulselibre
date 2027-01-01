@@ -96,11 +96,18 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
         prefs.edit().clear().commit()
         try {
             val first = "raw-generation-one"
-            RecorderLiveQueueDiagnosticsStore.begin(prefs, first, snapshot(), storePhases())
-            RecorderLiveQueueDiagnosticsStore.publish(prefs, first, snapshot(), storePhases())
-            RecorderLiveQueueDiagnosticsStore.publish(prefs, "raw-old-generation", snapshot())
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L)
+            RecorderLiveQueueDiagnosticsStore.publish(prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L)
+            RecorderLiveQueueDiagnosticsStore.publish(prefs, "raw-old-generation", snapshot(),
+                generationStartedAtElapsedMs = 500L)
 
-            val active = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = true)
+            val active = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = true,
+                expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint(first),
+                nowElapsedMs = 1_100L,
+            )
             assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(first), active.current?.generationFingerprint)
             val activeReport = RecorderLiveQueueDiagnosticsFormat.report(active)
             assertTrue(activeReport.contains("Queue=1, Peak=3"))
@@ -123,7 +130,7 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertTrue(activeReport.contains("EVENT_BUILD=UNBEKANNT"))
             assertTrue(activeReport.contains("SQLITE_AUTOCOMMIT_INSERT=2550ms"))
             assertTrue(activeReport.contains("letzter Fehlercode=sqlite_busy_exhausted"))
-            assertTrue(activeReport.contains("Korrelation letzte Gate-Wartezeit: Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
+            assertTrue(activeReport.contains("Korrelation letzte Gate-Wartezeit: Anfangssample beim Eintritt (keine Eigentümerintervalle; Wechsel/Übergangszeit UNKNOWN): Gate-Eigentümer=BACKUP, Maintenance=FIT_IMPORT, Backup=SNAPSHOT, Import=ja"))
             assertFalse(activeReport.contains(first))
 
             RecorderLiveQueueDiagnosticsStore.finish(
@@ -136,10 +143,13 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             )
 
             val second = "raw-generation-two"
-            RecorderLiveQueueDiagnosticsStore.begin(prefs, second, snapshot(), storePhases())
-            RecorderLiveQueueDiagnosticsStore.publish(prefs, first, snapshot(), storePhases())
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, second, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L)
+            RecorderLiveQueueDiagnosticsStore.publish(prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L)
             RecorderLiveQueueDiagnosticsStore.finish(
                 prefs, second, snapshot(), clean = false, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L,
             )
             val ended = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = false)
             assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(first), ended.lastCompleted?.generationFingerprint)
@@ -148,9 +158,15 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
 
             // A prior active generation without a terminal snapshot may have died between samples;
             // report its end as unconfirmed, not as a product write error.
-            RecorderLiveQueueDiagnosticsStore.begin(prefs, "raw-generation-three", snapshot(), storePhases())
-            RecorderLiveQueueDiagnosticsStore.begin(prefs, "raw-generation-four", snapshot(), storePhases())
-            val unconfirmed = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = true)
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, "raw-generation-three", snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 3_000L)
+            RecorderLiveQueueDiagnosticsStore.begin(prefs, "raw-generation-four", snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 4_000L)
+            val unconfirmed = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = true,
+                expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint("raw-generation-four"),
+                nowElapsedMs = 4_100L,
+            )
             assertEquals(RecorderGenerationQueueSample.State.UNCONFIRMED, unconfirmed.lastEnded?.state)
             assertTrue(RecorderLiveQueueDiagnosticsFormat.report(unconfirmed)
                 .contains("Abbruchursache UNBEKANNT"))
@@ -175,7 +191,10 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             val started = System.nanoTime()
             val snapshot = queue.snapshot()
             RecorderLiveQueueDiagnosticsStore.begin(prefs, "blocked-writer-generation", snapshot, null)
-            val read = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = true)
+            val read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = true,
+                expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint("blocked-writer-generation"),
+            )
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             assertTrue("diagnostic snapshot must not wait for a blocked writer task, took ${elapsedMs}ms", elapsedMs < 500L)
             assertEquals(1, snapshot.inFlight)
@@ -205,6 +224,257 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             )
             assertTrue(stale.contains("Dienst beendet; letzter Snapshot ist veraltet"))
             assertTrue(stale.contains("Zuletzt beobachtete Generation"))
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+
+    @Test fun publishRecoversMissingOrFailedBeginAndDelayedSamplesCannotResurrectOldGeneration() {
+        prefs.edit().clear().commit()
+        try {
+            val first = "raw-generation-recovery-a"
+            val second = "raw-generation-recovery-b"
+            val third = "raw-generation-recovery-c"
+            // Simulated failed begin: no current slot exists, first publish must initialize it.
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            var read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(first),
+                nowElapsedMs = 2_500L,
+            )
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(first), read.current?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.ACTIVE, read.current?.state)
+
+            // Corrupt current payload: next successful publish must recover instead of staying silent forever.
+            prefs.edit().putString("current", "{broken-json").commit()
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 3_000L, nowElapsedMs = 3_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(first), nowElapsedMs = 3_100L,
+            )
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(first), read.current?.generationFingerprint)
+
+            // Newer generation replaces an older ACTIVE slot; the older one stays as UNCONFIRMED history.
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, second, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 4_000L, nowElapsedMs = 4_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(second), nowElapsedMs = 4_100L,
+            )
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(second), read.current?.generationFingerprint)
+            assertEquals(RecorderGenerationQueueSample.State.UNCONFIRMED, read.lastEnded?.state)
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(first), read.lastEnded?.generationFingerprint)
+
+            // A delayed old sampler cannot overwrite the newer active generation.
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 5_000L, nowElapsedMs = 5_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(second), nowElapsedMs = 5_100L,
+            )
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(second), read.current?.generationFingerprint)
+
+            // Finish works even when begin failed / no current matched, and old delayed publish stays ignored.
+            RecorderLiveQueueDiagnosticsStore.finish(
+                prefs, second, snapshot(), clean = true, storePhases = storePhases(),
+                generationStartedAtElapsedMs = 2_000L, nowMs = 6_000L, nowElapsedMs = 6_000L,
+            )
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, first, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 7_000L, nowElapsedMs = 7_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(second), nowElapsedMs = 7_100L,
+            )
+            assertNull("finished generation must not be resurrected", read.current)
+            assertEquals(RecorderGenerationQueueSample.State.COMPLETED, read.lastCompleted?.state)
+            assertNull(read.staleCurrent)
+
+            // A genuinely newer generation may recover after a finish.
+            RecorderLiveQueueDiagnosticsStore.publish(
+                prefs, third, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 3_000L, nowMs = 8_000L, nowElapsedMs = 8_000L,
+            )
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(third), nowElapsedMs = 8_100L,
+            )
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(third), read.current?.generationFingerprint)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun freshnessGenerationProcessAndClockContractsKeepStaleDataHistorical() {
+        prefs.edit().clear().commit()
+        try {
+            val generation = "raw-generation-freshness"
+            val fp = RecorderLiveQueueDiagnosticsStore.fingerprint(generation)
+            val process = "process-a"
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 10_000L, nowElapsedMs = 2_000L,
+                processInstanceId = process,
+            )
+            var read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowMs = 10_000L, nowElapsedMs = 2_000L, processInstanceId = process,
+            )
+            assertEquals(fp, read.current?.generationFingerprint)
+            assertEquals(0L, read.snapshotAgeMs)
+            assertNull(read.currentUnavailableReason)
+
+            val limit = RecorderLiveQueueDiagnosticsStore.FRESHNESS_LIMIT_MS
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowElapsedMs = 2_000L + limit, processInstanceId = process,
+            )
+            assertEquals("age at limit remains current", fp, read.current?.generationFingerprint)
+
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowElapsedMs = 2_000L + limit + 1L, processInstanceId = process,
+            )
+            assertNull(read.current)
+            assertEquals(fp, read.staleCurrent?.generationFingerprint)
+            assertEquals(RecorderCurrentUnavailableReason.SNAPSHOT_STALE, read.currentUnavailableReason)
+            val staleReport = RecorderLiveQueueDiagnosticsFormat.report(read)
+            assertTrue(staleReport.contains("Snapshot veraltet"))
+            assertTrue(staleReport.contains("Alter ${limit + 1L} ms"))
+            assertTrue(staleReport.contains("Zuletzt beobachtete Generation"))
+            assertFalse("stale snapshot must not be labelled current", staleReport.contains("Aktuelle Generation: id=$fp"))
+
+            assertEquals(
+                RecorderCurrentUnavailableReason.GENERATION_MISMATCH,
+                RecorderLiveQueueDiagnosticsStore.read(
+                    prefs, true, "0000000000000000", nowElapsedMs = 2_000L, processInstanceId = process,
+                ).currentUnavailableReason,
+            )
+            assertEquals(
+                RecorderCurrentUnavailableReason.GENERATION_UNKNOWN,
+                RecorderLiveQueueDiagnosticsStore.read(
+                    prefs, true, null, nowElapsedMs = 2_000L, processInstanceId = process,
+                ).currentUnavailableReason,
+            )
+            assertEquals(
+                RecorderCurrentUnavailableReason.PROCESS_CHANGED,
+                RecorderLiveQueueDiagnosticsStore.read(
+                    prefs, true, fp, nowElapsedMs = 2_000L, processInstanceId = "process-b",
+                ).currentUnavailableReason,
+            )
+            assertEquals(
+                RecorderCurrentUnavailableReason.SERVICE_NOT_ALIVE,
+                RecorderLiveQueueDiagnosticsStore.read(
+                    prefs, false, fp, nowElapsedMs = 2_000L, processInstanceId = process,
+                ).currentUnavailableReason,
+            )
+
+            // Wall-clock rollback/forward cannot make an old monotonic snapshot fresh.
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowMs = 1_000L, nowElapsedMs = 2_000L + limit + 1L, processInstanceId = process,
+            )
+            assertEquals(RecorderCurrentUnavailableReason.SNAPSHOT_STALE, read.currentUnavailableReason)
+
+            // Legacy Build-6181 payload without process/monotonic metadata can never become current.
+            val stored = org.json.JSONObject(prefs.getString("current", null))
+            stored.remove("process_instance_id")
+            stored.remove("sampled_at_elapsed_ms")
+            stored.remove("started_at_elapsed_ms")
+            prefs.edit().putString("current", stored.toString()).commit()
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowElapsedMs = 2_000L, processInstanceId = process,
+            )
+            assertNull(read.current)
+            assertEquals(RecorderCurrentUnavailableReason.PROCESS_UNKNOWN, read.currentUnavailableReason)
+            assertEquals(fp, read.staleCurrent?.generationFingerprint)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun virtualLongRunningSamplerTicksStayCurrentAndExpireWithoutRealSleep() {
+        prefs.edit().clear().commit()
+        try {
+            val generation = "raw-generation-virtual-77m"
+            val fp = RecorderLiveQueueDiagnosticsStore.fingerprint(generation)
+            val process = "process-virtual"
+            val startElapsed = 1_000L
+            val startWall = 10_000L
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = startElapsed, nowMs = startWall, nowElapsedMs = startElapsed,
+                processInstanceId = process,
+            )
+            val interval = RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS
+            val ticks = (77L * 60_000L) / interval
+            var elapsed = startElapsed
+            repeat(ticks.toInt()) {
+                elapsed += interval
+                RecorderLiveQueueDiagnosticsStore.publish(
+                    prefs, generation, snapshot(), storePhases(),
+                    generationStartedAtElapsedMs = startElapsed,
+                    nowMs = startWall + (elapsed - startElapsed), nowElapsedMs = elapsed,
+                    processInstanceId = process,
+                )
+            }
+            var read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowMs = startWall + (elapsed - startElapsed),
+                nowElapsedMs = elapsed, processInstanceId = process,
+            )
+            assertEquals("virtual ticks must keep current generation fresh", fp, read.current?.generationFingerprint)
+            assertEquals(0L, read.snapshotAgeMs)
+            // One missed tick is tolerated, more than the 45 s window becomes explicitly stale.
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowElapsedMs = elapsed + interval, processInstanceId = process,
+            )
+            assertEquals(fp, read.current?.generationFingerprint)
+            read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, fp, nowElapsedMs = elapsed + RecorderLiveQueueDiagnosticsStore.FRESHNESS_LIMIT_MS + 1L,
+                processInstanceId = process,
+            )
+            assertNull(read.current)
+            assertEquals(RecorderCurrentUnavailableReason.SNAPSHOT_STALE, read.currentUnavailableReason)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+
+    @Test fun legacyEncodedOwnerEvidenceIsMarkedUnverifiedAndNeverPresentedAsIntervalAttribution() {
+        prefs.edit().clear().commit()
+        try {
+            val generation = "raw-generation-legacy-owner"
+            RecorderLiveQueueDiagnosticsStore.begin(
+                prefs, generation, snapshot(), storePhases(),
+                generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
+            )
+            val root = org.json.JSONObject(prefs.getString("current", null))
+            val phases = root.getJSONObject("store_phases")
+            phases.remove("gate_owner_evidence")
+            val history = phases.getJSONArray("gate_owner_history")
+            for (index in 0 until history.length()) {
+                history.getJSONObject(index).remove("sample_point")
+            }
+            val task = phases.getJSONObject("task_diagnostics")
+            task.getJSONObject("last_wait_correlation").remove("sample_point")
+            task.getJSONObject("slowest_task_correlation").remove("sample_point")
+            prefs.edit().putString("current", root.toString()).commit()
+
+            val read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, true, RecorderLiveQueueDiagnosticsStore.fingerprint(generation), nowElapsedMs = 2_000L,
+            )
+            val snapshotRead = requireNotNull(read.current?.storePhases)
+            assertEquals(RecorderGateOwnerEvidence.LEGACY_UNVERIFIED_ENTRY_SAMPLE_ONLY, snapshotRead.gateOwnerEvidence)
+            assertTrue(snapshotRead.gateOwnerHistory.all { it.samplePoint == RecorderOwnerSamplePoint.LEGACY_UNSPECIFIED })
+            assertEquals(RecorderOwnerSamplePoint.LEGACY_UNSPECIFIED,
+                snapshotRead.taskDiagnostics?.lastWaitCorrelation?.samplePoint)
+            val report = RecorderLiveQueueDiagnosticsFormat.report(read)
+            assertTrue(report.contains("Legacy-Anfangssample ohne Kennzeichnung"))
+            assertTrue(report.contains("Anfangssample (Legacy ohne Kennzeichnung)"))
+            assertTrue(report.contains("KEINE Eigentümerintervalle"))
         } finally {
             prefs.edit().clear().commit()
         }
