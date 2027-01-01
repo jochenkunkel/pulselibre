@@ -172,6 +172,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ReviewFollowup1465InstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
+                "de.pulselibre.DatabaseGateTransactionProbeInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewFixInstrumentedTest",
                 "de.pulselibre.GarminDeviceBoundaryInstrumentedTest",
