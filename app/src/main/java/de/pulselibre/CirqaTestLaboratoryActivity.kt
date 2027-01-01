@@ -269,6 +269,92 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
         storedCard.addView(button("Lokale Statistik aktualisieren") { refreshStoredReadings() })
         addCard(storedCard)
 
+        val eventPersistenceCard = card()
+        eventPersistenceCard.addView(label("Einzelwert-Persistenzdiagnose (standardmäßig aus, nur lesend)", 16f, true))
+        eventPersistenceCard.addView(label(
+            "Erfasst nur nach ausdrücklicher Aktivierung einen kleinen, fest begrenzten Satz regulärer " +
+                "Recorder-Aufträge im flüchtigen Prozessspeicher (max. 16 Referenzen, 5 Minuten nach bestätigtem " +
+                "Abschluss). Es wird kein SHA-256-Schlüssel eingegeben oder angezeigt und keine Messwerte, " +
+                "Gerätekennungen oder Hashes exportiert. Eine gültige Prüfreferenz entsteht erst nach bestätigtem " +
+                "Abschluss; die unabhängige SQLite-Prüfung nutzt den gemeinsamen Diagnose-Worker (nur lesend). " +
+                "Deaktivieren löscht alle Referenzen; ein Prozessneustart setzt sie ebenfalls zurück (UNBEKANNT).",
+            13f
+        ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val eventPersistenceStatus = label("Diagnose aus. Es werden keine Recorder-Referenzen erfasst.")
+        val eventPersistenceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val eventPersistenceToggle = button("Einzelwertdiagnose aktivieren") { }
+        val eventPersistenceRefresh = button("Referenzliste aktualisieren") { }
+        fun stateLabel(state: RecorderPersistenceReferenceState): String = when (state) {
+            RecorderPersistenceReferenceState.SELECTED -> "ausgewählt (nicht angenommen)"
+            RecorderPersistenceReferenceState.ADMITTED -> "angenommen (ausstehend)"
+            RecorderPersistenceReferenceState.WRITING -> "Schreibvorgang läuft"
+            RecorderPersistenceReferenceState.CONFIRMED -> "bestätigt abgeschlossen"
+            RecorderPersistenceReferenceState.REJECTED -> "abgewiesen"
+            RecorderPersistenceReferenceState.FAILED -> "fehlgeschlagen"
+            RecorderPersistenceReferenceState.EXPIRED -> "abgelaufen/verloren"
+        }
+        fun renderEventPersistence() {
+            val enabled = RecorderPersistenceReferenceTracker.isEnabled
+            eventPersistenceToggle.text = if (enabled) "Einzelwertdiagnose deaktivieren und löschen" else "Einzelwertdiagnose aktivieren"
+            eventPersistenceStatus.text = if (!enabled) {
+                "Diagnose aus. Es werden keine Recorder-Referenzen erfasst."
+            } else {
+                val count = RecorderPersistenceReferenceTracker.views().size
+                "Diagnose aktiv (flüchtig; max. ${RecorderPersistenceReferenceTracker.MAX_REFERENCES} Referenzen, " +
+                    "${RecorderPersistenceReferenceTracker.REFERENCE_TTL_MS / 60_000} min nach Bestätigung): $count erfasst."
+            }
+            eventPersistenceList.removeAllViews()
+            if (!enabled) return
+            val views = RecorderPersistenceReferenceTracker.views()
+            if (views.isEmpty()) {
+                eventPersistenceList.addView(label("Noch keine regulären Recorder-Aufträge erfasst."))
+                return
+            }
+            views.asReversed().forEach { entry ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                val text = buildString {
+                    append("Auftrag #${entry.referenceId} · ${if (entry.kindLabel == "reading") "Messwertauftrag" else "Statusereignis"}")
+                    append(" · ${stateLabel(entry.state)}")
+                    append(" · gültige Prüfreferenz=${if (entry.hasValidReference) "ja" else "nein"}")
+                    entry.reasonCode?.let { append(" · Grund=$it") }
+                    entry.lastLookup?.let { append(" · ${EventPersistenceDiagnosticsFormat.text(it)}") }
+                }
+                row.addView(label(text))
+                val check = button("SQLite unabhängig prüfen (nur lesend)") { }
+                check.isEnabled = entry.hasValidReference
+                check.tag = "event_persistence_check_${entry.referenceId}"
+                check.setOnClickListener {
+                    check.isEnabled = false
+                    Thread {
+                        DiagnosticsCollector.lookupRecorderPersistenceReference(applicationContext, entry.referenceId)
+                        runOnUiThread {
+                            if (!destroyed) renderEventPersistence()
+                        }
+                    }.start()
+                }
+                row.addView(check)
+                eventPersistenceList.addView(row)
+            }
+        }
+        eventPersistenceToggle.setOnClickListener {
+            if (RecorderPersistenceReferenceTracker.isEnabled) {
+                RecorderPersistenceReferenceTracker.disable()
+            } else {
+                RecorderPersistenceReferenceTracker.enable()
+            }
+            renderEventPersistence()
+        }
+        eventPersistenceRefresh.setOnClickListener { renderEventPersistence() }
+        eventPersistenceCard.addView(eventPersistenceToggle)
+        eventPersistenceCard.addView(eventPersistenceRefresh)
+        eventPersistenceCard.addView(eventPersistenceStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        eventPersistenceCard.addView(eventPersistenceList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        renderEventPersistence()
+        addCard(eventPersistenceCard)
+
         val fitCard = card()
         fitCard.addView(label("FIT-Datei lokal prüfen", 16f, true))
         fitOutput = label(
