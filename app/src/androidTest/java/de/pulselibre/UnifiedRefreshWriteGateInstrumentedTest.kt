@@ -5,11 +5,13 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.os.Debug
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,6 +45,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
 
     @Before fun createSchema() {
         db = SQLiteDatabase.create(null)
+        db.execSQL("PRAGMA foreign_keys=ON")
         db.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE observations(
             device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
@@ -53,7 +56,9 @@ class UnifiedRefreshWriteGateInstrumentedTest {
             sample_id TEXT PRIMARY KEY NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL,
             measured_at_ms INTEGER NOT NULL, source_sha256 TEXT NOT NULL, record_ordinal INTEGER NOT NULL,
             global_message_number INTEGER NOT NULL, field_number INTEGER NOT NULL, quality TEXT NOT NULL,
-            decoder_version TEXT NOT NULL)""")
+            decoder_version TEXT NOT NULL,
+            FOREIGN KEY(device_id, metric, measured_at_ms, sample_id)
+                REFERENCES observations(device_id, metric, measured_at_ms, sample_id) ON DELETE CASCADE)""")
         db.execSQL("CREATE INDEX fit_provenance_by_source ON fit_observation_provenance(source_sha256, record_ordinal)")
         db.execSQL("CREATE INDEX fit_provenance_by_metric_time ON fit_observation_provenance(metric, measured_at_ms)")
         db.execSQL("""CREATE TABLE fit_decoder_generations(
@@ -69,6 +74,16 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         db.execSQL("CREATE INDEX fit_generation_observations_by_time ON fit_generation_observations(measured_at_ms)")
         db.execSQL("""CREATE TABLE fit_active_generations(
             source_sha256 TEXT PRIMARY KEY NOT NULL, generation_id TEXT NOT NULL UNIQUE)""")
+        db.execSQL("""CREATE TABLE fit_generation_fields(
+            generation_id TEXT NOT NULL, record_ordinal INTEGER NOT NULL, global_message_number INTEGER NOT NULL,
+            field_kind TEXT NOT NULL, field_number INTEGER NOT NULL, base_type_code INTEGER,
+            field_size INTEGER NOT NULL, developer_data_index INTEGER NOT NULL DEFAULT -1,
+            big_endian INTEGER NOT NULL, raw_bytes BLOB NOT NULL, measured_at_ms INTEGER,
+            timestamp_origin TEXT NOT NULL)""")
+        db.execSQL("""CREATE TABLE fit_review_candidates(
+            sample_id TEXT PRIMARY KEY NOT NULL, device_id TEXT, metric TEXT, measured_at_ms INTEGER,
+            value REAL, unit TEXT, source_sha256 TEXT, record_ordinal INTEGER, global_message_number INTEGER,
+            field_number INTEGER, quality TEXT, timestamp_origin TEXT, decoder_version TEXT)""")
     }
 
     @After fun closeSchema() = db.close()
@@ -112,11 +127,23 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         }
     }
 
-    private fun assertMatchesFullRebuild(label: String) {
-        val incremental = snapshot()
+    private fun fullSnapshot(): List<String> {
         db.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
         UnifiedMeasurements(db).refresh()
-        assertEquals("$label: incremental projection differs from full rebuild", snapshot(), incremental)
+        return snapshot()
+    }
+
+    private fun assertMatchesFullRebuild(label: String) {
+        val incremental = snapshot()
+        val full = fullSnapshot()
+        assertEquals("$label: incremental projection differs from full rebuild", full, incremental)
+    }
+
+    private fun deleteAsRetention(gen: String, sample: String, device: String = "fit") {
+        db.execSQL("DELETE FROM observations WHERE device_id=? AND sample_id=?", arrayOf(device, sample))
+        db.execSQL("DELETE FROM fit_generation_observations WHERE generation_id=? AND sample_id=?", arrayOf(gen, sample))
+        db.execSQL("UPDATE fit_decoder_generations SET output_count=(SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?) WHERE generation_id=?",
+            arrayOf<Any?>(gen, gen))
     }
 
     @Test fun incrementalRefreshUpdatesDuplicatesAdditionsRemovalsRetentionAndPruning() {
@@ -273,6 +300,312 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         }
         assertTrue("projection delete must use time index: $deleteLines",
             deleteLines.any { it.contains("unified_measurements_by_time") })
+    }
+
+    @Test fun retentionCascadeRemovesSingleAndLastSourceRowsWithParity() {
+        val a = sha('a'); val b = sha('b'); val c = sha('c')
+        generation(a, sha('1')); activate(a, sha('1'))
+        row(sha('1'), "a1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('1'), "a2", "heart_rate", "bpm", t0 + 5000, 62.0)
+        generation(b, sha('2')); activate(b, sha('2'))
+        row(sha('2'), "b1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('2'), "b2", "heart_rate", "bpm", t0 + 6000, 63.0)
+        generation(c, sha('3')); activate(c, sha('3'))
+        row(sha('3'), "c-only", "sleep_level", "profile_code", t0 + 9000, 2.0)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        assertEquals(1, flags()["b1"])
+        assertMatchesFullRebuild("initial cascade fixture")
+
+        // Production retention deletes the canonical observation (cascading provenance) and the generation row.
+        deleteAsRetention(sha('2'), "b1")
+        assertEquals(0L, db.rawQuery("SELECT COUNT(*) FROM fit_observation_provenance WHERE sample_id='b1'", null)
+            .use { it.moveToFirst(); it.getLong(0) })
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "b1" })
+        assertMatchesFullRebuild("single cascade row removal")
+
+        // Last row of a source: sourceRange would be null for the remaining provenance/generation rows.
+        deleteAsRetention(sha('3'), "c-only")
+        assertEquals(0L, db.rawQuery("SELECT COUNT(*) FROM fit_observation_provenance WHERE sample_id='c-only'", null)
+            .use { it.moveToFirst(); it.getLong(0) })
+        assertEquals(0L, db.rawQuery("SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id=?", arrayOf(sha('3')))
+            .use { it.moveToFirst(); it.getLong(0) })
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "c-only" })
+        assertMatchesFullRebuild("last source row removal (sourceRange=null)")
+        val stable = snapshot()
+        unified.refresh()
+        assertEquals("repeated refresh must be stable", stable, snapshot())
+    }
+
+    @Test fun retentionCascadeDuplicateWinnerAndMultipleSourcesParity() {
+        val a = sha('a'); val b = sha('b'); val c = sha('c')
+        generation(a, sha('1')); activate(a, sha('1'))
+        row(sha('1'), "a-win", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('1'), "a-late", "heart_rate", "bpm", t0 + 9000, 70.0)
+        generation(b, sha('2')); activate(b, sha('2'))
+        row(sha('2'), "b-key", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('2'), "b-late", "heart_rate", "bpm", t0 + 8000, 68.0)
+        generation(c, sha('3')); activate(c, sha('3'))
+        row(sha('3'), "c-key", "heart_rate", "bpm", t0 + 1000, 60.0)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        assertEquals(mapOf("a-late" to 0, "a-win" to 0, "b-key" to 1, "b-late" to 0, "c-key" to 1), flags())
+
+        // Remove duplicate winner and the next source's duplicate in one refresh: c-key becomes the only winner.
+        deleteAsRetention(sha('1'), "a-win")
+        deleteAsRetention(sha('2'), "b-key")
+        assertEquals(0L, db.rawQuery("SELECT COUNT(*) FROM fit_observation_provenance WHERE sample_id IN ('a-win','b-key')", null)
+            .use { it.moveToFirst(); it.getLong(0) })
+        unified.refresh()
+        val remaining = flags()
+        assertTrue(remaining.keys.none { it == "a-win" || it == "b-key" })
+        assertEquals("remaining winner must not stay duplicate", 0, remaining["c-key"])
+        assertEquals(0, remaining["a-late"]); assertEquals(0, remaining["b-late"])
+        assertMatchesFullRebuild("multiple cascade deletions and winner switch")
+    }
+
+    @Test fun retentionCascadeFallbackRollsBackCancelsAndRepeats() {
+        val a = sha('a'); val b = sha('b')
+        generation(a, sha('1')); activate(a, sha('1'))
+        row(sha('1'), "a1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('1'), "a2", "heart_rate", "bpm", t0 + 5000, 62.0)
+        generation(b, sha('2')); activate(b, sha('2'))
+        row(sha('2'), "b1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        deleteAsRetention(sha('1'), "a1")
+        val stale = snapshot()
+        val signature = db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null)
+            .use { it.moveToFirst(); it.getString(0) }
+
+        // Error during the conservative rebuild rolls back projection and signature.
+        db.execSQL("CREATE TRIGGER fail_rebuild BEFORE INSERT ON unified_measurements WHEN NEW.sample_id='a2' BEGIN SELECT RAISE(ABORT, 'review rebuild failure'); END")
+        assertThrows(SQLiteException::class.java) { UnifiedMeasurements(db).refresh() }
+        assertEquals(stale, snapshot())
+        assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null)
+            .use { it.moveToFirst(); it.getString(0) })
+        db.execSQL("DROP TRIGGER fail_rebuild")
+
+        // Cancellation during the conservative rebuild rolls back and retries afterward.
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val signal = android.os.CancellationSignal()
+        db.setCustomScalarFunction("cancel_rebuild") { value ->
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            value
+        }
+        db.execSQL("CREATE TRIGGER pause_rebuild_delete BEFORE DELETE ON unified_measurements WHEN OLD.sample_id='a1' BEGIN SELECT cancel_rebuild(OLD.sample_id); END")
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<Boolean> {
+                try { UnifiedMeasurements(db, signal).refresh(); false }
+                catch (_: android.os.OperationCanceledException) { true }
+            }
+            assertTrue("conservative rebuild did not start", entered.await(5, TimeUnit.SECONDS))
+            signal.cancel(); release.countDown()
+            assertTrue("cancellation must propagate", result.get(5, TimeUnit.SECONDS))
+            assertEquals(stale, snapshot())
+            assertEquals(signature, db.rawQuery("SELECT value FROM unified_state WHERE key='historical_signature_v2'", null)
+                .use { it.moveToFirst(); it.getString(0) })
+        } finally {
+            release.countDown(); executor.shutdownNow()
+        }
+        db.execSQL("DROP TRIGGER pause_rebuild_delete")
+
+        unified.refresh()
+        assertTrue(flags().keys.none { it == "a1" })
+        assertEquals(0, flags()["b1"])
+        assertMatchesFullRebuild("retry after rollback/cancel")
+        val stable = snapshot()
+        unified.refresh()
+        assertEquals(stable, snapshot())
+    }
+
+    @Test fun missingRepairMarkerRebuildsLegacyStaleProjectionOnce() {
+        val a = sha('a'); val b = sha('b')
+        generation(a, sha('1')); activate(a, sha('1'))
+        row(sha('1'), "a1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        row(sha('1'), "a2", "heart_rate", "bpm", t0 + 5000, 62.0)
+        generation(b, sha('2')); activate(b, sha('2'))
+        row(sha('2'), "b1", "heart_rate", "bpm", t0 + 1000, 60.0)
+        val unified = UnifiedMeasurements(db)
+        unified.refresh()
+        // Simulate a database written by the old buggy path: stale row remains while signature already moved on.
+        deleteAsRetention(sha('1'), "a1")
+        val currentSignature = "v2|0|$a:${sha('1')},1;$b:${sha('2')},1;"
+        db.execSQL("UPDATE unified_state SET value=? WHERE key='historical_signature_v2'", arrayOf(currentSignature))
+        db.execSQL("DELETE FROM unified_state WHERE key='projection_repair_v1'")
+        assertTrue(snapshot().any { it.contains("|a1|") })
+        unified.refresh()
+        assertTrue("one-time repair must remove stale legacy projection rows", flags().keys.none { it == "a1" })
+        assertEquals(0, flags()["b1"])
+        val marker = db.rawQuery("SELECT value FROM unified_state WHERE key='projection_repair_v1'", null)
+            .use { it.moveToFirst(); it.getString(0) }
+        assertEquals("1", marker)
+        assertMatchesFullRebuild("legacy stale projection repair")
+    }
+
+    private fun fitObservation(
+        sha: String, metric: FitHistoricalObservations.Metric, ordinal: Int, at: Long, value: Double,
+        unit: String = metric.unit, message: Int = 55, field: Int = 27
+    ) = FitHistoricalObservations.Observation(
+        metric = metric, timestampEpochMillis = at, value = value, unit = unit, sourceFileSha256 = sha,
+        recordOrdinal = ordinal, globalMessageNumber = message, fieldNumber = field,
+        quality = FitHistoricalObservations.Quality.PROFILE_VALID,
+        timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+        idempotencyKey = "$sha-obs-$ordinal", duplicateFingerprint = "$sha-fp-$ordinal"
+    )
+
+    @Test fun productiveSleepAndSelectiveRetentionRepairProjectionWithParity() {
+        val context = isolated()
+        try {
+            val zone = java.time.ZoneId.systemDefault()
+            val now = System.currentTimeMillis()
+            val old = java.time.Instant.ofEpochMilli(now - 20L * 86_400_000L).atZone(zone)
+                .toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val stressSha = "%064x".format(815)
+            val sleepSha = "%064x".format(816)
+            CirqaDatabase(context).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                val w = helper.writableDatabase
+                val stressObs = (0 until 60).map { i ->
+                    fitObservation(stressSha, FitHistoricalObservations.Metric.STRESS, i + 1,
+                        old + i * 60_000L, 60.0 + i % 20, message = 227, field = 0)
+                }
+                val candidate = FitHistoricalObservations.ReviewCandidate(
+                    profileFieldName = "stress_level_value", value = 60.0, unit = "profile_raw",
+                    timestampEpochMillis = old, sourceFileSha256 = stressSha, recordOrdinal = 1,
+                    globalMessageNumber = 227, fieldNumber = 0,
+                    timestampOrigin = FitHistoricalObservations.TimestampOrigin.DIRECT,
+                    idempotencyKey = "$stressSha-thin-0"
+                )
+                helper.commitFitFile(
+                    sourceSha256 = stressSha, fileBytes = 1_000, relativePath = "verified_fit/$stressSha.fit",
+                    validatedAtEpochMillis = old, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION, observations = stressObs,
+                    deviceMetadata = emptyList(), reviewCandidates = listOf(candidate),
+                    decodedFields = listOf(FitHistoricalObservations.DecodedField(
+                        sourceFileSha256 = stressSha, recordOrdinal = 1, globalMessageNumber = 0,
+                        fieldNumber = 0, fieldKind = "STANDARD", baseTypeCode = 0, fieldSize = 1,
+                        developerDataIndex = null, bigEndian = false, rawBytes = byteArrayOf(32),
+                        timestampEpochMillis = null, timestampOrigin = FitHistoricalObservations.TimestampOrigin.UNKNOWN
+                    ))
+                )
+                helper.commitFitFile(
+                    sourceSha256 = sleepSha, fileBytes = 1_000, relativePath = "verified_fit/$sleepSha.fit",
+                    validatedAtEpochMillis = old, decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(fitObservation(sleepSha, FitHistoricalObservations.Metric.SLEEP_LEVEL,
+                        1, old, 2.0, message = 275, field = 0)),
+                    deviceMetadata = emptyList(), reviewCandidates = emptyList(), decodedFields = emptyList()
+                )
+                UnifiedMeasurements(w).refresh()
+                val before = w.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null)
+                    .use { it.moveToFirst(); it.getLong(0) }
+                assertEquals(61L, before)
+
+                // Productive low-level rollup/retention path (same setup as ObservationThinningTest).
+                ObservationRollups.update(w, zone, now)
+                val start = ObservationRollups.bucketStart(old, 24, zone)
+                val end = ObservationRollups.bucketEnd(start, 24, zone)
+                FineObservationRollups.recompute(w, zone, start, end, end, setOf(
+                    de.pulselibre.datenaggregation.Resolution.FIVE_MINUTES,
+                    de.pulselibre.datenaggregation.Resolution.FIFTEEN_MINUTES))
+                val settings = AggregationPreferences.Settings(3, de.pulselibre.datenaggregation.AggregationPolicy.defaults())
+                val report = AggregationMaintenance.applySelectiveRetentionWithReport(w, zone, now, settings)
+                assertEquals("selective retention report=$report", 60, report.deleted)
+                val sleepRemoved = SleepPhaseRetention.apply(w, zone, now, days = 1)
+                assertEquals("sleep retention must delete old sleep row", 1L, sleepRemoved)
+                assertEquals(0L, w.rawQuery("SELECT COUNT(*) FROM fit_observation_provenance WHERE source_sha256=?", arrayOf(stressSha))
+                    .use { it.moveToFirst(); it.getLong(0) })
+                assertEquals(0L, w.rawQuery("SELECT COUNT(*) FROM fit_observation_provenance WHERE source_sha256=?", arrayOf(sleepSha))
+                    .use { it.moveToFirst(); it.getLong(0) })
+
+                UnifiedMeasurements(w).refresh()
+                assertEquals(0L, w.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null)
+                    .use { it.moveToFirst(); it.getLong(0) })
+                val incremental = w.rawQuery("SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,display_duplicate FROM unified_measurements ORDER BY 1,2,3,4,6", null)
+                    .use { c -> buildList { while (c.moveToNext()) add((0 until 7).joinToString("|") { c.getString(it) }) } }
+                w.execSQL("DELETE FROM unified_state WHERE key='historical_signature_v2'")
+                UnifiedMeasurements(w).refresh()
+                val full = w.rawQuery("SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,display_duplicate FROM unified_measurements ORDER BY 1,2,3,4,6", null)
+                    .use { c -> buildList { while (c.moveToNext()) add((0 until 7).joinToString("|") { c.getString(it) }) } }
+                assertEquals("productive retention projection differs from full rebuild", full, incremental)
+                UnifiedMeasurements(w).refresh()
+                val repeated = w.rawQuery("SELECT origin,device_id,metric,measured_at_ms,value,unit,sample_id,display_duplicate FROM unified_measurements ORDER BY 1,2,3,4,6", null)
+                    .use { c -> buildList { while (c.moveToNext()) add((0 until 7).joinToString("|") { c.getString(it) }) } }
+                assertEquals(full, repeated)
+                println("REVIEW_FIX1477 productive_retention stressDeleted=${report.deleted} sleepDeleted=$sleepRemoved bandRows=0 parity=true")
+            }
+        } finally { context.cleanup() }
+    }
+
+    @Test fun retentionRebuildPublishesAtomicReadView() {
+        val context = isolated()
+        try {
+            val sha = "e".repeat(64)
+            val generationId = FitDecoderGeneration.id(sha, FitHistoricalObservations.DECODER_VERSION, FitHistoricalObservations.PROFILE_VERSION)
+            CirqaDatabase(context).use { helper ->
+                helper.ensureHistoricalStoreCopied()
+                helper.commitFitFile(
+                    sourceSha256 = sha, fileBytes = 4096, relativePath = "verified_fit/$sha.fit",
+                    validatedAtEpochMillis = System.currentTimeMillis(),
+                    decoderVersion = FitHistoricalObservations.DECODER_VERSION,
+                    profileVersion = FitHistoricalObservations.PROFILE_VERSION,
+                    observations = listOf(
+                        fitObservation(sha, FitHistoricalObservations.Metric.HEART_RATE, 1, t0 + 1000, 60.0),
+                        fitObservation(sha, FitHistoricalObservations.Metric.HEART_RATE, 2, t0 + 2000, 61.0)
+                    ),
+                    deviceMetadata = emptyList(), reviewCandidates = emptyList(), decodedFields = emptyList()
+                )
+                val w = helper.writableDatabase
+                UnifiedMeasurements(w).refresh()
+                assertEquals(2L, w.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null)
+                    .use { it.moveToFirst(); it.getLong(0) })
+                val first = w.rawQuery("SELECT sample_id FROM fit_generation_observations WHERE generation_id=? ORDER BY sample_id LIMIT 1",
+                    arrayOf(generationId)).use { it.moveToFirst(); it.getString(0) }
+                val retained = w.rawQuery("SELECT sample_id FROM fit_generation_observations WHERE generation_id=? ORDER BY sample_id DESC LIMIT 1",
+                    arrayOf(generationId)).use { it.moveToFirst(); it.getString(0) }
+                w.execSQL("DELETE FROM observations WHERE sample_id=?", arrayOf(first))
+                w.execSQL("DELETE FROM fit_generation_observations WHERE generation_id=? AND sample_id=?", arrayOf(generationId, first))
+                ObservationRollups.rehashGeneration(w, generationId)
+                val entered = CountDownLatch(1); val release = CountDownLatch(1)
+                w.setCustomScalarFunction("atomic_barrier") { value ->
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    value
+                }
+                w.execSQL("CREATE TRIGGER pause_atomic_rebuild BEFORE INSERT ON unified_measurements WHEN NEW.sample_id='$retained' BEGIN SELECT atomic_barrier(NEW.sample_id); END")
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    val refresh = executor.submit { UnifiedMeasurements(w).refresh() }
+                    assertTrue("rebuild must pause inside its transaction", entered.await(5, TimeUnit.SECONDS))
+                    CirqaDatabase(context).use { reader ->
+                        repeat(5) {
+                            val during = reader.readableDatabase.rawQuery(
+                                "SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null
+                            ).use { it.moveToFirst(); it.getLong(0) }
+                            assertEquals("reader during rebuild must see the old complete snapshot", 2L, during)
+                        }
+                    }
+                    release.countDown()
+                    refresh.get(10, TimeUnit.SECONDS)
+                } finally {
+                    release.countDown(); executor.shutdownNow()
+                }
+                w.execSQL("DROP TRIGGER pause_atomic_rebuild")
+                CirqaDatabase(context).use { reader ->
+                    val after = reader.readableDatabase.rawQuery(
+                        "SELECT COUNT(*) FROM unified_measurements WHERE origin='band'", null
+                    ).use { it.moveToFirst(); it.getLong(0) }
+                    assertEquals("reader after commit must see the new complete snapshot", 1L, after)
+                }
+                assertEquals(1L, w.rawQuery("SELECT COUNT(*) FROM unified_measurements WHERE origin='band' AND sample_id=?", arrayOf(retained))
+                    .use { it.moveToFirst(); it.getLong(0) })
+            }
+        } finally { context.cleanup() }
     }
 
     // ---------------------------------------------------------------------------------------------------------
