@@ -49,7 +49,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("""CREATE TABLE observations(device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL,
             value REAL NOT NULL, unit TEXT NOT NULL, sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER,
             PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))""")
-        db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL, measured_at_ms INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("""CREATE TABLE fit_generation_observations(generation_id TEXT NOT NULL, sample_id TEXT NOT NULL,
             device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL,
             unit TEXT NOT NULL, received_at_ms INTEGER, global_message_number INTEGER NOT NULL DEFAULT 55,
@@ -74,7 +74,7 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(generation, id, device, ms, value, unit, message, origin))
         db.execSQL("UPDATE fit_decoder_generations SET output_count = (SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?) WHERE generation_id = ?",
             arrayOf(generation, generation))
-        db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256) VALUES(?, ?)", arrayOf(id, source))
+        db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES(?, ?, ?)", arrayOf(id, source, ms))
     }
 
     @Test fun chartSeriesCountsOnlyValidCatalogRowsOfTheWindow() {
@@ -168,7 +168,7 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(t0 + 20_000))
         db.execSQL("INSERT INTO observations VALUES('fit','heart_rate',?,60,'bpm','paired',NULL)",
             arrayOf<Any>(t0 + 25_000))
-        db.execSQL("INSERT INTO fit_observation_provenance VALUES('paired','s1')")
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('paired','s1',?)", arrayOf(t0 + 25_000))
 
         band("shared-a", 60.0, t0 + 30_000, "g1")
         band("shared-b", 60.0, t0 + 30_000, "g2")
@@ -279,7 +279,7 @@ class UnifiedMeasurementsTest {
             measured_at_ms, value, unit, received_at_ms, global_message_number, timestamp_origin)
             VALUES('g2', 'new-sample', 'fit', 'heart_rate', ?, 75.0, 'bpm', NULL, 55, 'DIRECT')""",
             arrayOf<Any>(t0 + 1000))
-        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-sample','s1')")
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-sample','s1',?)", arrayOf(t0 + 1000))
         val unified = UnifiedMeasurements(db)
         unified.refresh()
         assertEquals(listOf(60.0), unified.points(
@@ -305,7 +305,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("CREATE TRIGGER count_projection_deletes AFTER DELETE ON unified_measurements WHEN OLD.origin='band' BEGIN INSERT INTO projection_delete_audit VALUES(OLD.sample_id); END")
         db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
         db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
-        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-source-row','s1')")
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf(t0 + 1_000))
         db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
         unified.refresh()
 
@@ -404,7 +404,7 @@ class UnifiedMeasurementsTest {
             // Same schema in a real file so several connections can work on it at once.
             for (sql in listOf("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL)",
                     "CREATE TABLE observations(device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, sample_id TEXT NOT NULL DEFAULT '', received_at_ms INTEGER, PRIMARY KEY(device_id, metric, measured_at_ms, sample_id))",
-                    "CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL)",
+                    "CREATE TABLE fit_observation_provenance(sample_id TEXT PRIMARY KEY NOT NULL, source_sha256 TEXT NOT NULL, measured_at_ms INTEGER NOT NULL DEFAULT 0)",
                     "CREATE TABLE fit_generation_observations(generation_id TEXT NOT NULL, sample_id TEXT NOT NULL, device_id TEXT NOT NULL, metric TEXT NOT NULL, measured_at_ms INTEGER NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL, received_at_ms INTEGER, global_message_number INTEGER NOT NULL DEFAULT 55, timestamp_origin TEXT NOT NULL DEFAULT 'DIRECT', PRIMARY KEY(generation_id, sample_id))",
                     "CREATE TABLE fit_active_generations(source_sha256 TEXT PRIMARY KEY NOT NULL, generation_id TEXT NOT NULL UNIQUE)",
                     "CREATE TABLE fit_decoder_generations(generation_id TEXT PRIMARY KEY NOT NULL, output_count INTEGER NOT NULL, source_sha256 TEXT NOT NULL)")) file.execSQL(sql)
@@ -658,7 +658,7 @@ class UnifiedMeasurementsTest {
         }
         db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
         db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
-        db.execSQL("INSERT INTO fit_observation_provenance VALUES('new-source-row','s1')")
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf(t0 + 1_000))
         db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
