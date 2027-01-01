@@ -74,7 +74,7 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(generation, id, device, ms, value, unit, message, origin))
         db.execSQL("UPDATE fit_decoder_generations SET output_count = (SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?) WHERE generation_id = ?",
             arrayOf(generation, generation))
-        db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES(?, ?, ?)", arrayOf(id, source, ms))
+        db.execSQL("INSERT OR REPLACE INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES(?, ?, ?)", arrayOf<Any?>(id, source, ms))
     }
 
     @Test fun chartSeriesCountsOnlyValidCatalogRowsOfTheWindow() {
@@ -168,7 +168,7 @@ class UnifiedMeasurementsTest {
             arrayOf<Any>(t0 + 20_000))
         db.execSQL("INSERT INTO observations VALUES('fit','heart_rate',?,60,'bpm','paired',NULL)",
             arrayOf<Any>(t0 + 25_000))
-        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('paired','s1',?)", arrayOf(t0 + 25_000))
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('paired','s1',?)", arrayOf<Any?>(t0 + 25_000))
 
         band("shared-a", 60.0, t0 + 30_000, "g1")
         band("shared-b", 60.0, t0 + 30_000, "g2")
@@ -279,7 +279,7 @@ class UnifiedMeasurementsTest {
             measured_at_ms, value, unit, received_at_ms, global_message_number, timestamp_origin)
             VALUES('g2', 'new-sample', 'fit', 'heart_rate', ?, 75.0, 'bpm', NULL, 55, 'DIRECT')""",
             arrayOf<Any>(t0 + 1000))
-        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-sample','s1',?)", arrayOf(t0 + 1000))
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-sample','s1',?)", arrayOf<Any?>(t0 + 1000))
         val unified = UnifiedMeasurements(db)
         unified.refresh()
         assertEquals(listOf(60.0), unified.points(
@@ -305,7 +305,7 @@ class UnifiedMeasurementsTest {
         db.execSQL("CREATE TRIGGER count_projection_deletes AFTER DELETE ON unified_measurements WHEN OLD.origin='band' BEGIN INSERT INTO projection_delete_audit VALUES(OLD.sample_id); END")
         db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
         db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
-        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf(t0 + 1_000))
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf<Any?>(t0 + 1_000))
         db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
         unified.refresh()
 
@@ -658,7 +658,7 @@ class UnifiedMeasurementsTest {
         }
         db.execSQL("INSERT OR IGNORE INTO fit_decoder_generations VALUES('g4', 1, 's1')")
         db.execSQL("INSERT INTO fit_generation_observations(generation_id,sample_id,device_id,metric,measured_at_ms,value,unit,global_message_number,timestamp_origin) VALUES('g4','new-source-row','fit','heart_rate',?,70,'bpm',55,'DIRECT')", arrayOf<Any>(t0 + 1_000))
-        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf(t0 + 1_000))
+        db.execSQL("INSERT INTO fit_observation_provenance(sample_id, source_sha256, measured_at_ms) VALUES('new-source-row','s1',?)", arrayOf<Any?>(t0 + 1_000))
         db.execSQL("UPDATE fit_active_generations SET generation_id='g4' WHERE source_sha256='s1'")
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
