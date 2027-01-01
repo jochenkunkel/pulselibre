@@ -200,6 +200,7 @@ class UnifiedRefreshWriteGateInstrumentedTest {
     }
 
     @Test fun queryPlansForIncrementalRefreshUseExpectedIndexes() {
+        UnifiedMeasurements(db).ensureSchema()
         val plans = listOf(
             "sourceRange" to ("""SELECT MIN(measured_at_ms), MAX(measured_at_ms) FROM (
                 SELECT measured_at_ms FROM fit_observation_provenance WHERE source_sha256 = ?
@@ -208,16 +209,21 @@ class UnifiedRefreshWriteGateInstrumentedTest {
                 WHERE g.generation_id IN (
                     SELECT generation_id FROM fit_decoder_generations WHERE source_sha256 = ?
                 ))""" to arrayOf(sha('a'), sha('a'))),
-            "deleteProvenance" to ("""DELETE FROM unified_measurements
-                WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
-                    SELECT 'band', p.device_id, p.metric, p.measured_at_ms, p.sample_id
-                    FROM fit_observation_provenance p WHERE p.source_sha256 = ?
-                )""" to arrayOf(sha('a'))),
-            "deleteOldGeneration" to ("""DELETE FROM unified_measurements
-                WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
-                    SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.sample_id
-                    FROM fit_generation_observations g WHERE g.generation_id = ?
-                )""" to arrayOf(sha('b'))),
+            "deleteProjection" to ("""DELETE FROM unified_measurements INDEXED BY unified_measurements_by_time
+                WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ?
+                  AND (sample_id IN (
+                           SELECT sample_id FROM fit_observation_provenance WHERE source_sha256 = ?
+                       ) OR sample_id IN (
+                           SELECT sample_id FROM fit_generation_observations WHERE generation_id = ?
+                       ))""" to arrayOf<Any?>("0", "1", sha('a'), sha('b'))),
+            "oldDeleteProjection" to ("""DELETE FROM unified_measurements
+                WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ?
+                  AND sample_id IN (
+                      SELECT p.sample_id FROM fit_observation_provenance p WHERE p.source_sha256 = ?
+                  )""" to arrayOf<Any?>("0", "1", sha('a'))),
+            "oldUpdateDuplicateFlags" to ("""UPDATE unified_measurements AS u SET display_duplicate = 0
+                WHERE u.origin = 'band' AND u.measured_at_ms >= ? AND u.measured_at_ms <= ?"""
+                to arrayOf<Any?>("0", "1")),
             "updateTimeIndex" to ("""UPDATE unified_measurements AS u INDEXED BY unified_measurements_by_time
                 SET display_duplicate = CASE WHEN EXISTS (
                     SELECT 1 FROM fit_observation_provenance provenance
@@ -260,6 +266,13 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         }
         assertTrue("duplicate flag update must use time index: $updateLines",
             updateLines.any { it.contains("unified_measurements_by_time") })
+        val deleteLines = ArrayList<String>()
+        db.rawQuery("EXPLAIN QUERY PLAN " + (plans.first { it.first == "deleteProjection" }.second.first),
+            plans.first { it.first == "deleteProjection" }.second.second).use { c ->
+            while (c.moveToNext()) deleteLines += c.getString(3)
+        }
+        assertTrue("projection delete must use time index: $deleteLines",
+            deleteLines.any { it.contains("unified_measurements_by_time") })
     }
 
     // ---------------------------------------------------------------------------------------------------------

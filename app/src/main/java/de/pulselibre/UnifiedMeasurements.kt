@@ -584,7 +584,7 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                     val oldGeneration = previousProjection.active[source]?.id
                     val newGeneration = active[source]?.id
                     val range = sourceRange(source)
-                    if (range != null) deleteProjectionForSource(source, oldGeneration)
+                    if (range != null) deleteProjectionForSource(source, oldGeneration, range)
                     if (newGeneration != null) insertActiveGeneration(source, newGeneration)
                     range?.let { refreshDuplicateFlags(it.first, it.second) }
                     cancellation?.throwIfCanceled()
@@ -630,24 +630,19 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         arrayOf(source, source)
     ).use { rows -> if (!rows.moveToFirst() || rows.isNull(0) || rows.isNull(1)) null else rows.getLong(0) to rows.getLong(1) }
 
-    private fun deleteProjectionForSource(source: String, oldGeneration: String?) {
-        // Driven by the provenance source index and the primary key of the projected table. The old generation
-        // branch also covers replay-only sample ids that never entered observations/provenance.
+    private fun deleteProjectionForSource(source: String, oldGeneration: String?, range: Pair<Long, Long>) {
+        // Bound the deletion to the changed source's old/new time range through the existing time index. The
+        // provenance branch removes ordinary projected rows; the old-generation branch also covers replay-only
+        // sample ids that never entered observations/provenance.
         db.execSQL(
-            """DELETE FROM unified_measurements
-               WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
-                   SELECT 'band', p.device_id, p.metric, p.measured_at_ms, p.sample_id
-                   FROM fit_observation_provenance p WHERE p.source_sha256 = ?
-               )""",
-            arrayOf(source)
-        )
-        if (oldGeneration != null) db.execSQL(
-            """DELETE FROM unified_measurements
-               WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
-                   SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.sample_id
-                   FROM fit_generation_observations g WHERE g.generation_id = ?
-               )""",
-            arrayOf(oldGeneration)
+            """DELETE FROM unified_measurements INDEXED BY unified_measurements_by_time
+               WHERE origin = 'band' AND measured_at_ms >= ? AND measured_at_ms <= ?
+                 AND (sample_id IN (
+                          SELECT sample_id FROM fit_observation_provenance WHERE source_sha256 = ?
+                      ) OR sample_id IN (
+                          SELECT sample_id FROM fit_generation_observations WHERE generation_id = ?
+                      ))""",
+            arrayOf<Any?>(range.first, range.second, source, oldGeneration)
         )
     }
 
