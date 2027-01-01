@@ -199,6 +199,69 @@ class UnifiedRefreshWriteGateInstrumentedTest {
         assertMatchesFullRebuild("replay-only replacement")
     }
 
+    @Test fun queryPlansForIncrementalRefreshUseExpectedIndexes() {
+        val plans = listOf(
+            "sourceRange" to ("""SELECT MIN(measured_at_ms), MAX(measured_at_ms) FROM (
+                SELECT measured_at_ms FROM fit_observation_provenance WHERE source_sha256 = ?
+                UNION ALL
+                SELECT g.measured_at_ms FROM fit_generation_observations g
+                WHERE g.generation_id IN (
+                    SELECT generation_id FROM fit_decoder_generations WHERE source_sha256 = ?
+                ))""" to arrayOf(sha('a'), sha('a'))),
+            "deleteProvenance" to ("""DELETE FROM unified_measurements
+                WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
+                    SELECT 'band', p.device_id, p.metric, p.measured_at_ms, p.sample_id
+                    FROM fit_observation_provenance p WHERE p.source_sha256 = ?
+                )""" to arrayOf(sha('a'))),
+            "deleteOldGeneration" to ("""DELETE FROM unified_measurements
+                WHERE (origin, device_id, metric, measured_at_ms, sample_id) IN (
+                    SELECT 'band', g.device_id, g.metric, g.measured_at_ms, g.sample_id
+                    FROM fit_generation_observations g WHERE g.generation_id = ?
+                )""" to arrayOf(sha('b'))),
+            "updateTimeIndex" to ("""UPDATE unified_measurements AS u INDEXED BY unified_measurements_by_time
+                SET display_duplicate = CASE WHEN EXISTS (
+                    SELECT 1 FROM fit_observation_provenance provenance
+                    JOIN fit_active_generations current ON current.source_sha256 = provenance.source_sha256
+                    JOIN fit_generation_observations own ON own.generation_id = current.generation_id
+                      AND own.sample_id = provenance.sample_id
+                    WHERE provenance.sample_id = u.sample_id AND own.measured_at_ms = u.measured_at_ms
+                      AND own.timestamp_origin <> 'UNKNOWN' AND EXISTS (
+                        SELECT 1 FROM fit_generation_observations other
+                        JOIN fit_active_generations competing ON competing.generation_id = other.generation_id
+                        WHERE other.measured_at_ms = own.measured_at_ms AND other.metric = own.metric
+                          AND other.device_id = own.device_id AND other.unit = own.unit AND other.value = own.value
+                          AND other.timestamp_origin <> 'UNKNOWN' AND competing.source_sha256 < current.source_sha256
+                      )
+                ) THEN 1 ELSE 0 END
+                WHERE u.origin = 'band' AND u.measured_at_ms >= ? AND u.measured_at_ms <= ?"""
+                to arrayOf("0", "1")),
+            "legacySignature" to ("""SELECT COUNT(*) FROM observations r LEFT JOIN fit_observation_provenance p
+                ON p.sample_id = r.sample_id WHERE p.sample_id IS NULL""" to emptyArray())
+        )
+        for ((label, pair) in plans) {
+            val (sql, args) = pair
+            val lines = ArrayList<String>()
+            db.rawQuery("EXPLAIN QUERY PLAN $sql", args).use { c ->
+                while (c.moveToNext()) lines += c.getString(3)
+            }
+            println("UNIFIED_REFRESH_GATE_PLAN $label=" + lines.joinToString(" | "))
+        }
+        val sourceRangeLines = ArrayList<String>()
+        db.rawQuery("EXPLAIN QUERY PLAN " + (plans.first { it.first == "sourceRange" }.second.first),
+            plans.first { it.first == "sourceRange" }.second.second).use { c ->
+            while (c.moveToNext()) sourceRangeLines += c.getString(3)
+        }
+        assertTrue("sourceRange must search provenance by source index: $sourceRangeLines",
+            sourceRangeLines.any { it.contains("fit_provenance_by_source") })
+        val updateLines = ArrayList<String>()
+        db.rawQuery("EXPLAIN QUERY PLAN " + (plans.first { it.first == "updateTimeIndex" }.second.first),
+            plans.first { it.first == "updateTimeIndex" }.second.second).use { c ->
+            while (c.moveToNext()) updateLines += c.getString(3)
+        }
+        assertTrue("duplicate flag update must use time index: $updateLines",
+            updateLines.any { it.contains("unified_measurements_by_time") })
+    }
+
     // ---------------------------------------------------------------------------------------------------------
     // Synthetic gate/live measurement (isolated file database, API 35 only, no hardware).
     // ---------------------------------------------------------------------------------------------------------
