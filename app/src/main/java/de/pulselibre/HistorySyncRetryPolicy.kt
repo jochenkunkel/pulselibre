@@ -33,6 +33,13 @@ internal object HistorySyncRetryPolicy {
      */
     const val AFTER_SAVE_DELAY_MS = 60_000L
 
+    /**
+     * Only the quick setup retry (8 s) keeps the recording paused and the History BLE reservation.
+     * Long waits (band busy 5/10/15 min, saved-without-files 60 s) resume live collection and release
+     * the reservation so live reconnect is not blocked; the retry re-enters normal History admission.
+     */
+    fun keepsPausedAndReservation(delayMs: Long?): Boolean = delayMs != null && delayMs <= DELAY_MS
+
     /** Progress lines the probe reports before its final report; never an end of the run. */
     fun isProgressMessage(message: String): Boolean =
         message.startsWith("ML-Test: Verbinde") || message.startsWith("5024-Hostdaten")

@@ -48,4 +48,17 @@ class HistoryDownloadHeaderControllerTest {
         assertFalse(controller.accepts(generation, 1))
         assertTrue(controller.isCurrent(generation))
     }
+
+    @Test fun newLogicalRequestInvalidatesLongRetryWhileRetryKeepsItsGeneration() {
+        val controller = HistoryDownloadHeaderController()
+        val firstRun = controller.beginAttempt(1)
+        assertTrue(controller.isCurrent(firstRun))
+        // A retry of the same logical run does not create a new generation.
+        assertEquals(firstRun, controller.beginAttempt(2))
+        // A new logical request claims a fresh generation immediately, invalidating the old retry.
+        val newerRun = controller.beginAttempt(1)
+        assertTrue(newerRun > firstRun)
+        assertTrue(controller.isCurrent(newerRun))
+        assertFalse(controller.isCurrent(firstRun))
+    }
 }
