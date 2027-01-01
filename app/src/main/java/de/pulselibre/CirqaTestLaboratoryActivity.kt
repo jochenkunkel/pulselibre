@@ -269,6 +269,40 @@ class CirqaTestLaboratoryActivity : AppCompatActivity() {
         storedCard.addView(button("Lokale Statistik aktualisieren") { refreshStoredReadings() })
         addCard(storedCard)
 
+        val eventPersistenceCard = card()
+        eventPersistenceCard.addView(label("Einzelereignis-Persistenzprüfung (nur lesend)", 16f, true))
+        eventPersistenceCard.addView(label(
+            "Prüft, ob ein bereits gespeichertes Recorder-Ereignis mit dem eingegebenen technischen Prüfschlüssel " +
+                "(64 Hex-Zeichen) in der lokalen Ereignisdatenbank vorhanden ist. Keine Schreiboperation, keine " +
+                "Anzeige oder Speicherung des Schlüssels und keine Anzeige von Messwerten. NICHT GEFUNDEN erscheint " +
+                "nur nach vollständiger indizierter Abfrage; Zeitbudget, Abbruch, Sperre, Wiederherstellung oder " +
+                "unprüfbare Datenbank werden getrennt gemeldet.",
+            13f
+        ), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val eventPersistenceInput = android.widget.EditText(this).apply {
+            hint = "Technischer Prüfschlüssel (nicht gespeichert)"
+            textSize = 13f
+            setSingleLine(true)
+            isSaveEnabled = false
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        eventPersistenceCard.addView(eventPersistenceInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val eventPersistenceOutput = label("Keine Prüfung ausgeführt.")
+        eventPersistenceCard.addView(button("Vorhandensein prüfen") {
+            val key = eventPersistenceInput.text?.toString().orEmpty()
+            eventPersistenceOutput.text = "Prüfung läuft …"
+            Thread {
+                val result = DiagnosticsCollector.lookupEventPersistence(applicationContext, key)
+                runOnUiThread {
+                    if (!destroyed) eventPersistenceOutput.text = EventPersistenceDiagnosticsFormat.text(result)
+                }
+            }.start()
+        })
+        eventPersistenceCard.addView(eventPersistenceOutput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        addCard(eventPersistenceCard)
+
         val fitCard = card()
         fitCard.addView(label("FIT-Datei lokal prüfen", 16f, true))
         fitOutput = label(
