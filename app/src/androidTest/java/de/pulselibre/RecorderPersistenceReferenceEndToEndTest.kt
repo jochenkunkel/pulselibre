@@ -80,14 +80,15 @@ class RecorderPersistenceReferenceEndToEndTest {
         kind: String,
         action: (() -> Boolean)? = null,
     ): Long? {
-        val ref = tracker.beginTask(generation, kind) ?: return null
+        // Match the service: disabled diagnostics and a full reference table must never skip the real task.
+        val ref = if (tracker.isEnabled) tracker.beginTask(generation, kind) else null
         val result = queue.submit(onComplete = { completion ->
-            tracker.completeTask(ref, completion, log.lastFailureCode)
+            if (ref != null) tracker.completeTask(ref, completion, log.lastFailureCode)
         }) {
             queue.beginStoreCall()
             try {
                 val persisted = tracker.withTaskReference(ref) {
-                    tracker.markWriting(ref)
+                    if (ref != null) tracker.markWriting(ref)
                     action?.invoke() ?: if (kind == "reading") {
                         log.append("reading", mapOf("bpm" to 71, "resting_bpm" to 60))
                     } else {
@@ -99,13 +100,15 @@ class RecorderPersistenceReferenceEndToEndTest {
                 queue.endStoreCall()
             }
         }
-        if (result.accepted) {
-            tracker.markAdmitted(ref)
-        } else if (!result.completionReported) {
-            tracker.markAdmissionRejected(
-                ref,
-                result.admissionRejection?.name ?: if (result.executorRejected) "EXECUTOR_REJECTED" else "REJECTED",
-            )
+        if (ref != null) {
+            if (result.accepted) {
+                tracker.markAdmitted(ref)
+            } else if (!result.completionReported) {
+                tracker.markAdmissionRejected(
+                    ref,
+                    result.admissionRejection?.name ?: if (result.executorRejected) "EXECUTOR_REJECTED" else "REJECTED",
+                )
+            }
         }
         return ref
     }
