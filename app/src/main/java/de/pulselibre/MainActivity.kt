@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
                         activityWatchRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_ACTIVITY_WATCH, false),
                         visibleRealtimeRunning = prefs.getBoolean(CirqaContinuousRecordingService.KEY_VISIBLE_REALTIME, false),
                         serviceAlive = AutoStartRecording.isServiceAlive(this),
+                        storageRecoveryRequired = RecorderStorageRecoveryGate.isRequired(prefs),
                     )
                 }
             },
@@ -2085,6 +2086,14 @@ class MainActivity : AppCompatActivity() {
         val alive = AutoStartRecording.isServiceAlive(this)
         syncLog("restart recording: alreadyRunning=$alive")
         val state = getSharedPreferences(CirqaContinuousRecordingService.PREFS, MODE_PRIVATE)
+        if (RecorderStorageRecoveryGate.isRequired(state)) {
+            syncLog("restart recording: storage recovery required (fail-closed)")
+            state.edit {
+                putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)
+                putBoolean(CirqaContinuousRecordingService.KEY_LIVE_RESTART_AFTER_HISTORY, false)
+            }
+            return false
+        }
         if (alive) {
             state.edit {
                 putBoolean(CirqaContinuousRecordingService.KEY_RESUME_AFTER_SYNC, false)
