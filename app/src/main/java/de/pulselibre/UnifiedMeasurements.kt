@@ -117,6 +117,14 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         private const val LIVE_REFRESH_BATCH_SIZE = 2_000
 
         /**
+         * One-time repair marker for projections written before the retention/cascade fix. Existing databases whose
+         * signature was already advanced while stale rows remained are rebuilt once on the next refresh. The marker
+         * is written in the same transaction as the new projection and signature.
+         */
+        private const val PROJECTION_REPAIR_KEY = "projection_repair_v1"
+        private const val PROJECTION_REPAIR_VERSION = "1"
+
+        /**
          * One refresh at a time per process. Several screens refresh from their own threads and connections; run in
          * parallel they parsed the same events several times and raced on the shared cursor in `unified_state`.
          */
@@ -148,7 +156,9 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         fun invalidateHistorical(db: SQLiteDatabase) {
             val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unified_state'", null)
                 .use { it.moveToFirst() }
-            if (exists) db.execSQL("DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2')")
+            if (exists) db.execSQL(
+                "DELETE FROM unified_state WHERE key IN ('historical_signature', 'historical_signature_v2', '$PROJECTION_REPAIR_KEY')"
+            )
         }
 
         fun clearDerived(db: SQLiteDatabase, schema: String = "main") {
@@ -567,13 +577,17 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
         ).toString()
         val signature = ProjectionSignature.encode(legacySignature, active)
         val previous = state(ProjectionSignature.STATE_KEY)
-        if (previous == signature) return
-
         val previousProjection = ProjectionSignature.decode(previous)
+        val repairNeeded = previousProjection != null &&
+            state(PROJECTION_REPAIR_KEY) != PROJECTION_REPAIR_VERSION
+        if (previous == signature && !repairNeeded) return
+
         CirqaSqliteWriteGate.withWrite {
         db.beginTransaction()
         try {
-            if (previousProjection == null || previousProjection.legacySignature != legacySignature) {
+            if (repairNeeded || previousProjection == null ||
+                previousProjection.legacySignature != legacySignature ||
+                requiresConservativeRebuild(previousProjection, active)) {
                 rebuildHistoricalProjection()
             } else {
                 val changed = (previousProjection.active.keys + active.keys).filter {
@@ -590,12 +604,38 @@ class UnifiedMeasurements(private val db: SQLiteDatabase, private val cancellati
                     cancellation?.throwIfCanceled()
                 }
             }
+            setState(PROJECTION_REPAIR_KEY, PROJECTION_REPAIR_VERSION)
             setState(ProjectionSignature.STATE_KEY, signature)
             cancellation?.throwIfCanceled()
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         }
     }
+
+    /**
+     * Incremental source replacement deletes old projected rows through the source's provenance and old generation
+     * rows. Productive retention (FitSelectiveRetention, SleepPhaseRetention, ObservationRollups) deletes the
+     * canonical observation (cascading fit_observation_provenance) and the generation rows, reducing the active
+     * generation's output_count. In that case the old sample ids/times are no longer discoverable incrementally, so
+     * the conservative, always-correct recovery is a full projection rebuild inside the same transaction.
+     */
+    private fun requiresConservativeRebuild(
+        previousProjection: ProjectionSignature.Snapshot,
+        active: Map<String, ProjectionSignature.ActiveGeneration>
+    ): Boolean {
+        for ((source, before) in previousProjection.active) {
+            val after = active[source]
+            if (after == before) continue
+            if (after == null || after.observationCount < before.observationCount) return true
+            if (before.observationCount > 0 &&
+                generationRowCount(before.id) < before.observationCount) return true
+        }
+        return false
+    }
+
+    private fun generationRowCount(generation: String): Long =
+        query("SELECT COUNT(*) FROM fit_generation_observations WHERE generation_id = ?", arrayOf(generation))
+            .use { rows -> if (rows.moveToFirst()) rows.getLong(0) else 0L }
 
     private fun rebuildHistoricalProjection() {
         db.execSQL("DELETE FROM unified_measurements WHERE origin IN ('import', 'band')")
