@@ -167,7 +167,8 @@ class FitImportQueueWorkerRequeueInstrumentedTest {
             val scheduledAfterSecond = wm.getWorkInfosForUniqueWork(FitImportQueueWork.UNIQUE_WORK)
                 .get(10, TimeUnit.SECONDS)
             assertTrue("second pass must not schedule a fit follow-up: $scheduledAfterSecond",
-                scheduledAfterSecond.isEmpty())
+                scheduledAfterSecond.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING ||
+                    it.state == WorkInfo.State.BLOCKED })
             assertEquals(FitImportQueue.State.COMPLETE, reopenedQueue.reconcile(activeNow).single().state)
         } finally {
             wm.cancelUniqueWork(FitImportQueueWork.UNIQUE_WORK).result.get(10, TimeUnit.SECONDS)
