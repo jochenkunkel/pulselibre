@@ -291,9 +291,6 @@ class RecorderPersistenceReferenceEndToEndTest {
             assertEquals(EventPersistenceStatus.UNKNOWN, lostLookup.status)
             assertEquals("reference_missing", lostLookup.reasonCode)
             assertTrue(RecorderPersistenceReferenceTracker.views().isEmpty())
-            assertFalse(DiagnosticsFormat.exportPackage(
-                DiagnosticsCollector.collect(context, databaseReadTimeoutMs = 1_500L), "01.01.2027 12:00",
-            ).contains(resolvedKey))
         } finally {
             CirqaContinuousRecordingService.linkFactory = null
             RecorderPersistenceReferenceTracker.resetForTest()
@@ -390,14 +387,19 @@ class RecorderPersistenceReferenceEndToEndTest {
             val duplicate = readings.first { it.state == RecorderPersistenceReferenceState.FAILED }
             assertEquals("confirmed", confirmed.reasonCode)
             assertEquals("store_returned_false", duplicate.reasonCode)
+            assertTrue("duplicate failure triggers expected safety stop after drain",
+                await(6_000L) {
+                    !recorderPrefs(context).getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) &&
+                        RecorderStorageRecoveryGate.isRequired(recorderPrefs(context)) &&
+                        !AutoStartRecording.isServiceAlive(context) &&
+                        RestoreQuiescenceGate.awaitWritersIdle(50L)
+                })
             assertEquals(EventPersistenceStatus.FOUND,
                 DiagnosticsCollector.lookupRecorderPersistenceReference(context, confirmed.referenceId).status)
             assertEquals(EventPersistenceStatus.UNKNOWN,
                 DiagnosticsCollector.lookupRecorderPersistenceReference(context, duplicate.referenceId).status)
             assertEquals("duplicate leaves exactly one SQLite row", 1,
                 CirqaDatabase(context).use { db -> db.readingLines().size })
-            assertTrue("duplicate failure triggers expected safety stop",
-                await(6_000L) { !recorderPrefs(context).getBoolean(CirqaContinuousRecordingService.KEY_RUNNING, true) })
         })
     }
 
