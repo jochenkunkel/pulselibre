@@ -72,10 +72,15 @@ class ActivityEditorTimelineView(context: Context) : View(context) {
 
     private val startColor get() = if (palette.dark) 0xFF52DD7A.toInt() else 0xFF15803D.toInt()
     private val endColor get() = if (palette.dark) 0xFFBB86FC.toInt() else 0xFF6D28D9.toInt()
-    private val metricColors = intArrayOf(
-        0xFFE45A68.toInt(), 0xFF2F6BFF.toInt(), 0xFF1E9E48.toInt(), 0xFFB45309.toInt(),
-        0xFF7C3AED.toInt(), 0xFF0E7490.toInt(), 0xFFBE185D.toInt(), 0xFF4D7C0F.toInt(), 0xFF6B7280.toInt(),
-    )
+    // Keep line/title colors readable on both light cards and the dark #171E30 card.
+    private val metricColors: IntArray
+        get() = if (palette.dark) intArrayOf(
+            0xFFFF8A94.toInt(), 0xFF7FB2FF.toInt(), 0xFF66E39A.toInt(), 0xFFFFC078.toInt(),
+            0xFFD0B3FF.toInt(), 0xFF74E0F2.toInt(), 0xFFFF93CF.toInt(), 0xFFBDD978.toInt(), 0xFFBFC6D8.toInt(),
+        ) else intArrayOf(
+            0xFFE45A68.toInt(), 0xFF2F6BFF.toInt(), 0xFF1E9E48.toInt(), 0xFFB45309.toInt(),
+            0xFF7C3AED.toInt(), 0xFF0E7490.toInt(), 0xFFBE185D.toInt(), 0xFF4D7C0F.toInt(), 0xFF6B7280.toInt(),
+        )
 
     private val left: Float get() = 68f * density
     private val right: Float get() = width - 10f * density
