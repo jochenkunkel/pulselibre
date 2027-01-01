@@ -379,7 +379,7 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
             assertEquals(RecorderCurrentUnavailableReason.SNAPSHOT_STALE, read.currentUnavailableReason)
 
             // Legacy Build-6181 payload without process/monotonic metadata can never become current.
-            val stored = org.json.JSONObject(prefs.getString("current", null))
+            val stored = org.json.JSONObject(requireNotNull(prefs.getString("current", null)))
             stored.remove("process_instance_id")
             stored.remove("sampled_at_elapsed_ms")
             stored.remove("started_at_elapsed_ms")
@@ -451,7 +451,7 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
                 prefs, generation, snapshot(), storePhases(),
                 generationStartedAtElapsedMs = 1_000L, nowMs = 2_000L, nowElapsedMs = 2_000L,
             )
-            val root = org.json.JSONObject(prefs.getString("current", null))
+            val root = org.json.JSONObject(requireNotNull(prefs.getString("current", null)))
             val phases = root.getJSONObject("store_phases")
             phases.remove("gate_owner_evidence")
             val history = phases.getJSONArray("gate_owner_history")
