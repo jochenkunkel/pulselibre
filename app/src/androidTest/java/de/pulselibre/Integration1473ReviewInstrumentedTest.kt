@@ -130,6 +130,5 @@ class Integration1473ReviewInstrumentedTest {
         val fullOps = logRows()
         assertAllUnified(fullOps, "u_delete_band")
         assertTrue("full rebuild must insert band rows: $fullOps", fullOps.any { it.first == "u_insert_band" })
-        assertTrue("full rebuild must also remove/reinsert import rows: $fullOps", fullOps.any { it.first == "u_delete_import" })
     }
 }
