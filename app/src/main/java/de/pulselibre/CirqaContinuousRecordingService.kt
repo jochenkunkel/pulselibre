@@ -154,40 +154,81 @@ open class CirqaContinuousRecordingService : Service() {
         }
     }
 
+    private fun recordRecorderSamplerOperation(
+        generation: String,
+        operation: RecorderSamplerOperation,
+        success: Boolean,
+        errorCategory: RecorderSamplerErrorCategory? = null,
+    ) {
+        try {
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                generation, operation, success, errorCategory,
+            )
+        } catch (_: Exception) {
+            // Status reporting is diagnostic only and must never affect recorder lifecycle or writes.
+        }
+    }
+
     private fun beginRecorderDiagnosticsGeneration(generation: String) {
         val queue = writer
         val startedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs
         diagnosticsGeneration = generation
         diagnosticsQueue = queue
+        var beginOk = false
         try {
             RecorderLiveQueueDiagnosticsStore.begin(
                 this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
                 generationStartedAtElapsedMs = startedAtElapsedMs,
             )
+            beginOk = true
         } catch (_: Exception) {
             // Diagnostic availability must not affect starting a recorder generation. A later successful
             // sampler publish recovers the missing current generation; old readers/processes stay fenced.
         }
+        recordRecorderSamplerOperation(
+            generation, RecorderSamplerOperation.BEGIN, beginOk,
+            if (beginOk) null else RecorderSamplerErrorCategory.BEGIN_FAILED,
+        )
         diagnosticSampleTask?.cancel(false)
-        diagnosticSampleTask = diagnosticSampler.scheduleAtFixedRate({
-            if (diagnosticsGeneration != generation) return@scheduleAtFixedRate
-            // Queue snapshot and SharedPreferences serialization happen on this dedicated sampler, never on the
-            // GATT/main thread and never inside the SQLite WriteGate or store lock.
-            try {
-                RecorderLiveQueueDiagnosticsStore.publish(
-                    this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
-                    generationStartedAtElapsedMs = startedAtElapsedMs,
-                )
-            } catch (_: Exception) {
-                // A missing sample remains unknown; the next sampler tick may recover it, writes continue independently.
-            }
-        }, RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS,
-            RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        diagnosticSampleTask = try {
+            diagnosticSampler.scheduleAtFixedRate({
+                if (diagnosticsGeneration != generation) return@scheduleAtFixedRate
+                // Queue snapshot and SharedPreferences serialization happen on this dedicated sampler, never on the
+                // GATT/main thread and never inside the SQLite WriteGate or store lock.
+                try {
+                    RecorderLiveQueueDiagnosticsStore.publish(
+                        this, generation, queue.snapshot(), recorderWritePhases.snapshot(),
+                        generationStartedAtElapsedMs = startedAtElapsedMs,
+                    )
+                    recordRecorderSamplerOperation(generation, RecorderSamplerOperation.PUBLISH, true)
+                } catch (_: Exception) {
+                    // A missing sample remains unknown; the next sampler tick may recover it, writes continue independently.
+                    recordRecorderSamplerOperation(
+                        generation, RecorderSamplerOperation.PUBLISH, false, RecorderSamplerErrorCategory.PUBLISH_FAILED,
+                    )
+                }
+            }, RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS,
+                RecorderLiveQueueDiagnosticsStore.SAMPLER_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            // A rejected/shut-down scheduler must not prevent recorder start; the visible sampler status records it.
+            recordRecorderSamplerOperation(
+                generation, RecorderSamplerOperation.SCHEDULE, false, RecorderSamplerErrorCategory.SCHEDULE_FAILED,
+            )
+            null
+        }
+        if (diagnosticSampleTask != null) {
+            recordRecorderSamplerOperation(generation, RecorderSamplerOperation.SCHEDULE, true)
+        }
     }
 
     private fun stopRecorderDiagnosticsSampling() {
+        val generation = diagnosticsGeneration
+        val hadTask = diagnosticSampleTask != null
         diagnosticSampleTask?.cancel(false)
         diagnosticSampleTask = null
+        if (hadTask && generation != null) {
+            recordRecorderSamplerOperation(generation, RecorderSamplerOperation.STOP, true)
+        }
     }
 
     private fun writeReading(
@@ -940,8 +981,12 @@ open class CirqaContinuousRecordingService : Service() {
                     this, generation, writer.snapshot(), cleanClose, recorderWritePhases.snapshot(),
                     generationStartedAtElapsedMs = diagnosticsGenerationStartedAtElapsedMs,
                 )
+                recordRecorderSamplerOperation(generation, RecorderSamplerOperation.FINISH, true)
             } catch (_: Exception) {
                 // Missing terminal diagnostics remain unknown and do not change recorder semantics.
+                recordRecorderSamplerOperation(
+                    generation, RecorderSamplerOperation.FINISH, false, RecorderSamplerErrorCategory.FINISH_FAILED,
+                )
             }
         }
         diagnosticsGeneration = null

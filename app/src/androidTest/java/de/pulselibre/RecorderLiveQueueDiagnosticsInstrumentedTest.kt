@@ -92,6 +92,55 @@ class RecorderLiveQueueDiagnosticsInstrumentedTest {
         ),
     )
 
+    @Test fun samplerStatusIsExposedWithGenerationAndProcessFencingAndLegacyStaysUnknown() {
+        RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+        prefs.edit().clear().commit()
+        try {
+            val legacy = RecorderLiveQueueDiagnosticsStore.read(prefs, recorderServiceAlive = false)
+            assertNull(legacy.samplerStatus)
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(legacy)
+                .contains("Sampler-Status: UNBEKANNT"))
+
+            val generation = "raw-sampler-wired-generation"
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                generation, RecorderSamplerOperation.BEGIN, true, nowMs = 10_000L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                generation, RecorderSamplerOperation.SCHEDULE, true, nowMs = 10_010L,
+            )
+            RecorderLiveQueueDiagnosticsStore.recordSamplerOperation(
+                generation, RecorderSamplerOperation.PUBLISH, true, nowMs = 25_000L,
+            )
+            val read = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = true,
+                expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint(generation),
+                nowElapsedMs = 1_000L,
+            )
+            val status = requireNotNull(read.samplerStatus)
+            assertEquals(RecorderLiveQueueDiagnosticsStore.fingerprint(generation), status.generationFingerprint)
+            assertEquals(RecorderSamplerState.RUNNING, status.state)
+            assertEquals(3L, status.attempts)
+            assertEquals(3L, status.successes)
+            assertEquals(0L, status.failures)
+            val report = RecorderLiveQueueDiagnosticsFormat.report(read)
+            assertTrue(report.contains("Sampler-Status: Zustand=RUNNING"))
+            assertTrue(report.contains("Operationen Versuche=3, Erfolge=3, Fehler=0"))
+            assertFalse("raw generation string must not be exported", report.contains(generation))
+
+            val otherProcess = RecorderLiveQueueDiagnosticsStore.read(
+                prefs, recorderServiceAlive = true,
+                expectedGenerationFingerprint = RecorderLiveQueueDiagnosticsStore.fingerprint(generation),
+                nowElapsedMs = 1_000L, processInstanceId = "other-process",
+            )
+            assertNull("status from another process must stay unknown", otherProcess.samplerStatus)
+            assertTrue(RecorderLiveQueueDiagnosticsFormat.report(otherProcess)
+                .contains("Sampler-Status: UNBEKANNT"))
+        } finally {
+            RecorderLiveQueueDiagnosticsStore.resetSamplerStatusForTest()
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun activeAndCompletedGenerationsStaySeparateAndLateSamplesAreIgnored() {
         prefs.edit().clear().commit()
         try {

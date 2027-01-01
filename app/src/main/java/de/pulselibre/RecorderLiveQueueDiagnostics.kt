@@ -39,6 +39,38 @@ internal enum class RecorderCurrentUnavailableReason {
     STATE_NOT_ACTIVE,
 }
 
+/** Fixed, payload-free sampler lifecycle state; never derived from exception text or health values. */
+internal enum class RecorderSamplerState { STARTING, SCHEDULED, RUNNING, FAILED, STOPPED }
+
+internal enum class RecorderSamplerOperation { BEGIN, SCHEDULE, PUBLISH, FINISH, STOP }
+
+internal enum class RecorderSamplerErrorCategory {
+    BEGIN_FAILED,
+    SCHEDULE_FAILED,
+    PUBLISH_FAILED,
+    FINISH_FAILED,
+    UNKNOWN,
+}
+
+/**
+ * Process-local sampler health/status. Only fixed enum categories, counters, generation fingerprint and timestamps;
+ * no exception message, stacktrace, hash, payload, health value or device identifier. Volatile: a process restart
+ * leaves it UNKNOWN rather than displaying a stale status from an earlier process.
+ */
+internal data class RecorderSamplerStatus(
+    val generationFingerprint: String,
+    val processInstanceId: String,
+    val state: RecorderSamplerState,
+    val attempts: Long,
+    val successes: Long,
+    val failures: Long,
+    val lastOperation: RecorderSamplerOperation,
+    val lastErrorCategory: RecorderSamplerErrorCategory?,
+    val lastAttemptAtMs: Long?,
+    val lastSuccessAtMs: Long?,
+    val lastFailureAtMs: Long?,
+)
+
 internal data class RecorderLiveQueueDiagnostics(
     /** Present only when the recorder service is alive AND the snapshot is fresh, same-process and generation-matched. */
     val current: RecorderGenerationQueueSample?,
@@ -49,6 +81,7 @@ internal data class RecorderLiveQueueDiagnostics(
     val currentUnavailableReason: RecorderCurrentUnavailableReason? = null,
     val snapshotAgeMs: Long? = null,
     val freshnessLimitMs: Long = RecorderLiveQueueDiagnosticsStore.FRESHNESS_LIMIT_MS,
+    val samplerStatus: RecorderSamplerStatus? = null,
 )
 
 /**
@@ -66,6 +99,60 @@ internal object RecorderLiveQueueDiagnosticsStore {
     private const val KEY_LAST_ENDED = "last_ended"
     private val lock = Any()
     private val defaultProcessInstanceId = UUID.randomUUID().toString()
+    /** Process-local only; no SharedPreferences/IO and cleared naturally by process death. */
+    private var samplerStatus: RecorderSamplerStatus? = null
+
+    /**
+     * Record one sampler lifecycle operation with a fixed error category (no message/stacktrace). Counters are
+     * per generation and reset when a new generation begins; delayed operations from another generation are ignored
+     * so an old callback cannot overwrite the active sampler status.
+     */
+    internal fun recordSamplerOperation(
+        generation: String,
+        operation: RecorderSamplerOperation,
+        success: Boolean,
+        errorCategory: RecorderSamplerErrorCategory? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        processInstanceId: String = defaultProcessInstanceId,
+    ) = synchronized(lock) {
+        val fp = fingerprint(generation)
+        val existing = samplerStatus
+        val sameGeneration = existing != null &&
+            existing.generationFingerprint == fp && existing.processInstanceId == processInstanceId
+        if (!sameGeneration && operation != RecorderSamplerOperation.BEGIN && existing != null) return@synchronized
+        val nextState = when {
+            !success -> RecorderSamplerState.FAILED
+            operation == RecorderSamplerOperation.STOP || operation == RecorderSamplerOperation.FINISH ->
+                RecorderSamplerState.STOPPED
+            operation == RecorderSamplerOperation.SCHEDULE -> RecorderSamplerState.SCHEDULED
+            operation == RecorderSamplerOperation.BEGIN -> RecorderSamplerState.STARTING
+            existing?.state == RecorderSamplerState.STOPPED -> RecorderSamplerState.STOPPED
+            else -> RecorderSamplerState.RUNNING
+        }
+        val base = if (sameGeneration) existing else null
+        samplerStatus = RecorderSamplerStatus(
+            generationFingerprint = fp,
+            processInstanceId = processInstanceId,
+            state = nextState,
+            attempts = (base?.attempts ?: 0L) + 1L,
+            successes = (base?.successes ?: 0L) + if (success) 1L else 0L,
+            failures = (base?.failures ?: 0L) + if (success) 0L else 1L,
+            lastOperation = operation,
+            lastErrorCategory = if (success) base?.lastErrorCategory else {
+                errorCategory ?: RecorderSamplerErrorCategory.UNKNOWN
+            },
+            lastAttemptAtMs = nowMs,
+            lastSuccessAtMs = if (success) nowMs else base?.lastSuccessAtMs,
+            lastFailureAtMs = if (success) base?.lastFailureAtMs else nowMs,
+        )
+    }
+
+    internal fun currentSamplerStatus(processInstanceId: String = defaultProcessInstanceId): RecorderSamplerStatus? =
+        synchronized(lock) {
+            samplerStatus?.takeIf { it.processInstanceId == processInstanceId }
+        }
+
+    internal fun resetSamplerStatusForTest() = synchronized(lock) { samplerStatus = null }
 
     fun begin(
         context: Context,
@@ -238,6 +325,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
         processInstanceId: String = defaultProcessInstanceId,
     ): RecorderLiveQueueDiagnostics = synchronized(lock) {
         val storedCurrent = decode(prefs.getString(KEY_CURRENT, null))
+        val status = samplerStatus?.takeIf { it.processInstanceId == processInstanceId }
         if (storedCurrent == null) {
             return@synchronized RecorderLiveQueueDiagnostics(
                 current = null,
@@ -248,6 +336,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
                 currentUnavailableReason = null,
                 snapshotAgeMs = null,
                 freshnessLimitMs = FRESHNESS_LIMIT_MS,
+                samplerStatus = status,
             )
         }
         var reason: RecorderCurrentUnavailableReason? = null
@@ -286,6 +375,7 @@ internal object RecorderLiveQueueDiagnosticsStore {
             currentUnavailableReason = reason,
             snapshotAgeMs = ageMs,
             freshnessLimitMs = FRESHNESS_LIMIT_MS,
+            samplerStatus = status,
         )
     }
 
@@ -610,6 +700,17 @@ internal object RecorderLiveQueueDiagnosticsFormat {
                 "Letzte unbestätigt beendete Generation (Abbruchursache UNBEKANNT)"
             }
             append("$label: ${sample(it)}")
+        }
+        val sampler = diagnostics.samplerStatus
+        if (sampler == null) {
+            appendLine("Sampler-Status: UNBEKANNT (kein Status in diesem Prozess oder Prozess geändert)")
+        } else {
+            fun at(value: Long?) = value?.let { timestamp.format(Instant.ofEpochMilli(it)) } ?: "UNBEKANNT"
+            append("Sampler-Status: Zustand=${sampler.state.name}; Generation=${sampler.generationFingerprint}; ")
+            append("Operationen Versuche=${sampler.attempts}, Erfolge=${sampler.successes}, Fehler=${sampler.failures}; ")
+            append("letzte Operation=${sampler.lastOperation.name}; letzter Fehler=${sampler.lastErrorCategory?.name ?: "kein Fehler"}; ")
+            append("letzter Versuch=${at(sampler.lastAttemptAtMs)}, letzter Erfolg=${at(sampler.lastSuccessAtMs)}, ")
+            append("letzter Fehler=${at(sampler.lastFailureAtMs)}")
         }
     }
 
