@@ -62,6 +62,23 @@ class HistorySyncProgressTest {
         val none = HistorySyncProgress.fromReport("runDrained=true incompleteReason=none; files=[successful=0,notSuccessful=0,selected=0]")
         assertNull(none.filesTotal)
     }
+
+    @Test fun twoHundredFortyOfTwoHundredFortyOneDoesNotClaimImportOrCompleteRun() {
+        // Synthetic regression scenario: "successful" includes FIT files durably queued for
+        // later decoding. The displayed file count must not turn one failed pull into a full run.
+        val report = "runDrained=false incompleteReason=file-processing-failed; " +
+            "files=[successful=240,notSuccessful=1,selected=241," +
+            "stages=[transferred=241,verified=240,privateStored=240,queued=120," +
+            "decoded=0,sqliteCommitted=0,imported=0,noImportableData=0,failed=1]]"
+
+        val progress = HistorySyncProgress.fromReport(report)
+
+        assertEquals(HistorySyncStage.FINISHED_INCOMPLETE, progress.stage)
+        assertEquals(240, progress.filesDone)
+        assertEquals(241, progress.filesTotal)
+        assertEquals("240 von 241 Dateien", HistorySyncProgressText.detail(s, progress)!!.lines().first())
+        assertTrue(progress.fraction()!! < 1f)
+    }
     @Test fun runEndedFromOutsideIsInterruptedNotFailed() {
         val report = "Sync-Beobachtung: runDrained=false; incompleteReason=${CirqaMlHandshakeProbe.ABORTED_BY_CALLER}; files=[successful=3,selected=10]"
         val p = HistorySyncProgress.fromReport(report)
