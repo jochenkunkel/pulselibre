@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
         const val HISTORY_MAINTENANCE_WAIT_MS = 3 * 60_000L
+        const val HISTORY_TRANSPORT_WAIT_TIMEOUT_MS = 2 * 60_000L
         const val PAIRING_TRANSPORT_TIMEOUT_MS = 3 * 60_000L
         const val POST_SYNC_MAINTENANCE_DELAY_MS = 30_000L
         /** #791: one download this long after an activity ended; the band releases the file only then. */
@@ -1681,6 +1682,12 @@ class MainActivity : AppCompatActivity() {
         return liveFirstStateStore.clear()
     }
 
+    private fun scheduleHandlerTimeout(delayMs: Long, action: () -> Unit): () -> Unit {
+        val runnable = Runnable(action)
+        handler.postDelayed(runnable, delayMs)
+        return { handler.removeCallbacks(runnable) }
+    }
+
     /**
      * One history download; a failure at connection setup before the band accepted the sync (GATT 133, CCCD error) is
      * repeated once after a pause (#637, [HistorySyncRetryPolicy]). [onResult] gets only the final report.
@@ -1701,6 +1708,7 @@ class MainActivity : AppCompatActivity() {
             else de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.HISTORY,
         )
         if (acceptedReservation == null) {
+            if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
             onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-job-already-reserved")
             return
         }
@@ -1710,16 +1718,19 @@ class MainActivity : AppCompatActivity() {
         if (maintenanceLease == null) {
             // Reserve both domains at admission: DB maintenance cannot start, and a new BLE job cannot
             // slip into the gap while this history request waits for the maintenance worker.
-            historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
+            historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_database)
             val lease = DashboardWorkerWatch.reserveHistoricalSync()
             val maintenanceWasBusyAtRequest = DashboardWorkerWatch.isMaintenanceBusy()
+            if (maintenanceWasBusyAtRequest) syncLog("wait: database maintenance busy")
             Thread({
                 val idle = DashboardWorkerWatch.awaitMaintenanceIdle(HISTORY_MAINTENANCE_WAIT_MS)
                 runOnUiThread {
                     when {
                         !idle -> {
+                            syncLog("wait: database maintenance timeout step=${DashboardWorkerWatch.maintenanceStep()}")
                             lease.release()
                             releaseHistoryReservation(acceptedReservation)
+                            if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
                             onResult("CIRQA historical sync: terminal=failed,reason=database-maintenance-busy")
                         }
                         destroyed -> {
@@ -1746,8 +1757,14 @@ class MainActivity : AppCompatActivity() {
         if (transportOwner != null && transportOwner !=
             de.pulselibre.wearable.core.WearableSessionCoordinator.JobKind.LIVE) {
             historicalSyncStatusView?.setText(R.string.main_hist_waiting_for_transport)
-            val readiness = de.pulselibre.wearable.core.WearableSessionCoordinator
-                .whenReservationOwnerReleased(acceptedReservation) {
+            syncLog("wait: transport owner=${transportOwner.name}")
+            val transportWaiter = HistoryTransportOwnerWaiter(
+                HISTORY_TRANSPORT_WAIT_TIMEOUT_MS,
+                ::scheduleHandlerTimeout,
+            )
+            val readiness = transportWaiter.awaitOwnerRelease(
+                reservation = acceptedReservation,
+                onReleased = {
                     runOnUiThread {
                         if (destroyed || pendingHistoryReservation !== acceptedReservation) {
                             maintenanceLease.release()
@@ -1766,10 +1783,23 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     }
-                }
+                },
+                onTimeout = {
+                    if (pendingHistoryReservation === acceptedReservation) {
+                        syncLog("wait: transport timeout owner=${CirqaBleSessionGate.snapshot().ownerKind}")
+                        maintenanceLease.release()
+                        releaseHistoryReservation(acceptedReservation)
+                        if (!destroyed) {
+                            if (recordingPaused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+                            onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-transport-busy")
+                        }
+                    }
+                },
+            )
             if (readiness == de.pulselibre.wearable.core.WearableSessionCoordinator.ReservationReadiness.STALE) {
                 maintenanceLease.release()
                 releaseHistoryReservation(acceptedReservation)
+                if (recordingPaused && !destroyed) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
                 onResult("CIRQA historical sync: terminal=failed,reason=history-reservation-stale")
             }
             return
