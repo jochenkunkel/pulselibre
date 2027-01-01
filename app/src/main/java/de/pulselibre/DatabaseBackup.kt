@@ -1,6 +1,7 @@
 package de.pulselibre
 
 import de.pulselibre.wearable.core.metadata.LiveDeviceMetadata
+import de.pulselibre.activities.ActivityMigration
 
 import android.content.Context
 import android.database.Cursor
@@ -168,6 +169,11 @@ class PreparedDatabaseRestore internal constructor(
 
 /** Versioned, checksummed archive for both local SQLite stores. The archive is not encrypted. */
 object DatabaseBackup {
+    /** Test-only synchronization points for snapshot/lifecycle fault injection; null in production. */
+    @Volatile internal var afterTrackSnapshotForTest: (() -> Unit)? = null
+    @Volatile internal var beforeSourceSignatureForTest: (() -> Unit)? = null
+    @Volatile internal var beforeActivityBackupForTest: (() -> Unit)? = null
+
     private val jsonLinesWriter = de.pulselibre.backup.BackupJsonLinesWriter()
     private val coreJsonLinesCodec = de.pulselibre.backup.BackupCoreJsonLinesCodec()
     private val deviceMetadataCodec = de.pulselibre.backup.BackupDeviceMetadataCodec()
@@ -773,6 +779,35 @@ object DatabaseBackup {
         }
     }
 
+    private class TrackSnapshot(val db: SQLiteDatabase?, private val copy: File?) : Closeable {
+        override fun close() {
+            try { db?.close() } catch (_: Exception) { }
+            copy?.delete()
+            if (copy != null) {
+                File(copy.path + "-wal").delete()
+                File(copy.path + "-shm").delete()
+                File(copy.path + "-journal").delete()
+            }
+        }
+    }
+
+    private fun openTrackSnapshot(context: Context): TrackSnapshot {
+        val source = context.getDatabasePath(de.pulselibre.positiontracking.PositionTrackStore.NAME)
+        if (!source.isFile) return TrackSnapshot(null, null)
+        val copy = File.createTempFile("pulselibre-track-snapshot-", ".db", context.cacheDir)
+        copy.delete()
+        try {
+            SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READONLY).use { src ->
+                src.execSQL("VACUUM INTO ?", arrayOf(copy.absolutePath))
+            }
+            val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY)
+            return TrackSnapshot(db, copy)
+        } catch (failure: Throwable) {
+            copy.delete()
+            throw failure
+        }
+    }
+
     private fun writeArchive(context: Context, target: File, progress: BackupProgress): DatabaseBackupReport {
         val now = Instant.now().toString()
         val metadata = JSONObject()
@@ -798,12 +833,19 @@ object DatabaseBackup {
         var liveDeviceMetadataCount = 0L
         var sportModelBytes = 0L
         var avatarBytes = 0L
+        val trackSnapshot = openTrackSnapshot(context)
+        try {
+        afterTrackSnapshotForTest?.invoke()
         ZipOutputStream(BufferedOutputStream(FileOutputStream(target))).use { zip ->
             CirqaDatabase(context).use { database ->
                 database.ensureHistoricalStoreCopied()
                 progress.update(BackupProgress.Phase.SNAPSHOT, 0, 1)
                 database.readStoredSnapshot { db ->
                     progress.update(BackupProgress.Phase.WRITE, 0, entriesTotal)
+                    val backupSourceSignature = try {
+                        beforeSourceSignatureForTest?.invoke()
+                        ActivityMigration.sourceSignatureForBackup(db, trackSnapshot.db)
+                    } catch (_: Exception) { null }
                     val events = writeJsonLines(zip, EVENTS_ENTRY) { emit ->
                         db.rawQuery("SELECT payload_json FROM main.events ORDER BY received_at_utc, id", null).use { rows ->
                             while (rows.moveToNext()) emit(rows.getString(0))
@@ -1270,14 +1312,15 @@ object DatabaseBackup {
                     metadata.put(AvatarBackup.ENTRY, entryMetadata(avatar))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     val tracks = writeJsonLines(zip, de.pulselibre.positiontracking.PositionTrackBackup.ENTRY) { emit ->
-                        de.pulselibre.positiontracking.PositionTrackBackup.export(context, emit) }
+                        trackSnapshot.db?.let { de.pulselibre.positiontracking.PositionTrackBackup.export(it, emit) } }
                     metadata.put(de.pulselibre.positiontracking.PositionTrackBackup.ENTRY, entryMetadata(tracks))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
                     val rollups = writeJsonLines(zip, RollupBackup.ENTRY) { emit -> RollupBackup.export(db, emit) }
                     metadata.put(RollupBackup.ENTRY, entryMetadata(rollups))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
+                    beforeActivityBackupForTest?.invoke()
                     val activityDatabase = writeJsonLines(zip, de.pulselibre.activities.ActivityBackup.ENTRY) { emit ->
-                        de.pulselibre.activities.ActivityBackup.export(context, emit)
+                        de.pulselibre.activities.ActivityBackup.export(context, backupSourceSignature, emit)
                     }
                     metadata.put(de.pulselibre.activities.ActivityBackup.ENTRY, entryMetadata(activityDatabase))
                     progress.update(BackupProgress.Phase.WRITE, metadata.length(), entriesTotal)
@@ -1308,6 +1351,9 @@ object DatabaseBackup {
             zip.closeEntry()
         }
         require(target.length() <= MAX_ARCHIVE_BYTES) { "Backup-Datei überschreitet das Größenlimit" }
+        } finally {
+            trackSnapshot.close()
+        }
         return DatabaseBackupReport(
             now, eventCount, readingCount, cursorCount, fitSourceCount, fitProvenanceCount,
             canonicalReadingCount, canonicalCursorCount, canonicalFitSourceCount,

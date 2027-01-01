@@ -1400,6 +1400,7 @@
     <string name="pos_state_on">Band-Aktivität läuft · %1$d Positionen gespeichert</string>
     <string name="pos_export">Spur exportieren (GeoJSON)</string>
     <string name="pos_export_none">Noch keine abgeschlossene Spur.</string>
+    <string name="pos_export_load_failed">Spuren konnten nicht geladen werden. Bitte erneut versuchen.</string>
     <string name="pos_export_done">Spur exportiert.</string>
     <string name="pos_export_failed">Export fehlgeschlagen.</string>
     <string name="pos_permission_denied">Ohne Standortfreigabe wird keine Spur aufgezeichnet.</string>
@@ -1420,6 +1421,8 @@
     <string name="act_db_migrating">Der Aktivitätsindex wird im Hintergrund aufgebaut; bis dahin werden die bisherigen Daten angezeigt.</string>
     <string name="act_db_failed">Der Aktivitätsindex konnte nicht aktualisiert werden; die bisherigen Daten bleiben sichtbar und geschützt.</string>
     <string name="act_db_incomplete">%1$d Aktivität(en) enthalten nur unvollständige oder laufende Daten.</string>
+    <string name="act_source_check_pending">Die Aktivitätsquelle wird auf Änderungen geprüft; bis die Prüfung abgeschlossen ist, werden die zuletzt bestätigten Werte angezeigt.</string>
+    <string name="act_source_check_failed">Die Prüfung der Aktivitätsquelle ist fehlgeschlagen; die zuletzt bestätigten Werte werden angezeigt und die Prüfung wird erneut versucht.</string>
     <string name="act_type_unknown">Unbekannt</string>
     <string name="act_type_walking">Gehen</string>
     <string name="act_type_running">Laufen</string>
