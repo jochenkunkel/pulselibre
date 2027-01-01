@@ -189,12 +189,20 @@ internal object DiagnosticsCollector {
         }
         val signal = CancellationSignal()
         val port = read ?: DatabaseEventPersistenceReadPort(context)
-        val future = FutureTask { port.lookup(key, signal) }
+        val future = FutureTask {
+            try {
+                port.lookup(key, signal)
+            } finally {
+                // The real read end releases the shared worker before the result is visible; a timeout that
+                // returns early leaves busy set until this callable actually returns.
+                databaseReadBusy.set(false)
+            }
+        }
         databaseReadExecutor.execute {
             try {
                 future.run()
             } finally {
-                // Only the real task end releases the shared worker; timeout never does this early.
+                // Covers a task cancelled before the callable starts; never releases a still-running read early.
                 databaseReadBusy.set(false)
             }
         }
