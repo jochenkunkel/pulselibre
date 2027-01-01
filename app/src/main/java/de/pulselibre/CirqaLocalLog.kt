@@ -95,7 +95,13 @@ class CirqaLocalLog private constructor(
                     val callStartedNs = System.nanoTime()
                     try {
                         val persisted = lineStore.appendLine(line)
-                        if (!persisted) lastFailureCode = "store_returned_false"
+                        if (!persisted) {
+                            lastFailureCode = "store_returned_false"
+                        } else if (RecorderPersistenceReferenceTracker.isEnabled) {
+                            // AP17.9: exact used line hash is captured internally only after a new INSERT;
+                            // the tracker still marks it valid only when the queue confirms PERSISTED.
+                            RecorderPersistenceReferenceTracker.onPersistedLine(line)
+                        }
                         return persisted
                     } finally {
                         sqliteCallNs += (System.nanoTime() - callStartedNs).coerceAtLeast(0L)

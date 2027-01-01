@@ -167,4 +167,93 @@ internal object DiagnosticsCollector {
         integrity: String,
         state: DatabaseDiagnosticsState,
     ) = DatabaseDiagnosticsData(integrity = integrity, state = state, tableCountsKnown = false, databaseBytes = null)
+
+    /**
+     * Bounded read-only lookup of one recorder event identity. Reuses the same single daemon worker and busy gate as
+     * [collect]: while any database diagnostic read is stuck, a new lookup returns BUSY instead of queueing a second
+     * native SQLite call. Timeout cancels the signal and returns TIMEOUT; the worker stays busy until the real task end.
+     */
+    fun lookupEventPersistence(
+        context: Context,
+        lineSha256: String?,
+        timeoutMs: Long = DEFAULT_DATABASE_READ_TIMEOUT_MS,
+        read: EventPersistenceReadPort? = null,
+    ): EventPersistenceResult {
+        val key = EventPersistenceIdentity.normalizeLineSha256(lineSha256)
+            ?: return EventPersistenceResult(EventPersistenceStatus.UNAVAILABLE, "invalid_key")
+        if (timeoutMs <= 0L) {
+            return EventPersistenceResult(EventPersistenceStatus.TIMEOUT, "budget_disabled")
+        }
+        if (!databaseReadBusy.compareAndSet(false, true)) {
+            return EventPersistenceResult(EventPersistenceStatus.BUSY, "previous_read_active")
+        }
+        val signal = CancellationSignal()
+        val port = read ?: DatabaseEventPersistenceReadPort(context)
+        val future = FutureTask {
+            try {
+                port.lookup(key, signal)
+            } finally {
+                // The real read end releases the shared worker before the result is visible; a timeout that
+                // returns early leaves busy set until this callable actually returns.
+                databaseReadBusy.set(false)
+            }
+        }
+        databaseReadExecutor.execute {
+            try {
+                future.run()
+            } finally {
+                // Covers a task cancelled before the callable starts; never releases a still-running read early.
+                databaseReadBusy.set(false)
+            }
+        }
+        return try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(false)
+            cancelSignalQuietly(signal)
+            EventPersistenceResult(EventPersistenceStatus.TIMEOUT, "timeout")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            future.cancel(false)
+            cancelSignalQuietly(signal)
+            EventPersistenceResult(EventPersistenceStatus.CANCELLED, "interrupted")
+        } catch (_: ExecutionException) {
+            if (signal.isCanceled) {
+                EventPersistenceResult(EventPersistenceStatus.TIMEOUT, "timeout")
+            } else {
+                EventPersistenceResult(EventPersistenceStatus.UNAVAILABLE, "read_failed")
+            }
+        } catch (_: Exception) {
+            if (signal.isCanceled) {
+                EventPersistenceResult(EventPersistenceStatus.TIMEOUT, "timeout")
+            } else {
+                EventPersistenceResult(EventPersistenceStatus.UNAVAILABLE, "read_failed")
+            }
+        }
+    }
+
+    /**
+     * AP17.9 user-facing lookup: resolves an internal recorder task reference to the exact stored line identity
+     * without exposing or accepting a SHA-256 key from the UI. Missing, expired, disabled or not-yet-confirmed
+     * references return UNKNOWN and never reach SQLite. The shared worker/CancellationSignal/BUSY semantics of
+     * [lookupEventPersistence] stay unchanged.
+     */
+    fun lookupRecorderPersistenceReference(
+        context: Context,
+        referenceId: Long,
+        timeoutMs: Long = DEFAULT_DATABASE_READ_TIMEOUT_MS,
+        read: EventPersistenceReadPort? = null,
+    ): EventPersistenceResult {
+        val resolved = RecorderPersistenceReferenceTracker.resolveReference(referenceId)
+        val key = resolved.lineSha256
+        if (key == null) {
+            return EventPersistenceResult(
+                EventPersistenceStatus.UNKNOWN,
+                resolved.unknownReason ?: "reference_unknown",
+            )
+        }
+        val result = lookupEventPersistence(context, key, timeoutMs, read)
+        RecorderPersistenceReferenceTracker.recordLookupResult(referenceId, result)
+        return result
+    }
 }

@@ -125,7 +125,15 @@ open class CirqaContinuousRecordingService : Service() {
         if (activityWatchOnly && type != "band_activity") return
         val l = log
         val activeWriter = writer
+        val diagnosticReference = if (RecorderPersistenceReferenceTracker.isEnabled) {
+            RecorderPersistenceReferenceTracker.beginTask(recordingGeneration, "event")
+        } else null
         val result = activeWriter.submit(onComplete = { completion ->
+            if (diagnosticReference != null) {
+                RecorderPersistenceReferenceTracker.completeTask(
+                    diagnosticReference, completion, l.lastFailureCode,
+                )
+            }
             recorderWritePhases.enter(RecorderWritePhase.COMPLETION_CALLBACK)
             try {
                 if (completion != LiveWriteTaskResult.PERSISTED) {
@@ -137,9 +145,23 @@ open class CirqaContinuousRecordingService : Service() {
         }) {
             activeWriter.beginStoreCall()
             try {
-                if (l.append(type, fields)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                val persisted = RecorderPersistenceReferenceTracker.withTaskReference(diagnosticReference) {
+                    if (diagnosticReference != null) RecorderPersistenceReferenceTracker.markWriting(diagnosticReference)
+                    l.append(type, fields)
+                }
+                if (persisted) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
             } finally {
                 activeWriter.endStoreCall()
+            }
+        }
+        if (diagnosticReference != null) {
+            if (result.accepted) {
+                RecorderPersistenceReferenceTracker.markAdmitted(diagnosticReference)
+            } else if (!result.completionReported) {
+                RecorderPersistenceReferenceTracker.markAdmissionRejected(
+                    diagnosticReference,
+                    result.admissionRejection?.name ?: if (result.executorRejected) "EXECUTOR_REJECTED" else "REJECTED",
+                )
             }
         }
         if (!result.accepted && !result.completionReported) {
@@ -193,7 +215,15 @@ open class CirqaContinuousRecordingService : Service() {
         val l = log
         val generation = recordingGeneration
         val activeWriter = writer
+        val diagnosticReference = if (RecorderPersistenceReferenceTracker.isEnabled) {
+            RecorderPersistenceReferenceTracker.beginTask(generation, "reading")
+        } else null
         val result = activeWriter.submit(onComplete = { completion ->
+            if (diagnosticReference != null) {
+                RecorderPersistenceReferenceTracker.completeTask(
+                    diagnosticReference, completion, l.lastFailureCode,
+                )
+            }
             recorderWritePhases.enter(RecorderWritePhase.COMPLETION_CALLBACK)
             try {
                 if (completion == LiveWriteTaskResult.PERSISTED) {
@@ -212,9 +242,23 @@ open class CirqaContinuousRecordingService : Service() {
         }) {
             activeWriter.beginStoreCall()
             try {
-                if (l.reading(service, reading)) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
+                val persisted = RecorderPersistenceReferenceTracker.withTaskReference(diagnosticReference) {
+                    if (diagnosticReference != null) RecorderPersistenceReferenceTracker.markWriting(diagnosticReference)
+                    l.reading(service, reading)
+                }
+                if (persisted) LiveWriteOutcome.PERSISTED else LiveWriteOutcome.NOT_PERSISTED
             } finally {
                 activeWriter.endStoreCall()
+            }
+        }
+        if (diagnosticReference != null) {
+            if (result.accepted) {
+                RecorderPersistenceReferenceTracker.markAdmitted(diagnosticReference)
+            } else if (!result.completionReported) {
+                RecorderPersistenceReferenceTracker.markAdmissionRejected(
+                    diagnosticReference,
+                    result.admissionRejection?.name ?: if (result.executorRejected) "EXECUTOR_REJECTED" else "REJECTED",
+                )
             }
         }
         if (!result.accepted && !result.completionReported) {
@@ -683,6 +727,7 @@ open class CirqaContinuousRecordingService : Service() {
         recorderWritePhases.reset()
         recordingGeneration = UUID.randomUUID().toString()
         generationHadStorageFault = false
+        RecorderPersistenceReferenceTracker.onGenerationStarted(recordingGeneration)
         recordingGeneration?.let(::beginRecorderDiagnosticsGeneration)
         activityWatchOnly = requestedActivityWatchOnly
         visibleRealtimeOnly = requestedVisibleRealtimeOnly

@@ -163,8 +163,11 @@ internal class CirqaWearableSession(
 
 /** App composition root for supported wearable adapters. */
 internal object WearableAdapters {
+    /** Test seam: MainActivity history behavior tests inject an isolated fake adapter; production leaves null. */
+    @Volatile internal var registryFactoryForTest: ((Context) -> de.pulselibre.wearable.core.WearableAdapterRegistry)? = null
+
     fun registry(context: Context): de.pulselibre.wearable.core.WearableAdapterRegistry =
-        de.pulselibre.wearable.core.WearableAdapterRegistry(
+        registryFactoryForTest?.invoke(context) ?: de.pulselibre.wearable.core.WearableAdapterRegistry(
             listOf(
                 CirqaAndroidWearableAdapter(context) { identity, profile ->
                     CirqaWearableSession(identity, profile, context)

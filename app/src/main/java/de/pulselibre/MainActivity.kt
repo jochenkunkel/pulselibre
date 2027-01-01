@@ -69,6 +69,12 @@ class MainActivity : AppCompatActivity() {
         /** Test seam: lets UI tests inject an isolated gamification controller; production leaves it null. */
         @Volatile internal var streakControllerFactoryForTest: ((android.content.Context) -> de.pulselibre.gamification.GamificationController)? = null
 
+        /** Test seams: capture history retry/owner-timeout schedules so tests need not wait minutes; production null. */
+        @Volatile internal var handlerScheduleForTest: ((Long, () -> Unit) -> () -> Unit)? = null
+        @Volatile internal var historyRetrySchedulerForTest: ((Long, () -> Unit) -> Unit)? = null
+        /** Test seam: isolates Activity behavior tests from background WorkManager/enqueue side effects; production false. */
+        @Volatile internal var skipBackgroundMaintenanceForTest: Boolean = false
+
         /** #875: pause before a failed app-entry maintenance is started again on the next resume. */
         const val MAINTENANCE_RETRY_MS = 5 * 60_000L
         const val RECORDING_PAUSE_TIMEOUT_MS = 20_000L
@@ -228,6 +234,7 @@ class MainActivity : AppCompatActivity() {
      * idempotent, off the UI thread, and never communicates with the device.
      */
     private fun scheduleUnknownFitInventoryScan() {
+        if (skipBackgroundMaintenanceForTest) return
         // Never on the tile/dialog worker (they waited minutes behind this scan on the S10), and at most one per process.
         // #1032: every step also stops once a restore holds the gate; after an update this re-index ran for minutes
         // and the waiting restore failed with "Wartungsarbeiten haben Schreibvorgänge nicht rechtzeitig beendet".
@@ -423,6 +430,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Drain the AP1 journal after BLE transport, without holding the wearable session open. */
     private fun schedulePendingFitImports() {
+        if (skipBackgroundMaintenanceForTest) return
         // WorkManager persists this request across Activity destruction and process death.
         // The worker still uses the AP1 journal and the active database generation as truth.
         FitImportQueueWork.enqueue(applicationContext)
@@ -1684,9 +1692,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleHandlerTimeout(delayMs: Long, action: () -> Unit): () -> Unit {
+        handlerScheduleForTest?.let { return it(delayMs, action) }
         val runnable = Runnable(action)
         handler.postDelayed(runnable, delayMs)
         return { handler.removeCallbacks(runnable) }
+    }
+
+    private fun scheduleHistoryRetry(delayMs: Long, action: () -> Unit) {
+        val scheduler = historyRetrySchedulerForTest
+        if (scheduler != null) {
+            scheduler(delayMs, action)
+            return
+        }
+        handler.postDelayed(action, delayMs)
     }
 
     /**
@@ -1835,12 +1853,18 @@ class MainActivity : AppCompatActivity() {
                 },
                 onTimeout = {
                     if (pendingHistoryReservation === acceptedReservation) {
-                        syncLog("wait: transport timeout owner=${CirqaBleSessionGate.snapshot().ownerKind}")
-                        maintenanceLease.release()
-                        releaseHistoryReservation(acceptedReservation)
-                        if (!destroyed) {
-                            if (recordingPaused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
-                            onResult("CIRQA historical sync: terminal=failed,reason=bluetooth-transport-busy")
+                        if (!historyDownloadHeaderController.isCurrent(gen)) {
+                            syncLog("history request dropped: stale at transport timeout attempt=$attempt")
+                            maintenanceLease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                        } else {
+                            syncLog("wait: transport timeout owner=${CirqaBleSessionGate.snapshot().ownerKind}")
+                            maintenanceLease.release()
+                            releaseHistoryReservation(acceptedReservation)
+                            if (!destroyed) {
+                                if (recordingPaused) resumeRecordingAfterHistoryTransport(recordingWasPaused = true)
+                                deliverResult("CIRQA historical sync: terminal=failed,reason=bluetooth-transport-busy")
+                            }
                         }
                     }
                 },
@@ -1942,7 +1966,7 @@ class MainActivity : AppCompatActivity() {
                 // because by then a new activity could be running on the band.
                 val retryEnd = endActivity && message.contains("activityEnd=requested")
                 if (paused && keepPaused) pausedRetryPending = true
-                handler.postDelayed({
+                scheduleHistoryRetry(delay) {
                     pausedRetryPending = false
                     when {
                         destroyed -> {
@@ -1978,7 +2002,7 @@ class MainActivity : AppCompatActivity() {
                             logicalManualSync = manualIntent, logicalAutomaticSync = automaticIntent,
                             onResult = onResult)
                     }
-                }, delay)
+                }
             } else {
                 releaseHistoryReservation(acceptedReservation)
                 updateHeader(HistorySyncProgress.fromReport(message))
