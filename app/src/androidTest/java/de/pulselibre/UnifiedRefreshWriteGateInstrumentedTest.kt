@@ -380,6 +380,9 @@ class UnifiedRefreshWriteGateInstrumentedTest {
     private fun populate(context: Context, days: Int) {
         val startMs = t0
         CirqaDatabase(context).use { helper ->
+            // Mark the historical store copy complete before inserting the synthetic fixture, otherwise opening a
+            // new helper later attempts the legacy-copy verification against these new rows.
+            helper.ensureHistoricalStoreCopied()
             val db = helper.writableDatabase
             for (firstDay in 0 until days step 30) {
                 val lastDay = minOf(firstDay + 30, days)
