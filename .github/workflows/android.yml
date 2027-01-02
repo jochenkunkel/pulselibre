@@ -329,7 +329,9 @@ jobs:
         '["self-hosted","linux","x64","pulselibre"]' ||
         '["ubuntu-latest"]'
       ) }}
-    timeout-minutes: 40
+    # Current main (incl. #1460 activity cache suite and #1477 refresh suite) runs 1150+ API-35 tests;
+    # FULL needs >40 min on ubuntu-latest (runs 53211879716/53223936607 hit the old 40-minute cap).
+    timeout-minutes: 55
     permissions:
       contents: read
     env:
