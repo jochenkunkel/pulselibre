@@ -129,6 +129,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         list.removeAllViews()
         storage?.let { result ->
             val status = when {
+                result.sourceCheckFailed -> context.getString(R.string.act_source_check_failed)
+                result.sourceCheckPending -> context.getString(R.string.act_source_check_pending)
                 result.migration.failed -> context.getString(R.string.act_db_failed)
                 !result.migration.complete -> context.getString(R.string.act_db_migrating)
                 result.incompleteKeys.isNotEmpty() -> context.getString(R.string.act_db_incomplete, result.incompleteKeys.size)

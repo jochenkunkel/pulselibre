@@ -120,6 +120,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.PersonalSettingsDialogTest",
                 "de.pulselibre.DashboardOverviewViewTest",
                 "de.pulselibre.gamification.StreakSummaryViewInstrumentedTest",
+                "de.pulselibre.gamification.ShareFileProviderIsolationReviewInstrumentedTest",
                 "de.pulselibre.gamification.StreakControlReviewInstrumentedTest",
                 "de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest",
                 "de.pulselibre.activities.ActivityEditorInstrumentedTest",
@@ -174,8 +175,12 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.ReviewFollowup1436InstrumentedTest",
                 "de.pulselibre.Dashboard1418CrossFileIdentityFollowupInstrumentedTest",
                 "de.pulselibre.ReviewFollowup1465InstrumentedTest",
+                "de.pulselibre.UnifiedMeasurementsTest",
+                "de.pulselibre.UnifiedRefreshWriteGateInstrumentedTest",
+                "de.pulselibre.FitImportQueueWorkerRequeueInstrumentedTest",
                 "de.pulselibre.RetentionSafetyInstrumentedTest",
                 "de.pulselibre.ActivityDatabaseInstrumentedTest",
+                "de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewInstrumentedTest",
                 "de.pulselibre.ActivityRetentionReviewFixInstrumentedTest",
                 "de.pulselibre.GarminDeviceBoundaryInstrumentedTest",
@@ -357,6 +362,35 @@ class AndroidWorkflowTest(unittest.TestCase):
         for job_id, job in self.workflow["jobs"].items():
             with self.subTest(job=job_id):
                 self.assertNotEqual(job.get("permissions"), "write-all")
+
+
+class DependencyWorkflowTest(unittest.TestCase):
+    def test_main_dependency_snapshot_runs_for_documentation_only_merges(self):
+        workflow = load_workflow(WORKFLOW_DIR / "gradle-dependency-submission.yml")
+        triggers = workflow_triggers(workflow)
+        push = triggers["push"]
+        self.assertIn("main", push["branches"])
+        self.assertNotIn("paths", push)
+        self.assertNotIn("paths-ignore", push)
+        submit = workflow["jobs"]["submit-main-graph"]
+        self.assertIn("github.event_name == 'push'", submit["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch'", submit["if"])
+        self.assertIn("github.ref == 'refs/heads/main'", submit["if"])
+        self.assertEqual(submit["permissions"]["contents"], "write")
+        self.assertIn("generate-and-submit", submit["steps"][-1]["with"]["dependency-graph"])
+
+    def test_dependency_review_uses_strict_gate_without_advisory_allowlist(self):
+        workflow = load_workflow(WORKFLOW_DIR / "dependency-review.yml")
+        steps = [step for _, step in iter_steps(workflow)
+                 if str(step.get("uses", "")).startswith("actions/dependency-review-action@")]
+        self.assertEqual(len(steps), 1)
+        configured = steps[0]["with"]
+        self.assertEqual(configured["fail-on-severity"], "high")
+        self.assertNotIn("allow-ghsas", configured)
+        self.assertNotIn("allow-labels", configured)
+        self.assertNotIn("allow-licenses", configured)
+        self.assertNotIn("fail-on-scope", configured)
+        self.assertNotIn("warn-only", configured)
 
 
 class AllWorkflowsTest(unittest.TestCase):

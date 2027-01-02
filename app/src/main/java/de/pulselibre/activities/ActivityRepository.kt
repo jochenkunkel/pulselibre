@@ -13,6 +13,12 @@ import de.pulselibre.positiontracking.PositionTrackHealthReadRequest
 import de.pulselibre.positiontracking.PositionTrackHealthSample
 import de.pulselibre.positiontracking.PositionTrackStore
 import org.json.JSONArray
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
 import org.json.JSONObject
 
 internal data class ActivityMigrationInfo(
@@ -36,6 +42,10 @@ internal data class ActivityLoadResult(
     val fromDatabase: Boolean,
     /** Applied non-destructive corrections keyed by the stable activity key (#1419). */
     val correctionsByKey: Map<String, ActivityEditWindow> = emptyMap(),
+    /** True while a live-only source change is waiting for the bounded background re-verification. */
+    val sourceCheckPending: Boolean = false,
+    /** True when the last source freshness verification failed and only the last verified archive can be shown. */
+    val sourceCheckFailed: Boolean = false
 )
 
 /** Original raw entry/points plus the effective visibility of all entries for the editor (#1419). */
@@ -68,6 +78,8 @@ internal object ActivityRepository {
     private fun loadInternal(context: Context): ActivityLoadResult {
         if (context.getDatabasePath(ActivityDatabase.NAME).isFile) {
             var stale = false
+            var staleSignature: String? = null
+            var backupRecovery = false
             try {
                 ActivityDatabase(context).use { helper ->
                     val db = helper.readableDatabase
@@ -75,21 +87,56 @@ internal object ActivityRepository {
                     if (info.complete) {
                         val stored = db.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
                             .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
-                        if (stored != null && stored == ActivityMigration.legacySignature(context)) {
-                            return readDatabaseFrom(db, info)
-                        }
-                        stale = true
+                        if (stored != null) {
+                            val check = ActivityMigration.checkFreshness(context, stored)
+                            when (check.state) {
+                                ActivityMigration.SourceFreshness.FRESH -> return readDatabaseFrom(db, info)
+                                ActivityMigration.SourceFreshness.PENDING ->
+                                    return readDatabaseFrom(db, info.copy(status = "PENDING")).copy(sourceCheckPending = true)
+                                ActivityMigration.SourceFreshness.FAILED ->
+                                    return readDatabaseFrom(db, info.copy(status = "FAILED", lastError = check.error ?: "source_check_failed"))
+                                        .copy(sourceCheckFailed = true)
+                                ActivityMigration.SourceFreshness.STALE -> {
+                                    stale = true
+                                    staleSignature = check.signature
+                                }
+                            }
+                        } else stale = true
+                    } else if (info.lastError == ActivityMigration.BACKUP_SOURCE_CHECK_PENDING ||
+                        info.lastError == ActivityMigration.BACKUP_SOURCE_CHECK_FAILED) {
+                        backupRecovery = true
                     }
                 }
             } catch (_: Exception) {
                 try { ActivityMigration.markStale(context) } catch (_: Exception) { }
             }
-            if (stale) {
+            if (backupRecovery) {
                 try { ActivityMigration.migrateBatch(context, 128) } catch (_: Exception) { }
                 val status = ActivityMigration.status(context)
                 try {
                     val stored = readDatabase(context, status)
-                    if (status.complete && !ActivityMigration.isStale(context)) return stored
+                    if (status.complete) return stored
+                    val legacy = legacyRead(context, status)
+                    try { ActivityMigrationWork.enqueue(context) } catch (_: Exception) { }
+                    return mergeDuringResync(stored, legacy, status)
+                } catch (_: Exception) {
+                    try { ActivityMigration.markStale(context) } catch (_: Exception) { }
+                }
+            }
+            if (stale) {
+                var trustedApplied = false
+                try {
+                    if (staleSignature != null) {
+                        ActivityMigration.migrateBatchTrusted(context, 128, staleSignature)
+                        trustedApplied = true
+                    } else {
+                        ActivityMigration.migrateBatch(context, 128)
+                    }
+                } catch (_: Exception) { }
+                val status = ActivityMigration.status(context)
+                try {
+                    val stored = readDatabase(context, status)
+                    if (status.complete && (trustedApplied || !ActivityMigration.isStale(context))) return stored
                     val legacy = legacyRead(context, status)
                     try { ActivityMigrationWork.enqueue(context) } catch (_: Exception) { }
                     return mergeDuringResync(stored, legacy, status)
@@ -223,12 +270,22 @@ internal object ActivityRepository {
         if (bands.isEmpty()) return emptyMap()
         data class ProfileRow(val metric: String, val ms: Long, val value: Double, val origin: String)
         val byKey = HashMap<String, MutableList<ProfileRow>>()
-        db.rawQuery("""SELECT activity_key,metric,measured_at_ms,value,origin FROM ${ActivityDatabase.SERIES}
-            WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent') ORDER BY activity_key,measured_at_ms""", null).use { c ->
-            while (c.moveToNext()) {
-                val value = c.getDouble(3)
-                if (value.isFinite()) byKey.getOrPut(c.getString(0)) { mutableListOf() } +=
-                    ProfileRow(c.getString(1), c.getLong(2), value, c.getString(4) ?: "")
+        // Bound the profile scan to the active band keys: the archive may contain many more series rows
+        // (old bands, track series) and the old unfiltered query scanned the whole index plus a temp sort.
+        val keys = bands.mapTo(LinkedHashSet()) { it.sessionKey }
+        for (chunk in keys.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                """SELECT activity_key,metric,measured_at_ms,value,origin FROM ${ActivityDatabase.SERIES}
+                   WHERE metric IN ('bpm','heart_rate','spo2','spo2_percent')
+                     AND activity_key IN ($placeholders)""",
+                chunk.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val value = c.getDouble(3)
+                    if (value.isFinite()) byKey.getOrPut(c.getString(0)) { mutableListOf() } +=
+                        ProfileRow(c.getString(1), c.getLong(2), value, c.getString(4) ?: "")
+                }
             }
         }
         val heartMetrics = setOf("bpm", "heart_rate")
@@ -430,6 +487,9 @@ internal object ActivityRepository {
 }
 
 /** Resumable, idempotent migration from legacy stores into [ActivityDatabase]. */
+private val READ_ONLY_NO_DELETE_HANDLER =
+    android.database.DatabaseErrorHandler { /* never delete a corrupt user database during a read-only check */ }
+
 internal object ActivityMigration {
     private const val STATUS_PENDING = "PENDING"
     private const val STATUS_RUNNING = "RUNNING"
@@ -439,8 +499,7 @@ internal object ActivityMigration {
     private const val PHASE_BANDS = "BANDS"
     private const val PHASE_PREFS = "PREFS"
     private const val PHASE_DONE = "DONE"
-    private const val SIGNATURE_VERSION = "v2"
-    private const val EMPTY_TRACK_SIGNATURE = "s=0:0:0.0:0.0,p=0:0.0:0.0:0.0"
+    private const val SIGNATURE_VERSION = "v4"
     private const val LEGACY_REASON = "legacy_without_fit_provenance"
     private const val AMBIGUOUS_SUFFIX = "+ambiguous_series"
     private val ATTRIBUTABLE_SERIES_METRICS = listOf(
@@ -491,88 +550,944 @@ internal object ActivityMigration {
     }
 
     fun markStale(context: Context) {
+        activityStaleWrite(context, legacySignature(context))
+    }
+
+    private fun activityStaleWrite(context: Context, signature: String) {
         ActivityDatabase(context).use { helper ->
             val db = helper.writableDatabase
             db.beginTransaction()
             try {
-                val signature = legacySignature(context)
-                db.execSQL("INSERT OR REPLACE INTO ${ActivityDatabase.STATE}(id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms) VALUES(1,'PENDING','TRACKS',-1,-1,-1,'',0,0,NULL,?,?)",
-                    arrayOf<Any>(signature, System.currentTimeMillis()))
+                markStaleWithSignature(db, signature)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
     }
 
-    private data class TrackWindow(val start: Long, val end: Long)
+    private fun markStaleWithSignature(db: SQLiteDatabase, signature: String) {
+        db.execSQL("INSERT OR REPLACE INTO ${ActivityDatabase.STATE}(id,status,phase,track_cursor_start_ms,track_cursor_id,band_cursor_start_ms,band_cursor_key,migrated_bands,migrated_tracks,last_error,legacy_signature,updated_at_ms) VALUES(1,'PENDING','TRACKS',-1,-1,-1,'',0,0,NULL,?,?)",
+            arrayOf<Any>(signature, System.currentTimeMillis()))
+    }
 
-    fun legacySignature(context: Context): String {
+    internal enum class SourceFreshness { FRESH, PENDING, STALE, FAILED }
+
+    internal data class SourceCheckResult(
+        val state: SourceFreshness,
+        val signature: String? = null,
+        val error: String? = null,
+    )
+
+    internal const val BACKUP_SOURCE_CHECK_PENDING = "source_check_pending"
+    internal const val BACKUP_SOURCE_CHECK_FAILED = "source_check_failed"
+
+    internal data class VerificationEvent(
+        val trigger: String,
+        val mainHashed: Boolean,
+        val trackHashed: Boolean,
+        val mainHashMs: Long,
+        val trackHashMs: Long,
+        val eventsMaxId: Long,
+        val obsMaxRowId: Long,
+        val provMaxRowId: Long,
+        val schemaVersion: Long,
+        val pending: Boolean,
+        val timestampMs: Long = System.currentTimeMillis(),
+    )
+
+    /** Test/diagnostic observation only; production leaves the listener null. */
+    internal object VerificationProbe {
+        @Volatile internal var listener: ((VerificationEvent) -> Unit)? = null
+        internal fun emit(event: VerificationEvent) {
+            try { listener?.invoke(event) } catch (_: Exception) { }
+        }
+    }
+
+    private data class CachedSignature(
+        val trackToken: String,
+        val trackHash: String,
+        val mainToken: String,
+        val mainHash: String,
+        val mainEventsMaxId: Long = -1,
+        val mainObsMaxRowId: Long = -1,
+        val mainProvMaxRowId: Long = -1,
+        val mainSchemaVersion: Long = -1,
+        val mainHashDurationMs: Long = 0,
+        val verifiedAtMs: Long = 0,
+    )
+
+    private data class MainProbe(
+        val token: String,
+        val eventsMaxId: Long,
+        val obsMaxRowId: Long,
+        val provMaxRowId: Long,
+        val schemaVersion: Long,
+    )
+
+    private data class PendingVerification(
+        var dueAtMs: Long,
+        var scheduled: Boolean = false,
+        var inProgress: Boolean = false,
+        var failed: Boolean = false,
+        var attempts: Int = 0,
+        var future: java.util.concurrent.ScheduledFuture<*>? = null,
+    )
+
+    private data class MainHashResult(
+        val hash: String,
+        val token: String,
+        val probe: MainProbe?,
+        val durationMs: Long,
+    )
+
+    private data class PendingCandidate(
+        val cached: CachedSignature,
+        val probe: MainProbe,
+        val cacheKey: String,
+    )
+
+    /**
+     * Read-only source connections used only to observe SQLite's per-connection data_version. The version changes
+     * whenever another connection commits to that database, so repeated Activity list/signature checks become cheap
+     * without caching stale values. Bounded LRU entries are closed on eviction; fileKey/generation changes reopen
+     * after a file replacement. If a read-only monitor cannot be opened the caller falls back to the old one-shot path.
+     */
+    private class ReadOnlySourceMonitor(private val maxEntries: Int = 8) {
+        private data class Entry(
+            val fileKey: Any,
+            var fileSize: Long,
+            var fileModified: java.nio.file.attribute.FileTime,
+            var contentToken: Long,
+            val connection: SQLiteDatabase,
+            val generation: Long,
+            var version: Long,
+            /** Distinguishes SQLite checkpoint metadata changes from a normal commit without changing generation. */
+            var metadataEpoch: Long = 0L,
+        )
+        private val entries = LinkedHashMap<String, Entry>(4, 0.75f, true)
+        private var nextGeneration = 0L
+
+        data class Snapshot(val usable: Boolean, val connection: SQLiteDatabase?, val token: String)
+
+        private fun readDataVersion(connection: SQLiteDatabase): Long =
+            try {
+                connection.rawQuery("PRAGMA data_version", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else -1L
+                }
+            } catch (_: Exception) { -1L }
+
+        private fun token(entry: Entry): String =
+            if (entry.metadataEpoch == 0L) "${entry.generation}:${entry.version}"
+            else "${entry.generation}:${entry.version}:${entry.metadataEpoch}"
+
+        fun snapshot(file: File): Snapshot {
+            val path = file.absolutePath
+            if (!file.isFile) {
+                drop(path)
+                return Snapshot(true, null, "absent")
+            }
+            val attributes = try {
+                java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+            } catch (_: Exception) {
+                drop(path)
+                return Snapshot(false, null, "unreadable")
+            }
+            val fileKey = attributes.fileKey() ?: run {
+                drop(path)
+                return Snapshot(false, null, "no-file-key")
+            }
+            val fileSize = attributes.size()
+            val fileModified = attributes.lastModifiedTime()
+            var entry = entries[path]
+            if (entry != null && entry.fileKey != fileKey) {
+                drop(path)
+                entry = null
+            }
+            if (entry != null) {
+                val version = readDataVersion(entry.connection)
+                if (version < 0L) {
+                    drop(path)
+                    entry = null
+                } else {
+                    val contentToken = try {
+                        contentToken(path, fileSize)
+                    } catch (_: Exception) {
+                        drop(path)
+                        return Snapshot(false, null, "content-failed")
+                    }
+                    val metadataChanged = entry.fileSize != fileSize ||
+                        entry.fileModified != fileModified ||
+                        entry.contentToken != contentToken
+                    if (metadataChanged && version == entry.version) {
+                        // SQLite checkpoint or same-inode external overwrite: data_version did not change.
+                        // Keep the connection/generation, but rotate a metadata epoch so the cached signature can
+                        // never be reused as fresh without re-verification. With live history checkFreshness
+                        // schedules an immediate background recheck; without live history it still verifies
+                        // synchronously (existing overwrite tests remain immediately visible).
+                        entry.fileSize = fileSize
+                        entry.fileModified = fileModified
+                        entry.contentToken = contentToken
+                        entry.metadataEpoch++
+                        return Snapshot(true, entry.connection, token(entry))
+                    } else {
+                        // A SQLite commit may change the main file metadata/content while the existing
+                        // read-only connection and generation stay valid; keep the generation stable so the cached
+                        // source hash is not invalidated just because WAL pages were checkpointed.
+                        entry.fileSize = fileSize
+                        entry.fileModified = fileModified
+                        entry.contentToken = contentToken
+                        if (version != entry.version) entry.metadataEpoch = 0L
+                        entry.version = version
+                        return Snapshot(true, entry.connection, token(entry))
+                    }
+                }
+            }
+            val contentToken = try {
+                contentToken(path, fileSize)
+            } catch (_: Exception) {
+                drop(path)
+                return Snapshot(false, null, "content-failed")
+            }
+            val connection = try {
+                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
+            } catch (_: Exception) { null }
+            if (connection == null) return Snapshot(false, null, "open-failed")
+            val version = readDataVersion(connection)
+            if (version < 0L) {
+                closeQuietly(connection)
+                return Snapshot(false, null, "version-failed")
+            }
+            entry = Entry(fileKey, fileSize, fileModified, contentToken, connection, ++nextGeneration, version)
+            entries[path] = entry
+            trim()
+            return Snapshot(true, entry.connection, token(entry))
+        }
+
+        private fun contentToken(path: String, size: Long): Long {
+            val fullThreshold = 1_048_576L
+            val chunkBytes = 65_536
+            fun mix(hash: Long, bytes: ByteArray, length: Int): Long {
+                var h = hash
+                for (i in 0 until length) {
+                    h = (h xor (bytes[i].toLong() and 0xffL)) * -0x100000001b3L
+                }
+                return h
+            }
+            java.io.RandomAccessFile(path, "r").use { raf ->
+                val seed = -0x340d631b7bdddcdbL xor size
+                if (size in 0..fullThreshold) {
+                    val bytes = ByteArray(size.toInt())
+                    var total = 0
+                    while (total < bytes.size) {
+                        val n = raf.read(bytes, total, bytes.size - total)
+                        if (n <= 0) break
+                        total += n
+                    }
+                    return mix(seed, bytes, total)
+                }
+                val bytes = ByteArray(chunkBytes)
+                var h = seed
+                val offsets = longArrayOf(0L, maxOf(0L, (size - chunkBytes) / 2), maxOf(0L, size - chunkBytes))
+                for (offset in offsets.distinct()) {
+                    raf.seek(offset)
+                    val n = raf.read(bytes)
+                    if (n > 0) h = mix(h, bytes, n)
+                }
+                return h
+            }
+        }
+
+        fun drop(file: File) = drop(file.absolutePath)
+
+        fun clear() {
+            entries.values.forEach { closeQuietly(it.connection) }
+            entries.clear()
+        }
+
+        private fun drop(path: String) {
+            entries.remove(path)?.connection?.let(::closeQuietly)
+        }
+
+        private fun trim() {
+            while (entries.size > maxEntries) {
+                val eldest = entries.entries.iterator().next()
+                entries.remove(eldest.key)
+                closeQuietly(eldest.value.connection)
+            }
+        }
+
+        private fun closeQuietly(connection: SQLiteDatabase) {
+            try { connection.close() } catch (_: Exception) { }
+        }
+    }
+
+    private val sourceMonitor = ReadOnlySourceMonitor()
+    private val stateLock = Any()
+    private val hashLock = ReentrantLock()
+    private val signatureCache = object : LinkedHashMap<String, CachedSignature>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSignature>?): Boolean =
+            size > 8
+    }
+    private val pendingLock = Any()
+    private const val VERIFICATION_DEFER_MS = 2_000L
+    private val pendingVerifications = HashMap<String, PendingVerification>()
+    private val verificationExecutor: ScheduledExecutorService by lazy {
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "activity-source-verification").apply { isDaemon = true }
+        }
+    }
+
+    private class OrderedDigest {
+        private val md = java.security.MessageDigest.getInstance("SHA-256")
+        private var buffer = ByteArray(65_536)
+        private var pos = 0
+
+        private fun flush() {
+            if (pos > 0) { md.update(buffer, 0, pos); pos = 0 }
+        }
+
+        private fun ensure(extra: Int) {
+            if (pos + extra > buffer.size) flush()
+            if (extra > buffer.size) buffer = ByteArray(extra)
+        }
+
+        fun writeByte(value: Int) {
+            ensure(1); buffer[pos++] = (value and 0xff).toByte()
+        }
+
+        fun writeInt(value: Int) {
+            ensure(4)
+            buffer[pos++] = (value ushr 24).toByte(); buffer[pos++] = (value ushr 16).toByte()
+            buffer[pos++] = (value ushr 8).toByte(); buffer[pos++] = value.toByte()
+        }
+
+        fun writeLong(value: Long) {
+            ensure(8)
+            for (shift in 56 downTo 0 step 8) buffer[pos++] = (value ushr shift).toByte()
+        }
+
+        fun writeDouble(value: Double) = writeLong(java.lang.Double.doubleToRawLongBits(value))
+
+        fun writeString(value: String?) {
+            if (value == null) { writeByte(0xff); return }
+            writeByte(0x01)
+            writeInt(value.length)
+            ensure(value.length * 2)
+            for (ch in value) {
+                val code = ch.code
+                buffer[pos++] = (code ushr 8).toByte()
+                buffer[pos++] = code.toByte()
+            }
+        }
+
+        fun writeTag(tag: String) { writeByte(0x7e); writeString(tag) }
+
+        fun writeNullableDouble(c: Cursor, index: Int) {
+            if (c.isNull(index)) writeByte(0) else { writeByte(1); writeDouble(c.getDouble(index)) }
+        }
+
+        fun writeNullableLong(c: Cursor, index: Int) {
+            if (c.isNull(index)) writeByte(0) else { writeByte(1); writeLong(c.getLong(index)) }
+        }
+
+        fun finish(): String {
+            flush()
+            val bytes = md.digest()
+            val out = CharArray(bytes.size * 2)
+            val digits = "0123456789abcdef"
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xff
+                out[i * 2] = digits[v ushr 4]
+                out[i * 2 + 1] = digits[v and 0x0f]
+            }
+            return String(out)
+        }
+    }
+
+    /**
+     * Ordered content hash of all main-DB source rows that can affect the Activity archive or its visible
+     * fields. Every column is hashed with length/fixed-width framing in deterministic primary-key order, so
+     * swaps or opposing changes that preserve aggregates still change the hash.
+     */
+    private fun hashMain(db: SQLiteDatabase?): String {
+        val digest = OrderedDigest()
+        digest.writeTag("observations")
+        if (db != null) {
+            db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
+                FROM observations WHERE ${attributablePredicate()}""", null).use { c ->
+                while (c.moveToNext()) {
+                    digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                    digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
+                    digest.writeString(c.getString(4)); digest.writeString(c.getString(5))
+                }
+            }
+        }
+        digest.writeTag("unified")
+        if (db != null) {
+            val hasUnified = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
+                .use { it.moveToFirst() }
+            if (hasUnified) {
+                db.rawQuery("""SELECT device_id,metric,measured_at_ms,value,unit,sample_id
+                    FROM unified_measurements
+                    WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""", null).use { c ->
+                    while (c.moveToNext()) {
+                        digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                        digest.writeLong(c.getLong(2)); digest.writeDouble(c.getDouble(3))
+                        digest.writeString(c.getString(4)); digest.writeString(c.getString(5))
+                    }
+                }
+            }
+        }
+        digest.writeTag("provenance")
+        if (db != null) {
+            db.rawQuery("""SELECT sample_id,device_id,metric,measured_at_ms,source_sha256,record_ordinal,
+                    global_message_number,field_number,quality,decoder_version
+                FROM fit_observation_provenance""", null).use { c ->
+                while (c.moveToNext()) {
+                    digest.writeString(c.getString(0)); digest.writeString(c.getString(1))
+                    digest.writeString(c.getString(2)); digest.writeLong(c.getLong(3))
+                    digest.writeString(c.getString(4)); digest.writeLong(c.getLong(5))
+                    digest.writeLong(c.getLong(6)); digest.writeLong(c.getLong(7))
+                    digest.writeString(c.getString(8)); digest.writeString(c.getString(9))
+                }
+            }
+        }
+        return digest.finish()
+    }
+
+    /** Ordered content hash of all track sessions and points, including provider and all optional point fields. */
+    private fun hashTrack(db: SQLiteDatabase?): String {
+        val digest = OrderedDigest()
+        digest.writeTag("sessions")
+        if (db != null) {
+            db.rawQuery("SELECT id,start_ms,end_ms,label FROM sessions", null).use { c ->
+                while (c.moveToNext()) {
+                    digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
+                    digest.writeNullableLong(c, 2); digest.writeString(if (c.isNull(3)) null else c.getString(3))
+                }
+            }
+        }
+        digest.writeTag("points")
+        if (db != null) {
+            db.rawQuery("""SELECT session_id,time_ms,provider,lat,lon,accuracy_m,altitude_m,speed_mps,bearing_deg
+                FROM points""", null).use { c ->
+                while (c.moveToNext()) {
+                    digest.writeLong(c.getLong(0)); digest.writeLong(c.getLong(1))
+                    digest.writeString(c.getString(2)); digest.writeDouble(c.getDouble(3)); digest.writeDouble(c.getDouble(4))
+                    digest.writeNullableDouble(c, 5); digest.writeNullableDouble(c, 6)
+                    digest.writeNullableDouble(c, 7); digest.writeNullableDouble(c, 8)
+                }
+            }
+        }
+        return digest.finish()
+    }
+
+    @android.annotation.TargetApi(35)
+    private fun <T> withReadSnapshotApi35(connection: SQLiteDatabase, block: () -> T): T {
+        connection.beginTransactionReadOnly()
+        return try { block() } finally { connection.endTransaction() }
+    }
+
+    private fun <T> withReadSnapshot(connection: SQLiteDatabase, block: () -> T): T =
+        if (android.os.Build.VERSION.SDK_INT >= 35) withReadSnapshotApi35(connection, block) else block()
+
+    private fun pragmaLong(db: SQLiteDatabase, pragma: String): Long =
+        db.rawQuery("PRAGMA $pragma", null).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else -1L
+        }
+
+    private fun queryLongOrThrow(db: SQLiteDatabase, sql: String): Long =
+        db.rawQuery(sql, null).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        }
+
+    private fun readMainProbe(db: SQLiteDatabase, generation: Long, knownVersion: Long? = null): MainProbe? = try {
+        val version = knownVersion ?: pragmaLong(db, "data_version")
+        if (version < 0L) return null
+        val events = queryLongOrThrow(db, "SELECT COALESCE(MAX(id),0) FROM events")
+        val obs = queryLongOrThrow(db, "SELECT COALESCE(MAX(rowid),0) FROM observations")
+        val prov = queryLongOrThrow(db, "SELECT COALESCE(MAX(rowid),0) FROM fit_observation_provenance")
+        val schema = pragmaLong(db, "schema_version")
+        if (schema < 0L) null else MainProbe("$generation:$version", events, obs, prov, schema)
+    } catch (_: Exception) { null }
+
+    private fun tokenGeneration(token: String): Long? = token.substringBefore(':').toLongOrNull()
+    private fun tokenVersion(token: String): Long? =
+        token.substringAfter(':').substringBefore(':').toLongOrNull()
+
+    private fun hashMainFresh(main: File, trigger: String): MainHashResult {
+        if (!main.isFile) {
+            val hash = hashMain(null)
+            VerificationProbe.emit(VerificationEvent(
+                trigger = trigger, mainHashed = true, trackHashed = false, mainHashMs = 0L, trackHashMs = 0L,
+                eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+            ))
+            return MainHashResult(hash, "", null, 0L)
+        }
+        val start = System.nanoTime()
+        val connection = SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
+        try {
+            var probe: MainProbe? = null
+            val hash = withReadSnapshot(connection) {
+                probe = readMainProbe(connection, 0L, null)
+                hashMain(connection)
+            }
+            val durationMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+            VerificationProbe.emit(VerificationEvent(
+                trigger = trigger, mainHashed = true, trackHashed = false, mainHashMs = durationMs, trackHashMs = 0L,
+                eventsMaxId = probe?.eventsMaxId ?: -1L, obsMaxRowId = probe?.obsMaxRowId ?: -1L,
+                provMaxRowId = probe?.provMaxRowId ?: -1L, schemaVersion = probe?.schemaVersion ?: -1L,
+                pending = false,
+            ))
+            return MainHashResult(hash, "", probe, durationMs)
+        } finally {
+            try { connection.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun hashTrackFresh(track: File, trigger: String): Pair<String, Long> {
+        if (!track.isFile) {
+            val hash = hashTrack(null)
+            VerificationProbe.emit(VerificationEvent(
+                trigger = trigger, mainHashed = false, trackHashed = true, mainHashMs = 0L, trackHashMs = 0L,
+                eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+            ))
+            return hash to 0L
+        }
+        val start = System.nanoTime()
+        val connection = SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER)
+        try {
+            val hash = withReadSnapshot(connection) { hashTrack(connection) }
+            val durationMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0L)
+            VerificationProbe.emit(VerificationEvent(
+                trigger = trigger, mainHashed = false, trackHashed = true, mainHashMs = 0L, trackHashMs = durationMs,
+                eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+            ))
+            return hash to durationMs
+        } finally {
+            try { connection.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun isErrorSignature(signature: String?): Boolean =
+        signature == null || !signature.startsWith("$SIGNATURE_VERSION:") || signature.contains(":error")
+
+
+    /** True while the last in-process background source check failed and has not yet been superseded. */
+    internal fun hasFailedBackgroundVerification(context: Context): Boolean {
         val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
         val track = context.getDatabasePath(PositionTrackStore.NAME)
-        var windows = emptyList<TrackWindow>()
-        fun computeTrack(db: SQLiteDatabase): String {
-            fun q(sql: String): String = try {
-                db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-            } catch (_: Exception) { "-" }
-            windows = db.rawQuery("""SELECT start_ms,COALESCE(end_ms,(SELECT MAX(time_ms) FROM points WHERE session_id=sessions.id),start_ms)
-                FROM sessions ORDER BY start_ms,id""", null).use { c ->
-                buildList { while (c.moveToNext()) add(TrackWindow(c.getLong(0), c.getLong(1))) }
+        val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
+        return synchronized(pendingLock) { pendingVerifications[cacheKey]?.failed == true }
+    }
+    internal fun isUsableSourceSignature(signature: String?): Boolean = !isErrorSignature(signature)
+
+    /** Pure signature of the exact main/track snapshots that a database backup is about to write. */
+    internal fun sourceSignatureForBackup(mainDb: SQLiteDatabase, trackDb: SQLiteDatabase?): String {
+        val mainStart = System.nanoTime()
+        val probe = try { readMainProbe(mainDb, 0L, null) } catch (_: Exception) { null }
+        val mainHash = hashMain(mainDb)
+        val mainMs = ((System.nanoTime() - mainStart) / 1_000_000L).coerceAtLeast(1L)
+        val trackStart = System.nanoTime()
+        val trackHash = hashTrack(trackDb)
+        val trackMs = ((System.nanoTime() - trackStart) / 1_000_000L).coerceAtLeast(0L)
+        VerificationProbe.emit(VerificationEvent(
+            trigger = "backup_snapshot_verify", mainHashed = true, trackHashed = true,
+            mainHashMs = mainMs, trackHashMs = trackMs,
+            eventsMaxId = probe?.eventsMaxId ?: -1L, obsMaxRowId = probe?.obsMaxRowId ?: -1L,
+            provMaxRowId = probe?.provMaxRowId ?: -1L, schemaVersion = probe?.schemaVersion ?: -1L,
+            pending = false,
+        ))
+        return "$SIGNATURE_VERSION:$mainHash|$trackHash"
+    }
+
+    fun legacySignature(context: Context): String = exactSignature(context, "explicit")
+
+    private fun exactSignature(context: Context, trigger: String): String {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
+        synchronized(stateLock) {
+            val mainSnapshot = sourceMonitor.snapshot(main)
+            val trackSnapshot = sourceMonitor.snapshot(track)
+            if (!mainSnapshot.usable || !trackSnapshot.usable) return legacySignatureDirect(context, trigger)
+            val cached = signatureCache[cacheKey]
+            if (cached != null && cached.mainToken == mainSnapshot.token && cached.trackToken == trackSnapshot.token) {
+                return "$SIGNATURE_VERSION:${cached.mainHash}|${cached.trackHash}"
             }
-            return "s=" + q("SELECT COUNT(*)||':'||COALESCE(MAX(id),0)||':'||COALESCE(TOTAL(COALESCE(end_ms,0)),0)||':'||COALESCE(TOTAL(length(COALESCE(label,''))),0) FROM sessions") +
-                ",p=" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(lat),0)||':'||COALESCE(TOTAL(lon),0)||':'||COALESCE(TOTAL(time_ms),0) FROM points")
         }
-        // Absent and empty track stores are the same source state; opening the helper must not change the signature.
-        val trackData = if (!track.isFile) EMPTY_TRACK_SIGNATURE else {
-            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
-            if (raw != null) {
-                try { raw.use { computeTrack(it) } } catch (_: Exception) {
-                    windows = emptyList()
-                    try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { "track:error" }
+        hashLock.lock()
+        try {
+            var mainToken = ""
+            var trackToken = ""
+            var prior: CachedSignature? = null
+            synchronized(stateLock) {
+                val mainSnapshot = sourceMonitor.snapshot(main)
+                val trackSnapshot = sourceMonitor.snapshot(track)
+                if (!mainSnapshot.usable || !trackSnapshot.usable) return legacySignatureDirect(context, trigger)
+                prior = signatureCache[cacheKey]
+                if (prior != null && prior.mainToken == mainSnapshot.token && prior.trackToken == trackSnapshot.token) {
+                    return "$SIGNATURE_VERSION:${prior.mainHash}|${prior.trackHash}"
+                }
+                mainToken = mainSnapshot.token
+                trackToken = trackSnapshot.token
+            }
+            val priorCache = prior
+            val mainHash: String
+            val mainProbe: MainProbe?
+            val mainDuration: Long
+            if (priorCache != null && priorCache.mainToken == mainToken) {
+                mainHash = priorCache.mainHash
+                mainProbe = MainProbe(priorCache.mainToken, priorCache.mainEventsMaxId, priorCache.mainObsMaxRowId,
+                    priorCache.mainProvMaxRowId, priorCache.mainSchemaVersion)
+                mainDuration = priorCache.mainHashDurationMs
+            } else if (mainToken == "absent") {
+                mainHash = hashMain(null)
+                mainProbe = null
+                mainDuration = 0L
+                VerificationProbe.emit(VerificationEvent(
+                    trigger = trigger, mainHashed = true, trackHashed = false, mainHashMs = 0L, trackHashMs = 0L,
+                    eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+                ))
+            } else try {
+                val result = hashMainFresh(main, trigger)
+                mainHash = result.hash
+                mainProbe = result.probe
+                mainDuration = result.durationMs
+            } catch (_: Exception) {
+                return legacySignatureDirect(context, trigger)
+            }
+
+            val trackHash: String
+            if (priorCache != null && priorCache.trackToken == trackToken) {
+                trackHash = priorCache.trackHash
+            } else if (trackToken == "absent") {
+                trackHash = hashTrack(null)
+                VerificationProbe.emit(VerificationEvent(
+                    trigger = trigger, mainHashed = false, trackHashed = true, mainHashMs = 0L, trackHashMs = 0L,
+                    eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+                ))
+            } else try {
+                val result = hashTrackFresh(track, trigger)
+                trackHash = result.first
+            } catch (_: Exception) {
+                return legacySignatureDirect(context, trigger)
+            }
+
+            synchronized(stateLock) {
+                signatureCache[cacheKey] = CachedSignature(
+                    trackToken = trackToken,
+                    trackHash = trackHash,
+                    mainToken = mainToken,
+                    mainHash = mainHash,
+                    mainEventsMaxId = mainProbe?.eventsMaxId ?: -1L,
+                    mainObsMaxRowId = mainProbe?.obsMaxRowId ?: -1L,
+                    mainProvMaxRowId = mainProbe?.provMaxRowId ?: -1L,
+                    mainSchemaVersion = mainProbe?.schemaVersion ?: -1L,
+                    mainHashDurationMs = mainDuration,
+                    verifiedAtMs = System.currentTimeMillis(),
+                )
+            }
+            return "$SIGNATURE_VERSION:$mainHash|$trackHash"
+        } finally {
+            hashLock.unlock()
+        }
+    }
+
+    internal fun checkFreshness(context: Context, storedSignature: String): SourceCheckResult {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        val cacheKey = main.absolutePath + "\u0000" + track.absolutePath
+        var directResult: SourceCheckResult? = null
+        var fallbackDirect = false
+        var exactTrigger: String? = null
+        var migratingCheck = false
+        var migratingSignature: String? = null
+        var candidate: PendingCandidate? = null
+        var metadataOnlyRecheck = false
+        synchronized(stateLock) {
+            val mainSnapshot = sourceMonitor.snapshot(main)
+            val trackSnapshot = sourceMonitor.snapshot(track)
+            if (!mainSnapshot.usable || !trackSnapshot.usable) {
+                fallbackDirect = true
+            } else {
+                val cached = signatureCache[cacheKey]
+                if (cached == null) {
+                    exactTrigger = "sync_cold"
+                } else if (trackSnapshot.token != cached.trackToken) {
+                    exactTrigger = "sync_track_or_source"
+                } else if (mainSnapshot.token == cached.mainToken) {
+                    val signature = "$SIGNATURE_VERSION:${cached.mainHash}|${cached.trackHash}"
+                    if (signature == storedSignature) directResult = SourceCheckResult(SourceFreshness.FRESH)
+                    else {
+                        migratingCheck = true
+                        migratingSignature = signature
+                    }
+                } else {
+                    val sameGeneration = tokenGeneration(mainSnapshot.token) != null &&
+                        tokenGeneration(mainSnapshot.token) == tokenGeneration(cached.mainToken)
+                    val metadataOnly = sameGeneration &&
+                        tokenVersion(mainSnapshot.token) != null &&
+                        tokenVersion(mainSnapshot.token) == tokenVersion(cached.mainToken) &&
+                        mainSnapshot.token != cached.mainToken
+                    if (sameGeneration && mainSnapshot.connection != null) {
+                        val generation = tokenGeneration(mainSnapshot.token)!!
+                        val probe = try {
+                            withReadSnapshot(mainSnapshot.connection) {
+                                val version = pragmaLong(mainSnapshot.connection, "data_version")
+                                readMainProbe(mainSnapshot.connection, generation, version)
+                            }
+                        } catch (_: Exception) { null }
+                        val liveHistory = cached.mainEventsMaxId > 0L
+                        val liveAdvanced = probe != null && probe.eventsMaxId > cached.mainEventsMaxId
+                        if (probe != null && mainSnapshot.token != cached.mainToken &&
+                            cached.mainEventsMaxId >= 0L &&
+                            (liveHistory || liveAdvanced)) {
+                            metadataOnlyRecheck = metadataOnly
+                            candidate = PendingCandidate(cached, probe, cacheKey)
+                        } else {
+                            exactTrigger = "sync_source_changed"
+                        }
+                    } else {
+                        exactTrigger = "sync_source_changed"
+                    }
+                }
+            }
+        }
+        if (fallbackDirect) {
+            val signature = try { legacySignatureDirect(context, "direct_fallback") } catch (t: Throwable) {
+                return SourceCheckResult(SourceFreshness.FAILED, error = t.javaClass.simpleName)
+            }
+            if (isErrorSignature(signature)) return SourceCheckResult(SourceFreshness.FAILED, error = signature)
+            return if (signature == storedSignature) SourceCheckResult(SourceFreshness.FRESH)
+            else SourceCheckResult(SourceFreshness.STALE, signature)
+        }
+        directResult?.let { return it }
+        if (migratingCheck) {
+            val migrating = synchronized(pendingLock) {
+                pendingVerifications[cacheKey]?.let { it.inProgress && !it.failed } == true
+            }
+            return if (migrating) SourceCheckResult(SourceFreshness.PENDING)
+            else SourceCheckResult(SourceFreshness.STALE, migratingSignature)
+        }
+        val pendingCandidate = candidate
+        if (pendingCandidate != null) {
+            val markerChanged = pendingCandidate.probe.obsMaxRowId != pendingCandidate.cached.mainObsMaxRowId ||
+                pendingCandidate.probe.provMaxRowId != pendingCandidate.cached.mainProvMaxRowId
+            val liveAdvanced = pendingCandidate.probe.eventsMaxId > pendingCandidate.cached.mainEventsMaxId
+            val immediate = markerChanged || !liveAdvanced || metadataOnlyRecheck
+            val pendingState = synchronized(pendingLock) {
+                val existing = pendingVerifications[pendingCandidate.cacheKey]
+                if (existing?.failed == true) {
+                    pendingVerifications.remove(pendingCandidate.cacheKey)
+                    "failed"
+                } else {
+                    registerPendingLocked(context, pendingCandidate.cacheKey, pendingCandidate.cached, immediate = immediate)
+                    "pending"
+                }
+            }
+            if (pendingState == "pending") {
+                val cachedSignature = "$SIGNATURE_VERSION:${pendingCandidate.cached.mainHash}|${pendingCandidate.cached.trackHash}"
+                if (storedSignature == cachedSignature) return SourceCheckResult(SourceFreshness.PENDING)
+                val active = synchronized(pendingLock) {
+                    pendingVerifications[pendingCandidate.cacheKey]?.let { (it.inProgress || it.scheduled) && !it.failed } == true
+                }
+                if (active) return SourceCheckResult(SourceFreshness.PENDING)
+                return SourceCheckResult(SourceFreshness.STALE, cachedSignature)
+            }
+            exactTrigger = "sync_source_changed"
+        }
+        val signature = try { exactSignature(context, exactTrigger ?: "sync_source_changed") } catch (t: Throwable) {
+            return SourceCheckResult(SourceFreshness.FAILED, error = t.javaClass.simpleName)
+        }
+        if (isErrorSignature(signature)) return SourceCheckResult(SourceFreshness.FAILED, error = signature)
+        return if (signature == storedSignature) SourceCheckResult(SourceFreshness.FRESH)
+        else SourceCheckResult(SourceFreshness.STALE, signature)
+    }
+
+    private fun registerPendingLocked(context: Context, cacheKey: String, cached: CachedSignature, immediate: Boolean) {
+        val now = System.currentTimeMillis()
+        var existing = pendingVerifications[cacheKey]
+        if (existing == null) {
+            val intervalMs = (cached.mainHashDurationMs.coerceAtLeast(1L) * 8L).coerceIn(2_000L, 30_000L)
+            val dueAt = if (immediate) now else now + intervalMs
+            existing = PendingVerification(dueAtMs = dueAt).also { pendingVerifications[cacheKey] = it }
+            VerificationProbe.emit(VerificationEvent(
+                trigger = if (immediate) "deferred_live_relevant_insert" else "deferred_live_only",
+                mainHashed = false, trackHashed = false, mainHashMs = 0L, trackHashMs = 0L,
+                eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = true,
+            ))
+        } else if (immediate && !existing.inProgress && existing.dueAtMs > now) {
+            existing.future?.cancel(false)
+            existing.future = null
+            existing.scheduled = false
+            existing.dueAtMs = now
+            VerificationProbe.emit(VerificationEvent(
+                trigger = "deferred_relevant_escalated", mainHashed = false, trackHashed = false,
+                mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
+                provMaxRowId = -1L, schemaVersion = -1L, pending = true,
+            ))
+        }
+        val entry = existing
+        if (entry.scheduled || entry.inProgress) return
+        val delay = (entry.dueAtMs - now).coerceAtLeast(0L)
+        entry.scheduled = true
+        try {
+            entry.future = verificationExecutor.schedule(
+                { runPendingVerification(context, cacheKey) }, delay, TimeUnit.MILLISECONDS
+            )
+        } catch (_: Exception) {
+            entry.scheduled = false
+            entry.failed = true
+            entry.future = null
+        }
+    }
+
+    private fun restoreInProgress(): Boolean =
+        de.pulselibre.PendingRestoreRecovery.isRunning || de.pulselibre.RestoreQuiescenceGate.isExclusive()
+
+    /** Keep a pending check alive while restore/reset owns the exclusive quiescence gate. */
+    private fun deferPendingVerification(context: Context, cacheKey: String, entry: PendingVerification) {
+        val delayMs = VERIFICATION_DEFER_MS
+        synchronized(pendingLock) {
+            if (pendingVerifications[cacheKey] !== entry) return
+            entry.inProgress = false
+            entry.scheduled = false
+            entry.future = null
+            entry.dueAtMs = System.currentTimeMillis() + delayMs
+            entry.scheduled = true
+            try {
+                entry.future = verificationExecutor.schedule(
+                    { runPendingVerification(context, cacheKey) }, delayMs, TimeUnit.MILLISECONDS
+                )
+            } catch (_: Exception) {
+                entry.scheduled = false
+                entry.failed = true
+                entry.future = null
+            }
+        }
+    }
+
+    private fun runPendingVerification(context: Context, cacheKey: String) {
+        val entry = synchronized(pendingLock) {
+            val current = pendingVerifications[cacheKey] ?: return
+            if (current.inProgress) return
+            current
+        }
+        // Background verification can write the Activity database. Hold the same writer lease as
+        // ActivityMigrationWorker and never write while restore/reset owns the exclusive gate or a
+        // pending-restore recovery is still running. If unavailable, retry later without consuming data.
+        if (restoreInProgress()) {
+            deferPendingVerification(context, cacheKey, entry)
+            return
+        }
+        val lease = try {
+            de.pulselibre.RestoreQuiescenceGate.beginWriter()
+        } catch (_: Throwable) { null }
+        if (lease == null) {
+            deferPendingVerification(context, cacheKey, entry)
+            return
+        }
+        synchronized(pendingLock) {
+            if (pendingVerifications[cacheKey] !== entry) {
+                lease.release()
+                return
+            }
+            entry.scheduled = false
+            entry.future = null
+            entry.inProgress = true
+            entry.attempts++
+        }
+        var succeeded = false
+        var deferred = false
+        try {
+            val signature = exactSignature(context, "background_recheck")
+            if (isErrorSignature(signature)) throw IllegalStateException("background source verification failed")
+            if (restoreInProgress()) {
+                // A restore/reset may have acquired the exclusive gate while the hash was running.
+                // Do not even read/modify archive state; release the writer lease and retry later.
+                deferred = true
+            } else {
+                val stored = readStoredSignature(context)
+                if (stored != null && stored != signature) {
+                    VerificationProbe.emit(VerificationEvent(
+                        trigger = "background_mismatch_migration", mainHashed = false, trackHashed = false,
+                        mainHashMs = 0L, trackHashMs = 0L, eventsMaxId = -1L, obsMaxRowId = -1L,
+                        provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+                    ))
+                    // The exclusive gate may have been acquired while the probe/test ran.
+                    if (restoreInProgress()) {
+                        deferred = true
+                    } else {
+                        migrateAllWithSignature(context, signature)
+                    }
+                }
+            }
+            if (!deferred) succeeded = true
+        } catch (_: Throwable) {
+            if (!deferred) {
+                synchronized(pendingLock) {
+                    entry.inProgress = false
+                    entry.failed = true
+                }
+            }
+        } finally {
+            lease.release()
+            if (deferred) {
+                deferPendingVerification(context, cacheKey, entry)
+            } else if (succeeded) {
+                synchronized(pendingLock) {
+                    entry.inProgress = false
+                    if (pendingVerifications[cacheKey] === entry) pendingVerifications.remove(cacheKey)
                 }
             } else {
-                try { PositionTrackStore(context).use { computeTrack(it.readableDatabase) } } catch (_: Exception) { windows = emptyList(); "track:error" }
+                synchronized(pendingLock) { entry.inProgress = false }
             }
         }
-        fun computeMain(db: SQLiteDatabase): String {
-            fun q(sql: String, args: Array<String>? = null): String = try {
-                db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) ?: "-" else "-" }
-            } catch (_: Exception) { "-" }
-            val activityObs = q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                FROM observations WHERE ${attributablePredicate()}""")
-            val hasUnified = try {
-                db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_measurements'", null)
-                    .use { it.moveToFirst() }
-            } catch (_: Exception) { false }
-            val bandUnified = if (!hasUnified) "0:0:0.0:0.0"
-            else q("""SELECT COUNT(*)||':'||COALESCE(MAX(measured_at_ms),0)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(TOTAL(value * value),0)
-                FROM unified_measurements WHERE origin='band' AND display_duplicate=0 AND ${attributablePredicate()}""")
-            val rawProfile = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(o.value),0)
-                FROM observations a JOIN observations o
-                  ON o.device_id=a.device_id AND o.metric IN ('bpm','heart_rate','spo2','spo2_percent')
-                 AND o.measured_at_ms >= a.measured_at_ms
-                 AND o.measured_at_ms <= a.measured_at_ms + CAST(a.value * 1000 AS INTEGER)
-                WHERE a.metric='activity_duration' AND a.value>0""")
-            val provenance = q("""SELECT COUNT(*)||':'||COALESCE(TOTAL(record_ordinal),0)||':'||
-                COALESCE(TOTAL(measured_at_ms),0)||':'||COALESCE(TOTAL(length(quality)),0) FROM fit_observation_provenance""")
-            val healthFrom = windows.minOfOrNull { it.start - 60_000L }
-            val healthTo = windows.maxOfOrNull { it.end + 60_000L }
-            val trackHealth = if (healthFrom == null || healthTo == null) "none" else {
-                val metrics = "'bpm','heart_rate','spo2','spo2_percent'"
-                q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM unified_measurements WHERE display_duplicate=0 AND metric IN ($metrics) AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString())) +
-                    "/" + q("SELECT COUNT(*)||':'||COALESCE(TOTAL(value),0)||':'||COALESCE(MAX(measured_at_ms),0) FROM observations WHERE metric IN ('heart_rate','spo2') AND measured_at_ms>=? AND measured_at_ms<?", arrayOf(healthFrom.toString(), healthTo.toString()))
-            }
-            return listOf("a=$activityObs", "u=$bandUnified", "r=$rawProfile", "p=$provenance", "th=$trackHealth").joinToString(",")
+    }
+
+    /** Test-only simulation of a fresh process: drops monitor connections, hashes and scheduled pending checks. */
+    internal fun resetCachesForTest() {
+        synchronized(stateLock) {
+            sourceMonitor.clear()
+            signatureCache.clear()
         }
-        val mainSig = if (!main.isFile) "main:absent" else {
-            val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+        synchronized(pendingLock) {
+            pendingVerifications.values.forEach { it.future?.cancel(false) }
+            pendingVerifications.clear()
+        }
+    }
+
+    private fun readStoredSignature(context: Context): String? = try {
+        ActivityDatabase(context).use { helper ->
+            helper.readableDatabase.rawQuery("SELECT legacy_signature FROM ${ActivityDatabase.STATE} WHERE id=1", null)
+                .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+        }
+    } catch (_: Exception) { null }
+
+    private fun legacySignatureDirect(context: Context, trigger: String): String {
+        val main = context.getDatabasePath(CirqaDatabase.DATABASE_NAME)
+        val track = context.getDatabasePath(PositionTrackStore.NAME)
+        val start = System.nanoTime()
+        val mainHash = if (!main.isFile) hashMain(null) else {
+            val raw = try { SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER) } catch (_: Exception) { null }
             if (raw != null) {
-                try { raw.use { computeMain(it) } } catch (_: Exception) {
-                    try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
-                }
-            } else {
-                try { CirqaDatabase(context).use { computeMain(it.readableDatabase) } } catch (_: Exception) { "main:error" }
-            }
+                try { raw.use { hashMain(it) } } catch (_: Exception) { "main:error" }
+            } else "main:error"
         }
-        return "$SIGNATURE_VERSION:$mainSig|$trackData"
+        val mainMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0L)
+        val trackStart = System.nanoTime()
+        val trackHash = if (!track.isFile) hashTrack(null) else {
+            val raw = try { SQLiteDatabase.openDatabase(track.path, null, SQLiteDatabase.OPEN_READONLY, READ_ONLY_NO_DELETE_HANDLER) } catch (_: Exception) { null }
+            if (raw != null) {
+                try { raw.use { hashTrack(it) } } catch (_: Exception) { "track:error" }
+            } else "track:error"
+        }
+        val trackMs = ((System.nanoTime() - trackStart) / 1_000_000L).coerceAtLeast(0L)
+        VerificationProbe.emit(VerificationEvent(
+            trigger = trigger, mainHashed = true, trackHashed = true, mainHashMs = mainMs, trackHashMs = trackMs,
+            eventsMaxId = -1L, obsMaxRowId = -1L, provMaxRowId = -1L, schemaVersion = -1L, pending = false,
+        ))
+        return "$SIGNATURE_VERSION:$mainHash|$trackHash"
     }
 
     fun migrateAll(context: Context, maxBatches: Int = 10000): ActivityMigrationInfo {
@@ -590,18 +1505,41 @@ internal object ActivityMigration {
     fun migrateBatch(context: Context, maxItems: Int = 64): ActivityMigrationInfo =
         synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems) }
 
-    private fun migrateBatchLocked(context: Context, maxItems: Int): ActivityMigrationInfo {
+    internal fun migrateBatchTrusted(context: Context, maxItems: Int, signature: String): ActivityMigrationInfo =
+        synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems, signature) }
+
+    private fun migrateBatchWithSignature(context: Context, maxItems: Int, signature: String?): ActivityMigrationInfo =
+        synchronized(MIGRATION_LOCK) { migrateBatchLocked(context, maxItems, signature) }
+
+    private fun migrateAllWithSignature(context: Context, signature: String): ActivityMigrationInfo {
+        var info = status(context)
+        var n = 0
+        while (n < 10000) {
+            info = migrateBatchWithSignature(context, 64, if (n == 0) signature else null)
+            if (info.complete || info.failed) return info
+            n++
+        }
+        return info
+    }
+
+    private fun migrateBatchLocked(context: Context, maxItems: Int, trustedSignature: String? = null): ActivityMigrationInfo {
         require(maxItems > 0)
         val helper = ActivityDatabase(context)
         val db = helper.writableDatabase
         try {
             var state = readState(db)
             if (state.status == STATUS_COMPLETE) {
-                if (!isStale(context)) return status(context)
-                markStale(context)
+                if (trustedSignature == null) {
+                    if (!isStale(context)) return status(context)
+                    markStale(context)
+                } else {
+                    markStaleWithSignature(db, trustedSignature)
+                }
                 state = readState(db)
             }
-            var signature = state.signature?.takeIf { it.startsWith("$SIGNATURE_VERSION:") } ?: legacySignature(context)
+            var signature = trustedSignature
+                ?: state.signature?.takeIf { it.startsWith("$SIGNATURE_VERSION:") }
+                ?: legacySignature(context)
             var phase = if (state.phase == PHASE_DONE) PHASE_TRACKS else state.phase
             var trackStart = state.trackStart
             var trackId = state.trackId
@@ -638,6 +1576,13 @@ internal object ActivityMigration {
                                             put("track_id", session.id); put("track_key", ActivityKeys.trackKey(session.startMs))
                                             put("start_ms", session.startMs); put("end_ms", session.endMs); put("label", session.label)
                                             put("updated_at_ms", System.currentTimeMillis())
+                                        }
+                                        // Replace points whose timestamp is still present in the source (e.g. a
+                                        // corrected provider/coordinate). Points at timestamps absent from the source
+                                        // remain as secured archive rows.
+                                        for (timeMs in points.map { it.timeMs }.distinct()) {
+                                            db.delete(ActivityDatabase.POINTS, "track_id=? AND time_ms=?",
+                                                arrayOf(session.id.toString(), timeMs.toString()))
                                         }
                                         for (p in points) {
                                             db.putOrThrow(ActivityDatabase.POINTS) {

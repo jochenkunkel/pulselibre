@@ -98,6 +98,7 @@ on:
           - de.pulselibre.PersonalSettingsDialogTest
           - de.pulselibre.DashboardOverviewViewTest
           - de.pulselibre.gamification.StreakSummaryViewInstrumentedTest
+          - de.pulselibre.gamification.ShareFileProviderIsolationReviewInstrumentedTest
           - de.pulselibre.gamification.StreakControlReviewInstrumentedTest
           - de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest
           - de.pulselibre.activities.ActivityEditorInstrumentedTest
@@ -152,8 +153,12 @@ on:
           - de.pulselibre.ReviewFollowup1436InstrumentedTest
           - de.pulselibre.Dashboard1418CrossFileIdentityFollowupInstrumentedTest
           - de.pulselibre.ReviewFollowup1465InstrumentedTest
+          - de.pulselibre.UnifiedMeasurementsTest
+          - de.pulselibre.UnifiedRefreshWriteGateInstrumentedTest
+          - de.pulselibre.FitImportQueueWorkerRequeueInstrumentedTest
           - de.pulselibre.RetentionSafetyInstrumentedTest
           - de.pulselibre.ActivityDatabaseInstrumentedTest
+          - de.pulselibre.ActivitySourceSignatureCacheInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewInstrumentedTest
           - de.pulselibre.ActivityRetentionReviewFixInstrumentedTest
           - de.pulselibre.GarminDeviceBoundaryInstrumentedTest
