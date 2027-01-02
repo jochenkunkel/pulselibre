@@ -105,6 +105,7 @@ class AndroidWorkflowTest(unittest.TestCase):
                 "de.pulselibre.DatabaseSqliteDiagnosticsReadPortTest",
                 "de.pulselibre.FitImportDiagnosticsInstrumentedTest",
                 "de.pulselibre.DiagnosticsSheetTest",
+                "de.pulselibre.DiagnosticsCollectorSingleWorkerDeltaInstrumentedTest",
                 "de.pulselibre.EventPersistenceDiagnosticsTest",
                 "de.pulselibre.RecorderPersistenceReferenceEndToEndTest",
                 "de.pulselibre.DatabaseDashboardSummaryReadPortTest",
