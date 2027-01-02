@@ -358,8 +358,9 @@ object AggregationMaintenance {
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */
     fun runHistoricalPassDetailed(context: Context, db: SQLiteDatabase, zone: ZoneId,
                                   nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
-                                  maxDays: Int = 16, cancelled: () -> Boolean = { false },
-                                  yieldRequested: () -> Boolean = { DashboardWorkerWatch.maintenanceShouldYield() }): BackfillPassResult {
+                                  maxDays: Int = 16,
+                                  yieldRequested: () -> Boolean = { DashboardWorkerWatch.maintenanceShouldYield() },
+                                  cancelled: () -> Boolean = { false }): BackfillPassResult {
         require(maxDays in 1..32)
         var written = 0
         repeat(maxDays) {
@@ -381,7 +382,7 @@ object AggregationMaintenance {
     fun runHistoricalPass(context: Context, db: SQLiteDatabase, zone: ZoneId,
                           nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
                           maxDays: Int = 16, cancelled: () -> Boolean = { false }): Int =
-        runHistoricalPassDetailed(context, db, zone, nowMs, live, maxDays, cancelled).written
+        runHistoricalPassDetailed(context, db, zone, nowMs, live, maxDays, cancelled = cancelled).written
 
     /** Policy-aware live raw retention: passes the full configured tier contract so fine/coarse gaps block deletion. */
     fun applyLiveRetentionWithReport(context: Context, db: SQLiteDatabase, zone: ZoneId, nowMs: Long,
