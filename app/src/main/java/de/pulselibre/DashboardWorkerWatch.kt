@@ -29,6 +29,8 @@ internal object DashboardWorkerWatch {
     private val maintenanceSyncLock = Any()
     private var activeHistorySyncReservations = 0
     private var maintenanceSkippedForHistorySync = false
+    private var activeHistoryMaintenanceWaiters = 0
+    private var maintenanceYieldProtected = false
     @Volatile private var maintenanceLabel = "none"
     @Volatile private var maintenanceSinceMs = 0L
     /** #875: step name of the running maintenance (no data); shown while the status says "running". */
@@ -47,6 +49,44 @@ internal object DashboardWorkerWatch {
         }
     }
 
+    /** Payload-free wait signal held only while History is actually waiting for the maintenance slot. */
+    class MaintenanceWaitLease internal constructor(private val onRelease: () -> Unit) {
+        private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun release() { if (released.compareAndSet(false, true)) onRelease() }
+    }
+
+    /** A separate lease from [HistoricalSyncLease]: it exists only during the maintenance wait, never during GATT/retry. */
+    fun beginHistoryMaintenanceWait(): MaintenanceWaitLease = synchronized(maintenanceSyncLock) {
+        activeHistoryMaintenanceWaiters++
+        MaintenanceWaitLease {
+            synchronized(maintenanceSyncLock) {
+                if (activeHistoryMaintenanceWaiters > 0) activeHistoryMaintenanceWaiters--
+            }
+        }
+    }
+
+    fun isHistoryWaitingForMaintenance(): Boolean = synchronized(maintenanceSyncLock) {
+        activeHistoryMaintenanceWaiters > 0
+    }
+
+    /**
+     * Cooperative yield request for a running maintenance pass. It is checked only by maintenance code at
+     * explicitly proven boundaries outside SQLite transactions. A yielded run protects its immediate follow-up
+     * run from another yield until that follow-up ends, preventing repeated History requests from starving it.
+     */
+    fun maintenanceShouldYield(): Boolean = synchronized(maintenanceSyncLock) {
+        activeHistoryMaintenanceWaiters > 0 && !maintenanceYieldProtected
+    }
+
+    internal fun markMaintenanceYielded() = synchronized(maintenanceSyncLock) {
+        maintenanceYieldProtected = true
+    }
+
+    internal fun resetMaintenanceYieldForTest() = synchronized(maintenanceSyncLock) {
+        activeHistoryMaintenanceWaiters = 0
+        maintenanceYieldProtected = false
+    }
+
     fun isMaintenanceBusy(): Boolean = maintenanceBusy.get()
 
     fun consumeDeferredMaintenanceRequest(): Boolean = synchronized(maintenanceSyncLock) {
@@ -61,6 +101,7 @@ internal object DashboardWorkerWatch {
      * for minutes. Returns false when the request was skipped.
      */
     fun runMaintenanceOnce(label: String = "unnamed", task: () -> Unit): Boolean {
+        var protectedFollowUp = false
         val writerLease = synchronized(maintenanceSyncLock) {
             if (activeHistorySyncReservations > 0) {
                 maintenanceSkippedForHistorySync = true
@@ -70,6 +111,7 @@ internal object DashboardWorkerWatch {
             maintenanceLabel = label
             maintenanceStage = ""
             maintenanceSinceMs = (System.nanoTime() / 1_000_000L)
+            protectedFollowUp = maintenanceYieldProtected
             RestoreQuiescenceGate.beginWriter() ?: run {
                 maintenanceBusy.set(false)
                 return false
@@ -78,7 +120,11 @@ internal object DashboardWorkerWatch {
         try {
             maintenance.execute {
                 try { if (!RestoreQuiescenceGate.isExclusive()) task() }
-                finally { writerLease.release(); maintenanceBusy.set(false) }
+                finally {
+                    writerLease.release()
+                    if (protectedFollowUp) synchronized(maintenanceSyncLock) { maintenanceYieldProtected = false }
+                    maintenanceBusy.set(false)
+                }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             writerLease.release(); maintenanceBusy.set(false)

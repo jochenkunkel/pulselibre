@@ -350,19 +350,29 @@ object AggregationMaintenance {
         return SelectiveRetentionBatchReport(SelectiveRetentionReport(deleted, examined, skipped, blockers), pending)
     }
 
-    data class BackfillPassResult(val written: Int, val finished: Boolean)
+    data class BackfillPassResult(val written: Int, val finished: Boolean, val yielded: Boolean = false)
+
+    /** Test-only probe invoked strictly after a day transaction has committed and before the next day starts. */
+    @Volatile internal var afterBackfillDayCommitForTest: ((Long) -> Unit)? = null
 
     /** Bounded startup pass; release the transaction between days so another writer can proceed. */
     fun runHistoricalPassDetailed(context: Context, db: SQLiteDatabase, zone: ZoneId,
                                   nowMs: Long = System.currentTimeMillis(), live: Boolean = false,
-                                  maxDays: Int = 16, cancelled: () -> Boolean = { false }): BackfillPassResult {
+                                  maxDays: Int = 16, cancelled: () -> Boolean = { false },
+                                  yieldRequested: () -> Boolean = { DashboardWorkerWatch.maintenanceShouldYield() }): BackfillPassResult {
         require(maxDays in 1..32)
         var written = 0
         repeat(maxDays) {
             if (cancelled()) return BackfillPassResult(written, false)
+            if (yieldRequested()) {
+                // Only called before a day starts, never inside backfillOneDay's transaction.
+                DashboardWorkerWatch.markMaintenanceYielded()
+                return BackfillPassResult(written, false, yielded = true)
+            }
             val result = backfillOneDay(context, db, zone, nowMs, live)
                 ?: return BackfillPassResult(written, true)
             written += result.bucketsWritten
+            afterBackfillDayCommitForTest?.invoke(result.nextDayStartMs)
             if (result.finished) return BackfillPassResult(written, true)
         }
         return BackfillPassResult(written, false)
@@ -401,33 +411,37 @@ object AggregationMaintenance {
                     Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
                 }
                 pending = pending || !fitPass.finished
-                if (!RestoreQuiescenceGate.isExclusive())
-                    ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
-                        Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                    }
-                if (!RestoreQuiescenceGate.isExclusive()) {
-                    val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
-                    if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()
-                    val protected = protectedLiveActivityIntervals(app, db, zone, now)
-                    val batch = applySelectiveRetentionBatch(db, zone, now, settings,
-                        protectedIntervals = protected)
-                    AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, batch.report)
-                    pending = pending || batch.pending
+                if (!fitPass.yielded) {
+                    if (!RestoreQuiescenceGate.isExclusive())
+                        ObservationRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        }
                     if (!RestoreQuiescenceGate.isExclusive()) {
-                        // Fresh/restored databases may not have opened the live projection yet.
-                        UnifiedMeasurements(db).refresh()
-                        FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
-                        val livePass = runHistoricalPassDetailed(app, db, zone, now, live = true) {
-                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                        val sleepRowsRemoved = SleepPhaseRetention.apply(db, zone, now, settings.sleepDays)
+                        if (sleepRowsRemoved > 0) SleepStageInvalidation.invalidate()
+                        val protected = protectedLiveActivityIntervals(app, db, zone, now)
+                        val batch = applySelectiveRetentionBatch(db, zone, now, settings,
+                            protectedIntervals = protected)
+                        AggregationMaintenanceDiagnostics.recordSelectiveRetention(app, batch.report)
+                        pending = pending || batch.pending
+                        if (!RestoreQuiescenceGate.isExclusive()) {
+                            // Fresh/restored databases may not have opened the live projection yet.
+                            UnifiedMeasurements(db).refresh()
+                            FineObservationRollups.refreshRecent(db, zone, now, settings, live = true)
+                            val livePass = runHistoricalPassDetailed(app, db, zone, now, live = true) {
+                                Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                            }
+                            pending = pending || !livePass.finished
+                            if (!livePass.yielded) {
+                                FineObservationRollups.pruneExpired(db, now, settings.tiers, live = true)
+                                LiveRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
+                                    Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
+                                }
+                                val liveReport = applyLiveRetentionWithReport(app, db, zone, now, settings)
+                                AggregationMaintenanceDiagnostics.recordLiveRetention(app, liveReport)
+                                ObservationRollups.pruneExpired(db, now, settings, live = true)
+                            }
                         }
-                        pending = pending || !livePass.finished
-                        FineObservationRollups.pruneExpired(db, now, settings.tiers, live = true)
-                        LiveRollups.update(db, zone, now, settings.enabledCoarseHours(), settings.coarseKeepMs()) {
-                            Thread.currentThread().isInterrupted || RestoreQuiescenceGate.isExclusive()
-                        }
-                        val liveReport = applyLiveRetentionWithReport(app, db, zone, now, settings)
-                        AggregationMaintenanceDiagnostics.recordLiveRetention(app, liveReport)
-                        ObservationRollups.pruneExpired(db, now, settings, live = true)
                     }
                 }
             }

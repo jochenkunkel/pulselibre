@@ -23,6 +23,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -777,6 +779,105 @@ class RetentionSafetyInstrumentedTest {
                 }
             }
         } finally {
+            context.clearPreferences(); context.root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun historyWaitYieldsMaintenanceAtCommittedDayBoundaryAndFollowUpCompletes() {
+        val context = isolated()
+        try {
+            DashboardWorkerWatch.resetMaintenanceYieldForTest()
+            AggregationPreferences.save(context, settings(rawDays = 1))
+            val sha = "e".repeat(64)
+            commitFitDays(context, sha, listOf(4, 3, 2, 1), samplesPerDay = 12)
+
+            val firstCommitted = CountDownLatch(1)
+            val releaseProbe = CountDownLatch(1)
+            AggregationMaintenance.afterBackfillDayCommitForTest = {
+                firstCommitted.countDown()
+                assertTrue("test probe release", releaseProbe.await(10, TimeUnit.SECONDS))
+            }
+            val outcome = AtomicReference<AggregationMaintenance.PostSyncOutcome?>()
+            val started = CountDownLatch(1)
+            assertTrue(DashboardWorkerWatch.runMaintenanceOnce("ap153-instrumented") {
+                started.countDown()
+                outcome.set(AggregationMaintenance.runPostSyncMaintenance(context))
+            })
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertTrue("first day transaction committed", firstCommitted.await(10, TimeUnit.SECONDS))
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("checkpoint must already persist the committed first day", dayStart(3),
+                    w.rawQuery("SELECT next_ms FROM aggregation_backfill_state WHERE id=1", null).use {
+                        if (it.moveToFirst()) it.getLong(0) else -1L
+                    })
+                assertTrue("first day fine buckets exist before yield",
+                    w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5 AND bucket_start_ms>=${dayStart(4)} AND bucket_start_ms<${dayStart(3)}") > 0)
+                assertEquals(48L, w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+            }
+
+            // Admission is held while History waits; only the narrow wait lease requests cooperative yield.
+            val historyLease = DashboardWorkerWatch.reserveHistoricalSync()
+            val waitLease = DashboardWorkerWatch.beginHistoryMaintenanceWait()
+            val waitResult = AtomicReference<Boolean?>()
+            val waitDone = CountDownLatch(1)
+            Thread({
+                waitResult.set(DashboardWorkerWatch.awaitMaintenanceIdle(5_000L))
+                waitDone.countDown()
+            }, "ap153-history-wait").start()
+            assertTrue("maintenance remains active while History waits", DashboardWorkerWatch.isMaintenanceBusy())
+            assertTrue(DashboardWorkerWatch.maintenanceShouldYield())
+            releaseProbe.countDown()
+            assertTrue("History wait observes maintenance slot release", waitDone.await(5, TimeUnit.SECONDS))
+            assertTrue("slot must become idle after safe yield", waitResult.get() == true)
+            assertFalse(DashboardWorkerWatch.isMaintenanceBusy())
+            val yielded = outcome.get()!!
+            assertTrue("yield must persist pending follow-up status", yielded.pendingBackfill)
+            assertFalse("yield is not a failure", yielded.failed)
+            waitLease.release()
+            historyLease.release()
+            assertFalse(DashboardWorkerWatch.isHistoryWaitingForMaintenance())
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("yielded run must not delete raw rows before follow-up", 48L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate'"))
+                assertEquals("yielded run must not create retention ledger before follow-up", 0L,
+                    w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+            }
+
+            // Simulated process restart: in-memory wait/protection signals are gone; database checkpoint survives.
+            AggregationMaintenance.afterBackfillDayCommitForTest = null
+            DashboardWorkerWatch.resetMaintenanceYieldForTest()
+            val followUp = AtomicReference<AggregationMaintenance.PostSyncOutcome?>()
+            assertTrue(DashboardWorkerWatch.runMaintenanceOnce("ap153-follow-up") {
+                followUp.set(AggregationMaintenance.runPostSyncMaintenance(context))
+            })
+            assertTrue(DashboardWorkerWatch.awaitMaintenanceIdle(5_000L))
+            val done = followUp.get()!!
+            assertFalse("follow-up must finish without failure", done.failed)
+            assertFalse("follow-up must finish pending backfill", done.pendingBackfill)
+            CirqaDatabase(context).use { db ->
+                val w = db.writableDatabase
+                assertEquals("old raw rows compact only in resumed follow-up", 0L,
+                    w.count("SELECT COUNT(*) FROM observations WHERE metric='heart_rate' AND measured_at_ms < ${dayStart(1)}"))
+                assertEquals(36L, w.count("SELECT COUNT(*) FROM fit_retention_ledger"))
+                for (day in listOf(4L, 3L, 2L, 1L)) {
+                    val start = dayStart(day)
+                    val end = dayStart(day - 1)
+                    assertTrue("5m missing after follow-up day -$day",
+                        w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=5 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("15m missing after follow-up day -$day",
+                        w.count("SELECT COUNT(*) FROM ${FineObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_minutes=15 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("hourly missing after follow-up day -$day",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=1 AND bucket_start_ms>=$start AND bucket_start_ms<$end") > 0)
+                    assertTrue("daily missing after follow-up day -$day",
+                        w.count("SELECT COUNT(*) FROM ${ObservationRollups.TABLE} WHERE metric='heart_rate' AND tier_hours=24 AND bucket_start_ms=$start") > 0)
+                }
+            }
+        } finally {
+            AggregationMaintenance.afterBackfillDayCommitForTest = null
+            DashboardWorkerWatch.resetMaintenanceYieldForTest()
             context.clearPreferences(); context.root.deleteRecursively()
         }
     }
