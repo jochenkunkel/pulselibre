@@ -30,7 +30,13 @@ import org.maplibre.geojson.Point
  * offline [TrackView] is shown instead.
  */
 @SuppressLint("ViewConstructor")
-class MapTrackView(context: Context, private val points: List<PositionPoint>, selection: TrackSelection? = null) : FrameLayout(context) {
+class MapTrackView(
+    context: Context,
+    private val points: List<PositionPoint>,
+    selection: TrackSelection? = null,
+    /** Deterministic local style JSON for synthetic render tests only; null uses the production style URL. */
+    private val offlineStyleJsonForTest: String? = null,
+) : FrameLayout(context) {
     private val palette = AppPalette.of(context)
     private val density = resources.displayMetrics.density
     private val map: MapView
@@ -38,6 +44,10 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
     private var fallbackTrack: TrackView? = null
     private var currentSelection: TrackSelection? = selection
     private var mapLibreMap: org.maplibre.android.maps.MapLibreMap? = null
+    private var styleApplied = false
+    private var lastSelectedLineCount = 0
+    private var lastExcludedLineCount = 0
+    private var lastSelectedMarkerCount = 0
     private val smoothedSegments = TrackSpeeds.smoothed(points)
     private val scale = TrackSpeeds.scale(smoothedSegments)
     private val precisePoints = TrackSpeeds.precise(points).ifEmpty { points.sortedBy { it.timeMs } }
@@ -53,8 +63,16 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
             m.uiSettings.isTiltGesturesEnabled = false
             if (mapReleased) return@getMapAsync
             mapLibreMap = m
-            m.setStyle(Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)) { style ->
-                if (!mapReleased) applyTrack(m, style, moveCamera = true)
+            val styleBuilder = if (offlineStyleJsonForTest != null) {
+                Style.Builder().fromJson(offlineStyleJsonForTest)
+            } else {
+                Style.Builder().fromUri(if (palette.dark) STYLE_DARK else STYLE_LIGHT)
+            }
+            m.setStyle(styleBuilder) { style ->
+                if (!mapReleased) {
+                    styleApplied = true
+                    applyTrack(m, style, moveCamera = true)
+                }
             }
         }
         map.onStart(); map.onResume()
@@ -112,6 +130,10 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
                 .apply { addStringProperty("color", hex(palette.accent)) }
         }
 
+        val selectedFeatures = selectedFeature(selection, pts)
+        lastSelectedLineCount = selectedLines.size
+        lastExcludedLineCount = excludedLines.size
+        lastSelectedMarkerCount = selectedFeatures.size
         val selectedPts = if (selection != null) pts.filter { it.timeMs in selection.startMs..selection.endMs } else pts
         val startPoint = if (selection != null) selectedPts.firstOrNull() ?: pts.first() else pts.first()
         val endPoint = if (selection != null) selectedPts.lastOrNull() ?: pts.last() else pts.last()
@@ -138,8 +160,7 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
             style.addLayer(CircleLayer("pl-finish-dot", "pl-finish").withProperties(
                 PropertyFactory.circleRadius(8f), PropertyFactory.circleColor(Expression.get("color")),
                 PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(3f)))
-            val selectedFeature = selectedFeature(selection, pts)
-            style.addSource(GeoJsonSource("pl-selected", FeatureCollection.fromFeatures(selectedFeature)))
+            style.addSource(GeoJsonSource("pl-selected", FeatureCollection.fromFeatures(selectedFeatures)))
             style.addLayer(CircleLayer("pl-selected-dot", "pl-selected").withProperties(
                 PropertyFactory.circleRadius(6f), PropertyFactory.circleColor(hex(palette.ink)),
                 PropertyFactory.circleStrokeColor("#FFFFFF"), PropertyFactory.circleStrokeWidth(2f)))
@@ -151,7 +172,7 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
             val finishColor = if (selection != null) "#7C3AED" else "#111111"
             style.getSourceAs<GeoJsonSource>("pl-finish")?.setGeoJson(FeatureCollection.fromFeatures(listOf(
                 Feature.fromGeometry(p(endPoint)).apply { addStringProperty("color", finishColor) })))
-            style.getSourceAs<GeoJsonSource>("pl-selected")?.setGeoJson(FeatureCollection.fromFeatures(selectedFeature(selection, pts)))
+            style.getSourceAs<GeoJsonSource>("pl-selected")?.setGeoJson(FeatureCollection.fromFeatures(selectedFeatures))
         }
         if (moveCamera) {
             val boundsPts = if (pts.isNotEmpty()) pts else points
@@ -165,6 +186,57 @@ class MapTrackView(context: Context, private val points: List<PositionPoint>, se
         val nearest = pts.minByOrNull { kotlin.math.abs(it.timeMs - selected) } ?: return emptyList()
         if (kotlin.math.abs(nearest.timeMs - selected) > 15_000L) return emptyList()
         return listOf(Feature.fromGeometry(Point.fromLngLat(nearest.longitude, nearest.latitude)))
+    }
+
+    data class MapDebugState(
+        val mapReady: Boolean,
+        val styleApplied: Boolean,
+        val fallbackShown: Boolean,
+        val released: Boolean,
+        val mapDestroyed: Boolean,
+        val selectedLineCount: Int,
+        val excludedLineCount: Int,
+        val selectedMarkerCount: Int,
+        val sourceIds: List<String>,
+        val layerIds: List<String>,
+        val cameraZoom: Double?,
+        val cameraTargetLat: Double?,
+        val cameraTargetLon: Double?,
+        val fallbackSelection: TrackSelection?,
+    )
+
+    /** Read-only synthetic-test snapshot of the actual MapLibre/fallback state; production code never depends on it. */
+    internal fun debugState(): MapDebugState {
+        val style = runCatching { mapLibreMap?.style }.getOrNull()
+        val camera = runCatching { mapLibreMap?.cameraPosition }.getOrNull()
+        return MapDebugState(
+            mapReady = mapLibreMap != null,
+            styleApplied = styleApplied,
+            fallbackShown = fallbackShown,
+            released = released,
+            mapDestroyed = runCatching { map.isDestroyed }.getOrDefault(false),
+            selectedLineCount = lastSelectedLineCount,
+            excludedLineCount = lastExcludedLineCount,
+            selectedMarkerCount = lastSelectedMarkerCount,
+            sourceIds = style?.sources?.map { it.id }?.sorted().orEmpty(),
+            layerIds = style?.layers?.map { it.id }?.sorted().orEmpty(),
+            cameraZoom = camera?.zoom,
+            cameraTargetLat = camera?.target?.latitude,
+            cameraTargetLon = camera?.target?.longitude,
+            fallbackSelection = fallbackTrack?.selection,
+        )
+    }
+
+    internal fun mapForTest(): org.maplibre.android.maps.MapLibreMap? = if (mapReleased) null else mapLibreMap
+
+    internal fun mapViewForTest(): MapView = map
+
+    internal fun fallbackTrackForTest(): TrackView? = fallbackTrack
+
+    /** Synthetic failure seam using the exact same path as MapLibre’s did-fail-loading callback. */
+    internal fun simulateMapLoadFailureForTest() {
+        if (released) return
+        showFallback()
     }
 
     private var released = false

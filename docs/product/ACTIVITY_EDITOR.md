@@ -34,8 +34,14 @@ GPS-Punkte, Sessions und Rollups werden nie umgeschrieben.
 
 - `ActivityEditWindow` (JSON v1, `ActivityEditStore`) speichert unter dem stabilen Schlüssel der Aktivität
   (`band:v2:…` bzw. `gps:…`) Original-Start/-Ende, gewählten Start/Ende, Zeitpunkt, Revision und optional einen
-  Snapshot der neu berechneten Kennzahlen. Der Store liegt im SharedPreferences-Bereich `activity_edits` und ist über
-  `AppSettingsBackup` (Backup/Restore, gleiches oder anderes Gerät) portabel.
+  Snapshot der neu berechneten Kennzahlen. Der Store liegt im SharedPreferences-Bereich `activity_edits`.
+- **Persistenzvertrag (#1419 B7):** `activity_edits` ist die einzige Quelle der Benutzerkorrekturen und wird über
+  `AppSettingsBackup` (`app_settings.jsonl`) transportiert – damit sind manuelle und automatische vollständige
+  `DatabaseBackup`-Backups sowie Restore auf demselben oder einem anderen Smartphone vollständig. Ein alleiniger
+  `ActivityBackup`-/Aktivitätsdatenbank-Export enthält bewusst keine Korrekturen; wer den Bearbeitungszustand
+  erhalten will, braucht das vollständige Backup. Es gibt keine Schema-, Index- oder Transaktionsänderung an
+  `ActivityDatabase`, `ActivityBackup` oder `DatabaseBackup`; eine spätere Migration in die Activity-Datenbank wäre
+  eine separate, versionierte und unterbrechbare Entscheidung.
 - Die Identität bleibt stabil: `BandSession.identityStartMs`/`ActivityEntry.originalStartMs` halten Session-/Track-Key
   und Präferenzschlüssel an den Originalwerten, auch wenn die Anzeige einen verschobenen Start nutzt. Erneute
   FIT-Importe/Migrationen oder Gerätewechsel erzeugen keine zweite Korrektur; mehrfache Bearbeitungen erhöhen die
@@ -52,6 +58,16 @@ GPS-Punkte, Sessions und Rollups werden nie umgeschrieben.
   `UnifiedMeasurements.refreshForRead()` aus. Dadurch verändert das Öffnen/Bearbeiten die Quellsignatur nicht,
   der Archiv-Resync bleibt aus, und eine gelöschte Aktivität wird nicht aus Legacy-Rohdaten wieder eingeblendet.
 - Keine Schema-, Index- oder Transaktionsänderung an `ActivityDatabase`, `ActivityBackup` oder `DatabaseBackup`.
+- **Beschädigte Korrekturen (#1419 B8):** Beim Lesen werden ungültige/falsch typisierte `activity_edits`-Werte
+  deterministisch ignoriert (nie geraten) und nicht still gelöscht. `ActivityEditStore.invalidEntries` klassifiziert
+  sie nach Schlüssel und Grund (u. a. `malformed_json`, `wrong_type`, `invalid_fields`, `key_mismatch`), ohne
+  gespeicherte Werte auszugeben. `AppSettingsBackup.validateAll` bleibt ausdrücklich kompatibel (akzeptiert
+  fehlerhafte JSON-Strings für die Quarantäne/Diagnose; falsch typisierte Werte blockieren den Export weiterhin mit
+  konkreter `ExportException` inkl. Store/Key/Typ). Ein Backup mit ungültigen Korrekturen wird im
+  Wiederherstellungsdialog und nach Restore ausdrücklich gewarnt; gültige Korrekturen und andere Backup-Daten bleiben
+  erhalten. Der Exportdialog bietet bei blockiertem Export eine ausdrückliche Reparatur an, die ungültige Rohwerte
+  zuerst in den lokalen (nicht portablen) Speicher `activity_edits_quarantine` kopiert und erst dann die ungültigen
+  Schlüssel aus `activity_edits` entfernt; gültige Korrekturen bleiben unangetastet.
 
 ## Neuberechnung — belastbar vs. Originalwert
 
@@ -65,7 +81,7 @@ Die Vorschau wird ausschließlich aus vorhandenen, begrenzten Messdaten berechne
 | Bewegungs-/Pausenzeit | GPS-Pace bzw. Geschwindigkeitsintervalle ≥ 0,5 m/s; Pause nur wenn die Messabdeckung die Grenzen erreicht und keine Innenlücke > 60 s zwischen beobachteten Zeitpunkten liegt (unbeobachtete Lücken werden nie als Pause ausgegeben) |
 | Herzfrequenz | vorhandene Serie `heart_rate`/`bpm` im Bereich (30–240 bpm), Ø/min/max |
 | Höhe | `ActivityProfiles.elevation` (GPS) oder vorhandene Altitude-Serie mit Plausibilitätsfilter, Hysterese 4 m |
-| Schritte | Differenz einer monoton steigenden Zählerserie; nicht monoton/fehlend → nicht verfügbar |
+| Schritte | Differenz einer monoton steigenden Zählerserie; lokaler Mitternachtsreset nur bei belegtem, ausreichend abgedecktem Tagesübergang (≤ 60 s um Mitternacht, strenger Rückgang, monotone Tage, aufeinanderfolgende lokale Tage) als Tagesteilsummen; nicht monotoner Rückgang, unklarer Reset, Lücke oder fehlende Abdeckung → nicht verfügbar (`null`) |
 | SpO₂/Atmung | vorhandene Serien im Bereich; Ø |
 | Kalorien | **nie** neu berechnet/zeitanteilig verteilt; Originalwert wird ausdrücklich als solcher gekennzeichnet |
 | Trainingseffekt | Originalwert, nicht neu berechnet |
@@ -84,22 +100,28 @@ keine Verkehrsmittel- oder Sportarterkennung. Manuelle Bearbeitung funktioniert 
   (`MapTrackView`) wird über „Kartenansicht öffnen“ inline unter der Strecke geöffnet, folgt Regler-/Auswahl- und
   Zeitpunktänderungen live (inkl. ausgewähltem Zeitpunkt nahe GPS), zeichnet ausgeschlossene Segmente grau
   gestrichelt und schließt/entsorgt die Karte beim erneuten Tippen oder Verlassen des Editors.
-- Der rohe GeoJSON-Positionsexport (`ExportActivity`) exportiert weiterhin die originalen Trackdaten; die
-  Anzeige-/Share-Pfade verwenden die bearbeitete Sicht. Der Editor weist im Bereich der Kartenansicht ausdrücklich
-  darauf hin, dass der rohe GeoJSON-Export die ungekürzte Originalstrecke exportiert. Eine Abstimmung mit Agent 2
-  (#1460, Export-Picker) für einen exportierten Korrekturstand bzw. eine explizite „Original (nicht gekürzt)“-
-  Kennzeichnung im Picker ist offen; `ExportActivity.kt` bleibt wegen der offenen #1460-Kollision unverändert.
+- Der GeoJSON-Positionsexport (`ExportActivity`, `ActivityTrackExport`) bietet für bearbeitete Aktivitäten zuerst
+  den bearbeiteten Abschnitt mit ausschließlich gespeicherten GPS-Punkten innerhalb des effektiven Zeitraums an
+  (keine erfundenen Punkte/Zeiten; Lücken bleiben Lücken). Die unveränderte Originalstrecke wird zusätzlich
+  angeboten und im Picker sowie vor dem Export eindeutig als „Originalstrecke (nicht gekürzt)“ gekennzeichnet.
+  Existiert im bearbeiteten Bereich kein gespeicherter GPS-Punkt, wird nur diese gekennzeichnete Originalstrecke
+  angeboten; eine bearbeitete Auswahl fällt nie still auf Rohdaten zurück. Dateiname und Erfolgsmeldung
+  unterscheiden bearbeiteten Abschnitt und Original. Die Anzeige-/Share-Pfade verwenden weiterhin die bearbeitete
+  Sicht; der Picker-/Export-Zustand übersteht Activity-Neuerstellung/System-Dokument-Picker.
 - Challenges/Gamification erhalten die bearbeitete Startzeit/Dauer über den bestehenden `SessionReadPort`, behalten
   aber `sourceDeviceId`/`sourceRecordId` zur Deduplizierung. Aktive Challenge-Instanzen werden bei jedem
   Laden/Öffnen aus den Read-Ports neu ausgewertet und sehen deshalb die Korrektur sofort; es gibt keinen
   eingefrorenen Erfolgs-/Medaillen-Cache. Abgebrochene Instanzen bleiben abgebrochen. Keine doppelten Erfolge werden
   erzeugt; gespeicherte Anzeige-Snapshots (`ActivitySavedStore`) werden weiterhin nicht rückwirkend aktualisiert.
-- Persistenz: `activity_edits` liegt wie dokumentiert in SharedPreferences und wird über `AppSettingsBackup`
-  transportiert, nicht über `ActivityDatabase`/`ActivityBackup`. Die verbindliche Agent-2-Entscheidung zur
-  Persistenzform steht aus; eine Schemaänderung ist bis dahin nicht Teil dieses Branches. Der Backup-Validator
-  prüft nur Typ/Schlüssel (malformed JSON wird beim Lesen ignoriert, falsch typisierter Overlay-Wert blockiert den
-  Export), weil die unveränderten unabhängigen Abnahmetests dieses Verhalten ausdrücklich fixieren; eine strengere
-  Validierung wäre eine separate Kompatibilitätsentscheidung.
+- Persistenz: Der Vertrag (SharedPreferences `activity_edits`, vollständiges Backup über `AppSettingsBackup`,
+  `ActivityBackup` ohne Korrekturen) ist oben dokumentiert und durch Tests belegt. Die ausdrückliche
+  Agent-2-Bestätigung dieses Vertrags steht noch aus (Sync-Abstimmung vom 2027-01-02); es gibt keine Schema-/Index-/
+  Transaktionsänderung in Agent-2-Bereichen. Die Kompatibilitätsgrenze von `validateAll` bleibt wegen der
+  unveränderten Abnahmetests bestehen und wird über additive Diagnose-/Quarantäne-/Warnpfade behandelt.
 - Hardware-Abnahme (S10/S25), TalkBack-Geräteprüfung und reale Recorder-Mischlastmessungen stehen aus; alle
   Tests/Screenshots sind synthetisch/API-35. Die sichtbare Datumsformatierung der Zeitfelder bleibt bewusst
-  `TT.MM.JJJJ HH:MM:SS`, da die unveränderte Abnahmetestklasse dieses Format erwartet.
+  `TT.MM.JJJJ HH:MM:SS`, weil die unveränderte unabhängige Abnahmetestklasse exakt dieses Format (und im Readout
+  `TT.MM.JJJJ HH:MM:SS`) fixiert; eine Umstellung auf lokalisierte Datumsformate benötigt zuerst eine abgestimmte
+  Anpassung dieser Gegenprobe. Der Export-Picker nutzt bereits lokalisierte Datumsangaben, und die neuen
+  Picker-/Quarantäne-Meldungen liegen in DE/EN/ES/FR vor. Karten- und Steuerungsprüfungen nutzen synthetische
+  Offline-Styles bzw. 320-dp-/fontScale-2.0-Layouts; keine Geräte-/Netzbehauptung.

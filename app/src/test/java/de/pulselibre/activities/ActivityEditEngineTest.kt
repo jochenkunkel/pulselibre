@@ -9,6 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+import java.time.LocalDateTime
+import java.time.ZoneId
+
 class ActivityEditEngineTest {
     private val originalStart = 1_700_000_000_000L
     private val originalEnd = originalStart + 600_000L
@@ -206,4 +209,112 @@ class ActivityEditEngineTest {
         assertEquals(window.endMs, correctedTrack.endMs)
         assertNull(correctedEntry.band)
     }
+    @Test
+    fun stepDeltaHandlesProvenMidnightResetAcrossDaysAndDstButRefusesUnprovenDecreases() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        fun ms(zone: ZoneId, y: Int, mo: Int, d: Int, h: Int, mi: Int, s: Int = 0) =
+            LocalDateTime.of(y, mo, d, h, mi, s).atZone(zone).toInstant().toEpochMilli()
+
+        // Monotone within one local day keeps last - first.
+        val monotone = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 0), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 1), 130.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 2), 180.0),
+        )
+        assertEquals(80.0, ActivityEditEngine.stepDelta(monotone, berlin)!!, 0.0)
+
+        // Proven local-midnight reset: 23:58/23:59/00:00 closing record (belongs to previous day) then new day.
+        val provenReset = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 58), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 59), 140.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0), 150.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 20), 10.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 40), 30.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 1), 60.0),
+        )
+        assertEquals(100.0, ActivityEditEngine.stepDelta(provenReset, berlin)!!, 0.0)
+
+        // Three consecutive local days with proven resets sum only the observed per-day deltas.
+        val threeDays = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 58), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 59), 130.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0), 140.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 30), 5.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 50), 35.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 1, 10), 60.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 0), 70.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 0, 20), 0.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 0, 40), 25.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 1), 50.0),
+        )
+        assertEquals(155.0, ActivityEditEngine.stepDelta(threeDays, berlin)!!, 0.0)
+
+        // Unassignable decrease inside one local day stays unavailable.
+        val sameDayDrop = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 0), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 1), 140.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 12, 2), 10.0),
+        )
+        assertNull(ActivityEditEngine.stepDelta(sameDayDrop, berlin))
+        // A non-decreasing boundary does not prove a reset.
+        val noResetEvidence = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 59), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0), 110.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 20), 130.0),
+        )
+        assertNull(ActivityEditEngine.stepDelta(noResetEvidence, berlin))
+
+        // Uncovered midnight (last sample > 60 s before) and a single-sample day are refused.
+        val uncoveredMidnight = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 58), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 58, 50), 140.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 30), 10.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 50), 30.0),
+        )
+        assertNull(ActivityEditEngine.stepDelta(uncoveredMidnight, berlin))
+        val singleSampleDay = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 59), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0), 120.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0, 20), 10.0),
+        )
+        assertNull(ActivityEditEngine.stepDelta(singleSampleDay, berlin))
+        val missingDay = listOf(
+            ActivityEditSample(ms(berlin, 2026, 1, 10, 23, 59), 100.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 11, 0, 0), 120.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 0, 20), 10.0),
+            ActivityEditSample(ms(berlin, 2026, 1, 12, 0, 0, 40), 30.0),
+        )
+        assertNull(ActivityEditEngine.stepDelta(missingDay, berlin))
+
+        // Zone semantics matter: the same instants prove a reset in UTC but are an unassignable drop in Berlin.
+        val utc = ZoneId.of("UTC")
+        val aroundUtcMidnight = listOf(
+            ActivityEditSample(ms(utc, 2026, 1, 10, 23, 59, 30), 100.0),
+            ActivityEditSample(ms(utc, 2026, 1, 11, 0, 0), 130.0),
+            ActivityEditSample(ms(utc, 2026, 1, 11, 0, 0, 20), 10.0),
+            ActivityEditSample(ms(utc, 2026, 1, 11, 0, 0, 40), 30.0),
+        )
+        assertEquals(50.0, ActivityEditEngine.stepDelta(aroundUtcMidnight, utc)!!, 0.0)
+        assertNull(ActivityEditEngine.stepDelta(aroundUtcMidnight, berlin))
+
+        // DST midnight boundary: America/Santiago starts 2026-09-07 at 03:00Z (the day before has 23 h).
+        val santiago = ZoneId.of("America/Santiago")
+        val dstBoundary = listOf(
+            ActivityEditSample(ms(santiago, 2026, 9, 6, 23, 59, 20), 100.0),
+            ActivityEditSample(ms(santiago, 2026, 9, 6, 23, 59, 40), 130.0),
+            ActivityEditSample(ms(santiago, 2026, 9, 7, 0, 0), 140.0),
+            ActivityEditSample(ms(santiago, 2026, 9, 7, 0, 0, 20), 10.0),
+            ActivityEditSample(ms(santiago, 2026, 9, 7, 0, 0, 40), 30.0),
+        )
+        assertEquals(60.0, ActivityEditEngine.stepDelta(dstBoundary, santiago)!!, 0.0)
+
+        // preview() exposes the zoned result; the unchanged review fixture drops inside one day -> null.
+        val dataset = ActivityEditDataset(
+            "steps", aroundUtcMidnight.first().timeMs, aroundUtcMidnight.last().timeMs,
+            emptyList(), mapOf("steps" to aroundUtcMidnight),
+        )
+        assertEquals(50.0, ActivityEditEngine.preview(dataset, dataset.originalStartMs, dataset.originalEndMs, utc).summary.steps!!, 0.0)
+        assertNull(ActivityEditEngine.preview(dataset, dataset.originalStartMs, dataset.originalEndMs, berlin).summary.steps)
+    }
+
 }

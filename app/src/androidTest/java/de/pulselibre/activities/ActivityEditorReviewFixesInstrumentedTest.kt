@@ -3,6 +3,7 @@ package de.pulselibre.activities
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.view.View
@@ -11,6 +12,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import de.pulselibre.AppLanguageSettings
 import de.pulselibre.CirqaDatabase
 import de.pulselibre.R
 import de.pulselibre.positiontracking.PositionPoint
@@ -26,6 +28,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 
 /** Focused #1419 review-fix regressions: range reads, read-only editor load/delete and live map/export notice. */
@@ -317,4 +320,81 @@ class ActivityEditorReviewFixesInstrumentedTest {
             ctx.cleanup()
         }
     }
+    @Test
+    fun wrappedControlsStayInsideSmallWidthLargeFontInAllLocales() {
+        val root = Files.createTempDirectory(base.cacheDir.toPath(), "fixes-1419-locales-").toFile()
+        val prefs = base.getSharedPreferences("app_appearance", Context.MODE_PRIVATE)
+        val oldLanguagePresent = prefs.contains("language")
+        val oldLanguage = prefs.getString("language", null)
+        try {
+            for (tag in listOf("de", "en", "es", "fr")) {
+                prefs.edit().putString("language", tag).commit()
+                val localized = AppLanguageSettings.wrap(base)
+                val config = Configuration(localized.resources.configuration).apply {
+                    setLocale(Locale.forLanguageTag(tag))
+                    fontScale = 2.0f
+                }
+                val resourceContext = localized.createConfigurationContext(config)
+                val ctx = IsolatedContext(resourceContext, File(root, tag).apply { mkdirs() },
+                    "fixes1419-locale-$tag-${UUID.randomUUID()}-")
+                try {
+                    val start = todayStart(13)
+                    seedActivity(ctx, "band-$tag", start, 600.0, ("8" + tag).padEnd(64, 'a').take(64),
+                        trackPoints = gpsPoints(start),
+                        raw = mapOf(
+                            "heart_rate" to (0..10).map { (start + it * 60_000L) to 130.0 },
+                            "speed" to (0..10).map { (start + it * 60_000L) to 2.0 },
+                            "steps" to (0..10).map { (start + it * 60_000L) to it * 5.0 },
+                        ))
+                    val key = entryKey(ctx, start)
+                    val editor = openEditor(ctx, key)
+                    val instrumentation = InstrumentationRegistry.getInstrumentation()
+                    val widthPx = (320 * resourceContext.resources.displayMetrics.density).toInt()
+                    instrumentation.runOnMainSync {
+                        editor.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                        editor.layout(0, 0, widthPx, editor.measuredHeight)
+                    }
+                    try {
+                        val minTouch = (48 * editor.resources.displayMetrics.density).toInt()
+                        val tags = listOf(
+                            "editor_zoom_in", "editor_zoom_out", "editor_pan_left", "editor_pan_right", "editor_fit",
+                            "editor_metric_heart_rate", "editor_metric_speed", "editor_metric_steps",
+                            "editor_start_plus", "editor_end_minus", "editor_save", "editor_cancel",
+                        )
+                        for (buttonTag in tags) {
+                            val button = editor.findViewWithTag<Button>(buttonTag)
+                            assertNotNull("$tag missing $buttonTag", button)
+                            val b = button!!
+                            assertFalse("$tag/$buttonTag blank label", b.text.isNullOrBlank())
+                            assertTrue("$tag/$buttonTag not laid out width=${b.width} height=${b.height}", b.width > 0 && b.height > 0)
+                            assertTrue("$tag/$buttonTag touch height ${b.height}px < $minTouch",
+                                b.height + 1 >= minTouch)
+                            assertTrue("$tag/$buttonTag clipped horizontally: [${b.left},${b.right}] root=$widthPx",
+                                b.left >= 0 && b.right <= widthPx + 1)
+                            if (buttonTag.contains("zoom_") || buttonTag.contains("pan_") || buttonTag == "editor_fit" ||
+                                buttonTag.startsWith("editor_metric_")) {
+                                assertTrue("$tag/$buttonTag must wrap in FlowRowLayout instead of clipping in a scroll row",
+                                    b.parent is FlowRowLayout)
+                            }
+                        }
+                        val metric = editor.findViewWithTag<Button>("editor_metric_steps")!!
+                        val before = metric.isSelected
+                        instrumentation.runOnMainSync { metric.performClick() }
+                        assertEquals("$tag metric toggle must remain reachable", !before, metric.isSelected)
+                    } finally {
+                        instrumentation.runOnMainSync { editor.release() }
+                    }
+                } finally {
+                    ctx.cleanup()
+                }
+            }
+        } finally {
+            prefs.edit().apply {
+                if (oldLanguagePresent) putString("language", oldLanguage) else remove("language")
+            }.commit()
+            root.deleteRecursively()
+        }
+    }
+
 }

@@ -1,8 +1,10 @@
 package de.pulselibre.activities
 
+import de.pulselibre.datenaggregation.DailyCounterAggregation
 import de.pulselibre.positiontracking.PositionPoint
 import de.pulselibre.positiontracking.PositionSession
 import de.pulselibre.positiontracking.PositionTrackSummary
+import java.time.ZoneId
 
 /** Raw points and derived series a dashboard/editor may use for one activity (#1419). */
 data class ActivityEditSample(val timeMs: Long, val value: Double)
@@ -73,7 +75,12 @@ object ActivityEditEngine {
         "heart_rate", "speed", "altitude", "cadence", "distance", "respiration", "spo2", "steps", "power", "rr_ms",
     )
 
-    fun preview(dataset: ActivityEditDataset, startMs: Long, endMs: Long): ActivityEditPreview {
+    fun preview(
+        dataset: ActivityEditDataset,
+        startMs: Long,
+        endMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ActivityEditPreview {
         require(endMs > startMs) { "Das Ende muss nach dem Start liegen" }
         val points = dataset.points.filter { it.timeMs in startMs..endMs }.sortedBy { it.timeMs }
         val duration = (endMs - startMs) / 1000.0
@@ -121,7 +128,7 @@ object ActivityEditEngine {
                 ?.takeIf { it >= -0.001 && it <= duration + 0.001 }?.coerceAtLeast(0.0)
         } else null
 
-        val steps = stepDelta(stepValues)
+        val steps = stepDelta(stepValues, zone)
 
         val rawAltStats = altitudeStats(altitudeValues)
         val ascent = elevation?.ascentM?.toDouble() ?: rawAltStats.ascent
@@ -274,10 +281,48 @@ object ActivityEditEngine {
         )
     }
 
-    private fun stepDelta(samples: List<ActivityEditSample>): Double? {
+    /**
+     * Differentiates a cumulative step counter conservatively (#1419 B9).
+     *
+     * Within one local day a monotone non-decreasing counter yields last - first. Across local days a reset is only
+     * accepted when each day is monotone, consecutive days are observed, both sides of the local midnight are covered
+     * within [GAP_MS] and the new day starts strictly below the previous day's last value (a demonstrated reset).
+     * Any decrease inside a day, an unproven day boundary, a missing day or an uncovered midnight makes the result
+     * unavailable (null); no reset, gap or missing steps are ever invented. Exactly 00:00:00.000 belongs to the
+     * previous local day, matching [DailyCounterAggregation].
+     */
+    internal fun stepDelta(samples: List<ActivityEditSample>, zone: ZoneId = ZoneId.systemDefault()): Double? {
         if (samples.size < 2) return null
-        for (i in 1 until samples.size) if (samples[i].value < samples[i - 1].value) return null
-        return samples.last().value - samples.first().value
+        val ordered = samples.sortedBy { it.timeMs }
+        val days = ordered.groupBy { DailyCounterAggregation.dayOf(it.timeMs, zone) }
+        val keys = days.keys.sorted()
+        if (keys.size == 1) {
+            val values = days.getValue(keys.single())
+            for (i in 1 until values.size) if (values[i].value < values[i - 1].value) return null
+            return values.last().value - values.first().value
+        }
+        var total = 0.0
+        for (key in keys) {
+            val values = days.getValue(key)
+            // A single observation on a day is not enough to differentiate that day's partial counter.
+            if (values.size < 2) return null
+            for (i in 1 until values.size) if (values[i].value < values[i - 1].value) return null
+            total += values.last().value - values.first().value
+        }
+        for (i in 1 until keys.size) {
+            val prevKey = keys[i - 1]
+            val nextKey = keys[i]
+            if (nextKey != prevKey.plusDays(1)) return null
+            val midnightMs = nextKey.atStartOfDay(zone).toInstant().toEpochMilli()
+            val lastPrev = days.getValue(prevKey).last()
+            val firstNext = days.getValue(nextKey).first()
+            // The previous day's closing sample is at or before midnight; the new day starts after it.
+            if (lastPrev.timeMs > midnightMs || midnightMs - lastPrev.timeMs > GAP_MS) return null
+            if (firstNext.timeMs < midnightMs || firstNext.timeMs - midnightMs > GAP_MS) return null
+            // Strict decrease across the boundary demonstrates a real counter reset; otherwise stay unavailable.
+            if (firstNext.value >= lastPrev.value) return null
+        }
+        return total
     }
 
     private data class AltStats(val ascent: Double?, val descent: Double?, val min: Double?, val max: Double?)

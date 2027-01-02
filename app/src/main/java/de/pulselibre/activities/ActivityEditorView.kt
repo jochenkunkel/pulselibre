@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -67,7 +66,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
     private val errorView: TextView
     private val timeline: ActivityEditorTimelineView
     private val readoutView: TextView
-    private val metricButtonsRow = LinearLayout(context)
+    private val metricButtonsRow = FlowRowLayout(context)
     private val metricsEmptyView: TextView
     private val routeHolder = LinearLayout(context)
     private val mapButton: Button
@@ -211,11 +210,7 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
             visibility = GONE
         }
         content.addView(metricsEmptyView, LinearLayout.LayoutParams(-1, -2))
-        metricButtonsRow.orientation = HORIZONTAL
-        content.addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(metricButtonsRow)
-        }, LinearLayout.LayoutParams(-1, -2))
+        content.addView(metricButtonsRow, LinearLayout.LayoutParams(-1, -2))
 
         content.addView(sectionHeading(context.getString(R.string.act_edit_track_heading)))
         routeHolder.orientation = VERTICAL
@@ -323,23 +318,26 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
             addView(button(plusLabel, plusTag, 1000L), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         }
 
-    private fun zoomRow() = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            fun small(label: String, tag: String, onClick: () -> Unit) = Button(context).apply {
-                this.tag = tag
-                text = label
-                minHeight = dp(48)
-                isAllCaps = false
-                setOnClickListener { onClick() }
-            }
-            addView(small(context.getString(R.string.act_edit_zoom_in), "editor_zoom_in") { timeline.zoomBy(1.5) })
-            addView(small(context.getString(R.string.act_edit_zoom_out), "editor_zoom_out") { timeline.zoomBy(1 / 1.5) })
-            addView(small(context.getString(R.string.act_edit_pan_left), "editor_pan_left") { timeline.panBy(-(timeline.visibleSpanMs() / 4)) })
-            addView(small(context.getString(R.string.act_edit_pan_right), "editor_pan_right") { timeline.panBy(timeline.visibleSpanMs() / 4) })
-            addView(small(context.getString(R.string.act_edit_fit), "editor_fit") { timeline.fitViewToOriginal() })
-        })
+    private fun zoomRow() = FlowRowLayout(context).apply {
+        tag = "editor_zoom_row"
+        fun small(label: String, tag: String, onClick: () -> Unit) = Button(context).apply {
+            this.tag = tag
+            text = label
+            minHeight = dp(48)
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }
+        fun add(button: Button) {
+            addView(button, LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = dp(6)
+                bottomMargin = dp(6)
+            })
+        }
+        add(small(context.getString(R.string.act_edit_zoom_in), "editor_zoom_in") { timeline.zoomBy(1.5) })
+        add(small(context.getString(R.string.act_edit_zoom_out), "editor_zoom_out") { timeline.zoomBy(1 / 1.5) })
+        add(small(context.getString(R.string.act_edit_pan_left), "editor_pan_left") { timeline.panBy(-(timeline.visibleSpanMs() / 4)) })
+        add(small(context.getString(R.string.act_edit_pan_right), "editor_pan_right") { timeline.panBy(timeline.visibleSpanMs() / 4) })
+        add(small(context.getString(R.string.act_edit_fit), "editor_fit") { timeline.fitViewToOriginal() })
     }
 
     internal fun load(key: String) {
@@ -443,7 +441,10 @@ class ActivityEditorView(context: Context) : LinearLayout(context) {
                         }
                     }
                 }
-                metricButtonsRow.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                metricButtonsRow.addView(button, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = dp(6)
+                    bottomMargin = dp(6)
+                })
             }
             bindMetricButtons(available)
         }

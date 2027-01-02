@@ -1,6 +1,9 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.activities.ActivityEditInvalidEntry
+import de.pulselibre.activities.ActivityEditInvalidReason
+import de.pulselibre.activities.ActivityEditStore
 import de.pulselibre.activities.ActivityKeys
 import org.json.JSONObject
 
@@ -244,6 +247,21 @@ internal object AppSettingsBackup {
         }
         return values
     }
+
+    /**
+     * Deterministically classifies activity corrections contained in validated settings values without modifying or
+     * rejecting them. Malformed JSON stays representable for backup/restore compatibility and is surfaced here (and
+     * in the UI) instead of being treated as a usable correction.
+     */
+    fun activityEditProblems(values: List<Value>): List<ActivityEditInvalidEntry> =
+        values.filter { it.store == ActivityKeys.STORE_ACTIVITY_EDITS }.mapNotNull { value ->
+            val raw = value.value
+            if (raw !is String) {
+                ActivityEditInvalidEntry(value.key, ActivityEditInvalidReason.WRONG_TYPE, raw.javaClass.simpleName)
+            } else {
+                ActivityEditStore.inspectRaw(value.key, raw)
+            }
+        }.sortedBy { it.key }
 
     /**
      * Replaces the selected stores with the backup's values (stores missing in the backup are emptied, i.e. defaults).

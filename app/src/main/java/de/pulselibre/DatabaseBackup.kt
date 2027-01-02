@@ -155,7 +155,9 @@ class PreparedDatabaseRestore internal constructor(
     val appSettings: Long = 0,
     val sportModelBytes: Long = 0,
     val avatarBytes: Long = 0,
-    val genericProvenance: Long = 0
+    val genericProvenance: Long = 0,
+    /** Corrupt activity edit records contained in a settings-capable backup; surfaced, never silently dropped. */
+    val invalidActivityEdits: List<de.pulselibre.activities.ActivityEditInvalidEntry> = emptyList()
 ) : Closeable {
     /** True for v12+ backups: their restore replaces the personal settings (even an empty set means "defaults"). */
     val containsSettings: Boolean get() = version >= 12
@@ -319,8 +321,11 @@ object DatabaseBackup {
                 recordCounts[name] = count
             }
             progress.update(BackupProgress.Phase.REFERENCES, 0, 1)
+            var invalidActivityEdits = emptyList<de.pulselibre.activities.ActivityEditInvalidEntry>()
             if (version >= 12) {
-                File(directory, AppSettingsBackup.ENTRY).useLines { AppSettingsBackup.validateAll(it) }
+                val settingsLines = File(directory, AppSettingsBackup.ENTRY).useLines { it.toList() }
+                val settingsValues = AppSettingsBackup.validateAll(settingsLines.asSequence())
+                invalidActivityEdits = AppSettingsBackup.activityEditProblems(settingsValues)
             }
             if (version >= 19) {
                 File(directory, SportModelBackup.ENTRY).useLines { SportModelBackup.validateAll(it) }
@@ -393,6 +398,7 @@ object DatabaseBackup {
                 sportModelBytes = if (version >= 19) File(directory, SportModelBackup.ENTRY).useLines { SportModelBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L,
                 avatarBytes = if (version >= 20) File(directory, AvatarBackup.ENTRY).useLines { AvatarBackup.validateAll(it).bytes?.size?.toLong() ?: 0L } else 0L,
                 genericProvenance = recordCounts[GENERIC_PROVENANCE_ENTRY] ?: 0,
+                invalidActivityEdits = invalidActivityEdits,
             )
         } catch (error: Exception) {
             directory.deleteRecursively()
