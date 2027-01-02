@@ -101,6 +101,13 @@ on:
           - de.pulselibre.gamification.ShareFileProviderIsolationReviewInstrumentedTest
           - de.pulselibre.gamification.StreakControlReviewInstrumentedTest
           - de.pulselibre.gamification.ReviewFollowup1462InstrumentedTest
+          - de.pulselibre.activities.ActivityEditorInstrumentedTest
+          - de.pulselibre.activities.ActivityEditorScreenshotInstrumentedTest
+          - de.pulselibre.activities.ActivityEditorIndependentReviewInstrumentedTest
+          - de.pulselibre.activities.ActivityEditorReviewFixesInstrumentedTest
+          - de.pulselibre.activities.ActivityTrackExportInstrumentedTest
+          - de.pulselibre.activities.ActivityEditBackupRobustnessInstrumentedTest
+          - de.pulselibre.activities.MapTrackViewRenderInstrumentedTest
           - de.pulselibre.WearableCanonicalIntegrationInstrumentedTest
           - de.pulselibre.WearableProductiveEndToEndInstrumentedTest
           - de.pulselibre.Wave16aDiagnosticsInstrumentedTest
@@ -393,6 +400,7 @@ jobs:
             app/build/outputs/androidTest-results/
             app/build/reports/gamification-screenshots/
             app/build/reports/dashboard-review-screenshots/
+            app/build/reports/activity-editor-screenshots/
           if-no-files-found: warn
           retention-days: 7
       - name: Upload combined JVM/emulator coverage (#6)

@@ -1,5 +1,10 @@
 package de.pulselibre
 
+import de.pulselibre.activities.ActivityEditInvalidEntry
+import de.pulselibre.activities.ActivityEditStore
+import de.pulselibre.activities.ActivityKeys
+import de.pulselibre.activities.ActivityTrackExport
+import de.pulselibre.activities.describeInvalidEdits
 import de.pulselibre.ui.main.MainNavigationView
 import android.app.DatePickerDialog
 import android.content.Context
@@ -98,9 +103,12 @@ class ExportActivity : AppCompatActivity() {
                     val output = contentResolver.openOutputStream(uri)
                         ?: error("Backup-Ziel kann nicht geöffnet werden")
                     val report = output.use { DatabaseBackup.write(this, it, progressSink()) }
+                    val invalidEdits = ActivityEditStore.invalidEntries(this)
                     runOnUiThread {
                         hideProgress()
-                        databaseFeedback.text = getString(R.string.ex_backup_done, report.events, report.legacyReadings, report.fitSources, report.fitProvenance, report.canonicalReadings, report.canonicalFitSources, report.canonicalFitProvenance, report.canonicalDeviceMetadata, report.rawDeviceMetadata, report.sportModelBytes, report.avatarBytes)
+                        databaseFeedback.text = getString(R.string.ex_backup_done, report.events, report.legacyReadings, report.fitSources, report.fitProvenance, report.canonicalReadings, report.canonicalFitSources, report.canonicalFitProvenance, report.canonicalDeviceMetadata, report.rawDeviceMetadata, report.sportModelBytes, report.avatarBytes) +
+                            if (invalidEdits.isNotEmpty()) "\n" + getString(R.string.ex_backup_edits_invalid_warning,
+                                invalidEdits.size, invalidEdits.describeInvalidEdits()) else ""
                     }
                 } catch (e: Exception) {
                     // The picker already created the target file: never leave a 0-byte "backup" behind.
@@ -118,10 +126,15 @@ class ExportActivity : AppCompatActivity() {
                         ?: if (e is android.database.sqlite.SQLiteDatabaseLockedException ||
                             e is android.database.sqlite.SQLiteTableLockedException) BackupBusyDiagnostics.now() else ""
                     val detailedReason = if (diagnostic.isEmpty()) reason else "$reason ($diagnostic)"
+                    val blockedEdits = if (e is AppSettingsBackup.ExportException &&
+                        e.store == ActivityKeys.STORE_ACTIVITY_EDITS) ActivityEditStore.invalidEntries(this) else emptyList()
                     runOnUiThread {
                         hideProgress()
                         databaseFeedback.text = getString(if (removed) R.string.ex_backup_failed_removed else R.string.ex_backup_failed) +
                             "\n" + getString(R.string.ex_backup_reason, detailedReason)
+                        if (blockedEdits.isNotEmpty() && !isFinishing && !isDestroyed) {
+                            promptRepairInvalidEdits(blockedEdits)
+                        }
                     }
                 } catch (e: OutOfMemoryError) {
                     try {
@@ -149,6 +162,24 @@ class ExportActivity : AppCompatActivity() {
             DailyBackupPreferences.recordError(this, "permission")
             renderDailyBackup()
         }
+    }
+
+    private fun promptRepairInvalidEdits(entries: List<ActivityEditInvalidEntry>) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ex_backup_edits_repair_title)
+            .setMessage(getString(R.string.ex_backup_edits_repair_msg, entries.size, entries.describeInvalidEdits()))
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.ex_backup_edits_repair_confirm) { _, _ ->
+                executor.execute {
+                    val report = ActivityEditStore.quarantineInvalid(this)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        databaseFeedback.text = if (report.failed) getString(R.string.ex_backup_edits_repair_failed)
+                        else getString(R.string.ex_backup_edits_repair_done, report.quarantined.size, report.quarantined.describeInvalidEdits())
+                    }
+                }
+            }
+            .show()
     }
 
     private val restoreDatabaseBackup = registerForActivityResult(
@@ -264,8 +295,11 @@ class ExportActivity : AppCompatActivity() {
         }
     }
 
-    // Stored position tracks are exported only on explicit user request (#788/#812).
+    // Stored position tracks are exported only on explicit user request (#788/#812, edited selection #1419/B3).
     private var selectedTrackId: Long? = null
+    private var selectedTrackEdited = false
+    private var selectedTrackActivityKey: String? = null
+    private var selectedTrackOriginalLabeled = false
     private var trackPickerDialog: AlertDialog? = null
     private var trackPickerLoading = false
     private var trackPickerGeneration = 0
@@ -275,11 +309,14 @@ class ExportActivity : AppCompatActivity() {
         ActivityResultContracts.CreateDocument("application/geo+json")
     ) { uri -> uri?.let { writePositionTrack(it) } }
 
-    private fun loadPositionTrackCatalog(): List<Pair<de.pulselibre.positiontracking.PositionSession, Int>> {
-        trackCatalogLoaderForTest?.let { return it(this) }
-        return de.pulselibre.activities.ActivityRepository.positionTracks(this)
-            .filter { it.endMs != null }
-            .map { it to de.pulselibre.activities.ActivityRepository.points(this, it.id).size }
+    private fun loadPositionTrackCatalog(): List<ActivityTrackExport.Item> {
+        trackCatalogLoaderForTest?.let { loader ->
+            return loader(this).map { (session, count) ->
+                ActivityTrackExport.Item(session, emptyList(), edited = false, activityKey = null,
+                    showOriginalLabel = false, displayCount = count)
+            }
+        }
+        return ActivityTrackExport.catalog(this)
     }
 
     private fun showTrackPickerMessage(text: String) {
@@ -320,19 +357,23 @@ class ExportActivity : AppCompatActivity() {
                 }
                 clearTrackPickerMessage()
                 val zone = ZoneId.systemDefault()
-                val day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone)
-                val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-                val labels = tracks.map { (session, count) ->
-                    getString(R.string.pos_track_item, day.format(Instant.ofEpochMilli(session.startMs)),
-                        time.format(Instant.ofEpochMilli(session.endMs ?: session.startMs)), count)
-                }.toTypedArray()
+                val labels = tracks.map { ActivityTrackExport.label(this, it, zone) }.toTypedArray()
                 val dialog = AlertDialog.Builder(this).setTitle(R.string.pos_export)
                     .setItems(labels) { _, which ->
-                        val session = tracks[which].first
+                        val item = tracks[which]
+                        val session = item.session
                         selectedTrackId = session.id
+                        selectedTrackEdited = item.edited
+                        selectedTrackActivityKey = item.activityKey
+                        selectedTrackOriginalLabeled = item.showOriginalLabel
                         val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
                             .withZone(zone).format(Instant.ofEpochMilli(session.startMs))
-                        if (!isFinishing && !isDestroyed) createPositionTrack.launch("pulselibre_spur_${stamp}.geojson")
+                        val suffix = when {
+                            item.edited -> "_bearbeitet"
+                            item.showOriginalLabel -> "_original"
+                            else -> ""
+                        }
+                        if (!isFinishing && !isDestroyed) createPositionTrack.launch("pulselibre_spur_${stamp}${suffix}.geojson")
                     }
                     .setNegativeButton(R.string.action_cancel, null)
                     .create()
@@ -345,21 +386,38 @@ class ExportActivity : AppCompatActivity() {
 
     private fun writePositionTrack(uri: android.net.Uri) {
         val id = selectedTrackId ?: return
+        val selection = ActivityTrackExport.Selection(
+            trackId = id,
+            edited = selectedTrackEdited,
+            activityKey = selectedTrackActivityKey,
+            originalLabeled = selectedTrackOriginalLabeled,
+        )
         executor.execute {
-            val ok = try {
-                val session = de.pulselibre.activities.ActivityRepository.positionTracks(this).first { it.id == id }
-                val points = de.pulselibre.activities.ActivityRepository.points(this, id)
-                val health = de.pulselibre.positiontracking.PositionTrackHealthReader(this).read(session)
-                val json = de.pulselibre.positiontracking.PositionGeoJson.export(session, points, health)
-                contentResolver.openOutputStream(uri, "wt")?.use {
-                    it.write(json.toByteArray(Charsets.UTF_8))
-                } != null
-            } catch (_: Exception) { false }
+            val resolved = try {
+                val target = ActivityTrackExport.resolve(this, selection)
+                if (target == null) null else {
+                    val health = de.pulselibre.positiontracking.PositionTrackHealthReader(this).read(target.session)
+                    val json = de.pulselibre.positiontracking.PositionGeoJson.export(
+                        target.session, target.points, health,
+                        edited = target.edited,
+                        originalStartMs = target.originalStartMs,
+                        originalEndMs = target.originalEndMs,
+                    )
+                    val written = contentResolver.openOutputStream(uri, "wt")?.use {
+                        it.write(json.toByteArray(Charsets.UTF_8))
+                    } != null
+                    if (written) target else null
+                }
+            } catch (_: Exception) { null }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    android.widget.Toast.makeText(this,
-                        if (ok) R.string.pos_export_done else R.string.pos_export_failed,
-                        android.widget.Toast.LENGTH_LONG).show()
+                    val message = when {
+                        resolved == null -> R.string.pos_export_failed
+                        resolved.originalLabeled -> R.string.pos_export_original_done
+                        resolved.edited -> R.string.pos_export_edited_done
+                        else -> R.string.pos_export_done
+                    }
+                    android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -534,6 +592,9 @@ class ExportActivity : AppCompatActivity() {
         }
         trackPickerStatus = trackPickerStatusView
         trackPanel.addView(trackPickerStatusView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        trackPanel.addView(label(getString(R.string.pos_export_edited_note), 12f, muted).apply {
+            tag = "track_picker_note"
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         val dataPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -787,7 +848,10 @@ class ExportActivity : AppCompatActivity() {
                             plan.avatarBytes == 0L -> getString(R.string.ex_restore_avatar_clear)
                             else -> getString(R.string.ex_restore_avatar_replace, plan.avatarBytes)
                         }
-                    else getString(R.string.ex_restore_settings_kept)) + "\n\n" + getString(R.string.ex_restore_originals_note)
+                    else getString(R.string.ex_restore_settings_kept)) +
+                    (if (plan.invalidActivityEdits.isNotEmpty()) "\n\n" + getString(R.string.ex_restore_confirm_invalid_edits,
+                        plan.invalidActivityEdits.size, plan.invalidActivityEdits.describeInvalidEdits()) else "") +
+                    "\n\n" + getString(R.string.ex_restore_originals_note)
             )
             .setNegativeButton(getString(R.string.action_cancel)) { _, _ ->
                 plan.close()
@@ -865,11 +929,14 @@ class ExportActivity : AppCompatActivity() {
                     }
                 }
                 val settingsRestored = (plan.containsSettings || plan.containsAvatar) && includeSettings
+                val restoredInvalidEdits = if (settingsRestored) plan.invalidActivityEdits else emptyList()
                 DatabaseBackup.restore(this, plan, progressSink(), includeData, includeSettings)
                 if (settingsRestored) DailyBackupScheduler.refresh(this, replacePending = true)
                 runOnUiThread {
                     hideProgress()
-                    databaseFeedback.text = getString(if (includeData) R.string.ex_restore_done else R.string.ex_restore_settings_done)
+                    databaseFeedback.text = getString(if (includeData) R.string.ex_restore_done else R.string.ex_restore_settings_done) +
+                        if (restoredInvalidEdits.isNotEmpty()) "\n" + getString(R.string.ex_restore_invalid_edits_warning,
+                            restoredInvalidEdits.size, restoredInvalidEdits.describeInvalidEdits()) else ""
                     if (settingsRestored && !isFinishing && !isDestroyed) {
                         // Theme and language of the restored settings take effect now (activity is recreated).
                         AppAppearance.apply(AppAppearance.preference(this))
@@ -1047,7 +1114,12 @@ class ExportActivity : AppCompatActivity() {
             outState.putLong("export_pending_start", it.startInclusiveEpochMillis)
             outState.putLong("export_pending_end", it.endExclusiveEpochMillis)
         }
-        selectedTrackId?.let { outState.putLong("export_selected_track_id", it) }
+        selectedTrackId?.let {
+            outState.putLong("export_selected_track_id", it)
+            outState.putBoolean("export_selected_track_edited", selectedTrackEdited)
+            outState.putString("export_selected_track_activity_key", selectedTrackActivityKey)
+            outState.putBoolean("export_selected_track_original_labeled", selectedTrackOriginalLabeled)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -1080,6 +1152,14 @@ class ExportActivity : AppCompatActivity() {
         if (state.containsKey("export_selected_track_id")) {
             val id = state.getLong("export_selected_track_id")
             selectedTrackId = id.takeIf { it > 0L }
+            selectedTrackEdited = selectedTrackId != null && state.getBoolean("export_selected_track_edited", false)
+            selectedTrackActivityKey = if (selectedTrackEdited) state.getString("export_selected_track_activity_key") else null
+            selectedTrackOriginalLabeled = selectedTrackId != null &&
+                state.getBoolean("export_selected_track_original_labeled", false)
+        } else {
+            selectedTrackEdited = false
+            selectedTrackActivityKey = null
+            selectedTrackOriginalLabeled = false
         }
     }
 

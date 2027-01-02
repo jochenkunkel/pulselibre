@@ -1,6 +1,9 @@
 package de.pulselibre
 
 import android.content.Context
+import de.pulselibre.activities.ActivityEditInvalidEntry
+import de.pulselibre.activities.ActivityEditInvalidReason
+import de.pulselibre.activities.ActivityEditStore
 import de.pulselibre.activities.ActivityKeys
 import org.json.JSONObject
 
@@ -13,7 +16,7 @@ import org.json.JSONObject
 internal object AppSettingsBackup {
     const val ENTRY = "app_settings.jsonl"
     val LEGACY_STORES = listOf("local_personal_profile", "app_appearance", "activity_detection", "recording_settings", "dashboard_display",
-        "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2")
+        "activity_types", "activity_hidden", "activity_saved", "history_charts", "activity_places_v2", "activity_edits")
     val NEW_STORES = listOf("activity_groups", "analysis_groups", "device_groups", "activity_multi_profile", "position_tracking", "sport_recognition", "daily_backup", "gamification", "step_goals")
     val STORES = LEGACY_STORES + NEW_STORES
     /** Persistent stores explicitly classified as runtime, diagnostics, test-lab, cache, or device/session state. */
@@ -24,7 +27,7 @@ internal object AppSettingsBackup {
         "cirqa_recorder_state", "cirqa_sync_attempt", "cirqa_targeted_pull_manifest_v1", "cirqa_test_laboratory",
         "communication_trace", "dashboard_diagnostics", "historical_sync_energy_policy", "live_first_history_scheduler",
         "storage_maintenance", "measurement_device_selection", "generic_provenance_migration_diagnostics",
-        "wearable_canonical_diagnostics"
+        "wearable_canonical_diagnostics", "activity_edits_quarantine"
     )
     private val PROFILE_KEYS = setOf(
         // Current and legacy profile fields.
@@ -246,6 +249,21 @@ internal object AppSettingsBackup {
     }
 
     /**
+     * Deterministically classifies activity corrections contained in validated settings values without modifying or
+     * rejecting them. Malformed JSON stays representable for backup/restore compatibility and is surfaced here (and
+     * in the UI) instead of being treated as a usable correction.
+     */
+    fun activityEditProblems(values: List<Value>): List<ActivityEditInvalidEntry> =
+        values.filter { it.store == ActivityKeys.STORE_ACTIVITY_EDITS }.mapNotNull { value ->
+            val raw = value.value
+            if (raw !is String) {
+                ActivityEditInvalidEntry(value.key, ActivityEditInvalidReason.WRONG_TYPE, raw.javaClass.simpleName)
+            } else {
+                ActivityEditStore.inspectRaw(value.key, raw)
+            }
+        }.sortedBy { it.key }
+
+    /**
      * Replaces the selected stores with the backup's values (stores missing in the backup are emptied, i.e. defaults).
      * The caller applies theme and language on the main thread afterwards (AppAppearance.apply, activity recreate).
      */
@@ -317,7 +335,7 @@ internal object AppSettingsBackup {
 
     private val ACTIVITY_KEY_STORES: Set<String> = setOf(
         ActivityKeys.STORE_ACTIVITY_TYPES, ActivityKeys.STORE_ACTIVITY_HIDDEN, ActivityKeys.STORE_ACTIVITY_SAVED,
-        ActivityKeys.STORE_ACTIVITY_PLACES, ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE
+        ActivityKeys.STORE_ACTIVITY_PLACES, ActivityKeys.STORE_ACTIVITY_MULTI_PROFILE, ActivityKeys.STORE_ACTIVITY_EDITS
     )
 
     private fun expectedType(store: String, key: String): String? {
@@ -325,7 +343,7 @@ internal object AppSettingsBackup {
         EXACT_TYPES[store]?.get(key)?.let { return it }
         if (store == "local_personal_profile") return if (key.endsWith("_enabled")) "boolean" else "int"
         return when (store) {
-            "activity_types", "activity_saved", "activity_places_v2" -> "string"
+            "activity_types", "activity_saved", "activity_places_v2", "activity_edits" -> "string"
             "activity_hidden", "activity_groups", "analysis_groups", "device_groups" -> "boolean"
             "history_charts" -> if (key == "history_layout_v1") "string" else "boolean"
             "activity_multi_profile" -> "string_set"

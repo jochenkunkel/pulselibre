@@ -38,7 +38,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     /** #809: both profiles are computed here, on the loading thread; null = quality too low, section hidden. */
     private data class Loaded(val entry: ActivityEntry, val points: List<PositionPoint>, val suggestion: ActivityType?,
         val pace: ActivityProfiles.Pace? = null, val elevation: ActivityProfiles.Elevation? = null,
-        val heart: List<ActivityMultiProfile.Point> = emptyList(), val oxygen: List<ActivityMultiProfile.Point> = emptyList())
+        val heart: List<ActivityMultiProfile.Point> = emptyList(), val oxygen: List<ActivityMultiProfile.Point> = emptyList(),
+        val edit: ActivityEditWindow? = null)
 
     init {
         // Upgrade pre-v2 raw activity keys to the compact canonical contract before fold state is read.
@@ -51,8 +52,10 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         addView(list)
     }
 
-    /** #803/12: results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
+    /** Results of an older refresh, or one finished after the tab was left, are dropped (no late map). */
     private var generation = 0
+    /** Test seam for isolated rendering without an attached Activity window; production stays false. */
+    @Volatile internal var renderDetachedForTest = false
 
     /** Activities whose deletion is still running; deletion can wait minutes on a busy database (S10, 05.12.). */
     private val deleting = mutableSetOf<String>()
@@ -68,7 +71,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val loaded = try { Result.success(de.pulselibre.CirqaSqliteBusyRetry.runPatiently { load() }) }
                 catch (e: Exception) { Result.failure(e) }
             main.post {
-                if (gen != generation || !isShown) return@post
+                if (gen != generation || (!isShown && !renderDetachedForTest)) return@post
                 loaded.fold({ render(it.items, it.storage) }, { renderLoadError(it) })
             }
         }.start()
@@ -83,7 +86,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 result.profilesByKey[it.sessionKey] ?: result.profilesByKey[it.startMs.toString()]
             } ?: ActivityProfileSamples()
             Loaded(e, pts, ActivityTypeSuggestion.suggest(pts), ActivityProfiles.pace(pts), ActivityProfiles.elevation(pts),
-                profiles.heart, profiles.oxygen)
+                profiles.heart, profiles.oxygen, result.correctionsByKey[e.key])
         }
         return LoadedPage(loaded, result)
     }
@@ -198,7 +201,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         val summary = if (item.points.size >= 2) PositionTrackSummary.of(item.points.sortedBy { it.timeMs }, emptyList()) else null
         val durationS = e.band?.durationSeconds?.toLong() ?: summary?.durationSeconds
         val facts = listOfNotNull(typeText(item), durationS?.let { duration(it) },
-            summary?.takeIf { it.distanceMeters > 0 }?.let { "%.2f km".format(it.distanceMeters / 1000) })
+            summary?.takeIf { it.distanceMeters > 0 }?.let { "%.2f km".format(it.distanceMeters / 1000) },
+            item.edit?.let { context.getString(R.string.act_edited_badge) })
         // #809 G: ascent red, descent green, small, right after the distance; only with reliable altitude
         val title = android.text.SpannableStringBuilder("$start\n${facts.joinToString(" · ")}").also { sb ->
             val el = item.elevation?.takeIf { it.ascentM > 0 || it.descentM > 0 } ?: return@also
@@ -218,6 +222,8 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
             TrackThumbView(context, item.points, routePreviewColor).takeIf { it.usable }?.let { actions.addView(it.apply { tag = "activity_thumb_${e.key}" }) }
             actions.addView(View(context), LayoutParams(0, 1, 1f))
+            actions.addView(actionIcon(R.drawable.ic_pl_activity_edit, context.getString(R.string.act_edit_action), palette.accent) { openEditor(item) }
+                .apply { tag = "activity_edit_${e.key}" })
             val saved = savedKey(e) != null
             actions.addView(actionIcon(if (saved) R.drawable.ic_pl_bookmark else R.drawable.ic_pl_bookmark_border,
                 context.getString(if (saved) R.string.act_unsave else R.string.act_save), palette.indicator) { toggleSaved(item, summary, durationS) }
@@ -249,6 +255,15 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
         fun line(t: String) = details.addView(TextView(context).apply { text = t; textSize = 14f; setTextColor(palette.ink); setPadding(0, dp(4), 0, 0) })
         val sources = listOfNotNull(e.band?.let { context.getString(R.string.act_source_band) }, e.track?.let { context.getString(R.string.act_source_phone) })
         line(context.getString(R.string.act_sources, sources.joinToString(" + ")))
+        item.edit?.let { edit ->
+            val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
+            val end = e.endMs ?: edit.endMs
+            line(context.getString(R.string.act_edit_detail_saved,
+                fmt.format(Instant.ofEpochMilli(edit.originalStartMs)),
+                fmt.format(Instant.ofEpochMilli(edit.originalEndMs)),
+                fmt.format(Instant.ofEpochMilli(edit.startMs)),
+                fmt.format(Instant.ofEpochMilli(end))))
+        }
         e.band?.let { b ->
             if (b.avgHeartRate != null && b.maxHeartRate != null) line(context.getString(R.string.act_hr, b.avgHeartRate.toInt(), b.maxHeartRate.toInt()))
             b.calories?.takeIf { it > 0 }?.let { line(context.getString(R.string.act_kcal, it.toInt())) }
@@ -314,6 +329,12 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
             text = context.getString(R.string.act_change_type); textSize = 14f; setTextColor(palette.accent); setTypeface(null, Typeface.BOLD)
             minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
             setOnClickListener { pickType(item) }
+        })
+        if (e.endMs != null) details.addView(TextView(context).apply {
+            text = context.getString(R.string.act_edit_action); textSize = 14f; setTextColor(palette.accent); setTypeface(null, Typeface.BOLD)
+            minHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
+            tag = "activity_edit_detail_${e.key}"
+            setOnClickListener { openEditor(item) }
         })
     }
 
@@ -560,6 +581,22 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
     }
 
     /** Removes the activity FIT source, its measurements and phone track after source ownership is proven. */
+    /** Opens the standalone non-destructive time editor (#1419); only historical entries with end are editable. */
+    private fun openEditor(item: Loaded) {
+        val e = item.entry
+        if (e.endMs == null) {
+            android.widget.Toast.makeText(context, R.string.act_edit_not_editable, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val intent = ActivityEditorActivity.intent(context, e.key)
+            if (context !is android.app.Activity) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(context, R.string.act_edit_open_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun confirmDelete(item: Loaded) {
         val e = item.entry
         if (e.key in deleting) {
@@ -595,7 +632,7 @@ class ActivitiesView(context: Context) : LinearLayout(context) {
                 // Retrying is safe: a committed deletion answers ALREADY_DELETED on the next attempt.
                 de.pulselibre.CirqaSqliteBusyRetry.runPatiently {
                     de.pulselibre.UnifiedMeasurements.exclusiveOfRefresh {
-                        CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.startMs) }
+                        CirqaDatabase(context).use { ActivityDataDeletion.delete(context, it.writableDatabase, e.originalStartMs ?: e.startMs) }
                     }
                 }
             } catch (ex: Exception) { failure = ex; ActivityDataDeletion.Result.STORAGE_ERROR }

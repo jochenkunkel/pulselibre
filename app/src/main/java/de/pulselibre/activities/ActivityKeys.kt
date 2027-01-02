@@ -28,10 +28,11 @@ internal object ActivityKeys {
     const val STORE_ACTIVITY_PLACES = "activity_places_v2"
     const val STORE_ACTIVITY_MULTI_PROFILE = "activity_multi_profile"
     const val STORE_ACTIVITY_GROUPS = "activity_groups"
+    const val STORE_ACTIVITY_EDITS = "activity_edits"
 
     private val ACTIVITY_STORES = listOf(
         STORE_ACTIVITY_TYPES, STORE_ACTIVITY_HIDDEN, STORE_ACTIVITY_SAVED,
-        STORE_ACTIVITY_PLACES, STORE_ACTIVITY_MULTI_PROFILE
+        STORE_ACTIVITY_PLACES, STORE_ACTIVITY_MULTI_PROFILE, STORE_ACTIVITY_EDITS
     )
     private val FOLD_PREFIXES = listOf("entry_", "activity_header_", "activity_pace_", "activity_elevation_")
     private val LEGACY_BAND = Regex("band:[0-9]{1,16}")
@@ -79,14 +80,18 @@ internal object ActivityKeys {
 
     fun preferenceKeys(session: BandSession): List<String> = buildList {
         add(session.sessionKey)
+        val identityStart = session.identityStartMs ?: session.startMs
         if (session.sourceDeviceId.isNotBlank() || session.sourceRecordId.isNotBlank()) {
-            add(rawSourceKey(session.startMs, session.sourceDeviceId, session.sourceRecordId))
+            add(rawSourceKey(identityStart, session.sourceDeviceId, session.sourceRecordId))
         }
         add(session.legacyKey)
     }.distinct()
 
-    fun preferenceKeys(entry: ActivityEntry): List<String> =
-        entry.band?.let(::preferenceKeys) ?: listOf(trackKey(entry.startMs))
+    fun preferenceKeys(entry: ActivityEntry): List<String> {
+        entry.band?.let { return preferenceKeys(it) }
+        val identityStart = entry.originalStartMs ?: entry.startMs
+        return listOf(trackKey(identityStart))
+    }
 
     /**
      * Rewrites pre-v2 raw activity keys in all activity-bound preference stores (including fold state) to the
@@ -114,6 +119,7 @@ internal object ActivityKeys {
         STORE_ACTIVITY_SAVED -> context.getSharedPreferences("activity_saved", Context.MODE_PRIVATE)
         STORE_ACTIVITY_PLACES -> context.getSharedPreferences("activity_places_v2", Context.MODE_PRIVATE)
         STORE_ACTIVITY_MULTI_PROFILE -> context.getSharedPreferences("activity_multi_profile", Context.MODE_PRIVATE)
+        STORE_ACTIVITY_EDITS -> context.getSharedPreferences("activity_edits", Context.MODE_PRIVATE)
         else -> throw IllegalArgumentException("Unbekannter Aktivitätsspeicher")
     }
 

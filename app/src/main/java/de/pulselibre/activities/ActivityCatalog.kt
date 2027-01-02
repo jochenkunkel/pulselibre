@@ -35,7 +35,12 @@ data class BandSession(
     /** Stable session record id (e.g. FIT source hash and record ordinal); blank for legacy/test construction. */
     val sourceRecordId: String = "",
     /** FIT 18/59 total moving time in seconds; null when not reliably reported (never fallback to elapsed time). */
-    val movingSeconds: Double? = null
+    val movingSeconds: Double? = null,
+    /**
+     * #1419: original start of the stored record when this is a corrected presentation copy. The stable session key
+     * and preference keys stay bound to the original identity; never set this on stored rows.
+     */
+    val identityStartMs: Long? = null,
 ) {
     /** Source FIT SHA-256 when [sourceRecordId] uses the canonical `sha:ordinal` form; null for legacy/unknown. */
     val sourceSha256: String?
@@ -46,11 +51,14 @@ data class BandSession(
     val elapsedSeconds: Double get() = durationSeconds
     /** Stable versioned identity key; legacy constructed sessions without source ids keep the historical start-time key. */
     val sessionKey: String
-        get() = if (sourceDeviceId.isNotBlank() || sourceRecordId.isNotBlank()) {
-            ActivityKeys.sourceKey(startMs, sourceDeviceId, sourceRecordId)
-        } else legacyKey
+        get() {
+            val identityStart = identityStartMs ?: startMs
+            return if (sourceDeviceId.isNotBlank() || sourceRecordId.isNotBlank()) {
+                ActivityKeys.sourceKey(identityStart, sourceDeviceId, sourceRecordId)
+            } else ActivityKeys.legacyBandKey(identityStart)
+        }
     /** Historical preference key retained for forward-only lookup of old hidden/type/saved entries. */
-    val legacyKey: String get() = ActivityKeys.legacyBandKey(startMs)
+    val legacyKey: String get() = ActivityKeys.legacyBandKey(identityStartMs ?: startMs)
     /** Portable/lookup keys in priority order: canonical v2, pre-v2 raw alias, legacy start-time key. */
     val preferenceKeys: List<String> get() = ActivityKeys.preferenceKeys(this)
 }
@@ -86,16 +94,21 @@ object BandLaps {
 }
 
 /** One entry of the activities tab: a band session, a phone track, or both when they clearly belong together. */
-data class ActivityEntry(val band: BandSession?, val track: PositionSession?) {
+data class ActivityEntry(
+    val band: BandSession?,
+    val track: PositionSession?,
+    /** Original track start when [track] is a corrected presentation copy; keeps the track key stable (#1419). */
+    val originalStartMs: Long? = null,
+) {
     val startMs: Long get() = band?.startMs ?: track!!.startMs
     val endMs: Long? get() = band?.endMs ?: track?.endMs
     /**
      * Stable across restarts and re-imports: for band sessions the source-qualified session key (falling back
      * to the historical start-time key for legacy sessions without source ids), or the track start for phone-only entries.
      */
-    val key: String get() = band?.sessionKey ?: ActivityKeys.trackKey(startMs)
+    val key: String get() = band?.sessionKey ?: ActivityKeys.trackKey(originalStartMs ?: track!!.startMs)
     /** Historical start-time key used by pre-G8.3 activity preferences. */
-    val legacyKey: String get() = ActivityKeys.legacyBandKey(startMs)
+    val legacyKey: String get() = ActivityKeys.legacyBandKey(band?.identityStartMs ?: originalStartMs ?: startMs)
     /** Preference lookup aliases (canonical, pre-v2 raw, legacy) for band entries or the track key. */
     val preferenceKeys: List<String> get() = ActivityKeys.preferenceKeys(this)
 }

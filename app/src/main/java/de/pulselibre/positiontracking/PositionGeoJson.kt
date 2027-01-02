@@ -8,7 +8,15 @@ import java.util.Locale
  */
 object PositionGeoJson {
     /** Health series by key ("heartRateBpm", "spo2Percent"): (time ms, value), sorted by time. */
-    fun export(session: PositionSession, points: List<PositionPoint>, health: Map<String, List<Pair<Long, Double>>> = emptyMap()): String {
+    fun export(
+        session: PositionSession,
+        points: List<PositionPoint>,
+        health: Map<String, List<Pair<Long, Double>>> = emptyMap(),
+        /** Additive #1419/B3 metadata: marks a track whose export range comes from a stored activity correction. */
+        edited: Boolean = false,
+        originalStartMs: Long? = null,
+        originalEndMs: Long? = null,
+    ): String {
         val sorted = points.filter { it.isValid() }.sortedBy { it.timeMs }
         val features = mutableListOf<String>()
         val summary = PositionTrackSummary.of(sorted, health["heartRateBpm"].orEmpty().filter { (t, _) ->
@@ -19,7 +27,10 @@ object PositionGeoJson {
             (summary.averageSpeedMps?.let { ",\"averageSpeedMps\":${num(it)}" } ?: "") +
             (summary.averageHeartRate?.let { ",\"averageHeartRateBpm\":${num(it)}" } ?: "") +
             (summary.maxHeartRate?.let { ",\"maxHeartRateBpm\":${num(it)}" } ?: "") +
-            (session.label?.let { ",\"label\":${str(it)}" } ?: "") + "}"
+            (session.label?.let { ",\"label\":${str(it)}" } ?: "") +
+            (if (edited) ",\"edited\":true" else "") +
+            (originalStartMs?.let { ",\"originalStartMs\":$it" } ?: "") +
+            (originalEndMs?.let { ",\"originalEndMs\":$it" } ?: "") + "}"
         when (sorted.size) {
             0 -> {}
             1 -> features += feature("{\"type\":\"Point\",\"coordinates\":${coord(sorted[0])}}", trackProps)
